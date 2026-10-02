@@ -1,0 +1,1303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EarningPay - Packages</title>
+
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Montserrat:wght@400;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+
+    <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+
+    <script type="module">
+        const { initializeApp, getAuth, onAuthStateChanged, setPersistence, browserLocalPersistence, getDatabase, ref, get, set, update, runTransaction, query, orderByChild, equalTo, getFunctions, httpsCallable, connectFunctionsEmulator } = window.EP;
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyC105dpiLC8utU0PRGZI_DjxcK9nnXtcuY",
+            authDomain: "earningpay-7ebe9.firebaseapp.com",
+            databaseURL: "https://earningpay-7ebe9-default-rtdb.asia-southeast1.firebasedatabase.app",
+            projectId: "earningpay-7ebe9",
+            storageBucket: "earningpay-7ebe9.firebasestorage.app",
+            messagingSenderId: "1048096209522",
+            appId: "1:1048096209522:web:8022ca9493840d26d820eb",
+            measurementId: "G-MZFNFB7PDZ"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getDatabase(app);
+        const functions = getFunctions(app, "asia-southeast1");
+
+        function restoreAuthTokenFromRedirect() {
+            try {
+                const params = new URLSearchParams(window.location.search || '');
+                let urlToken = String(
+                    params.get('auth_token') ||
+                    params.get('token') ||
+                    ''
+                ).trim();
+
+                // Fallback for local file:// navigation where localStorage can be
+                // isolated between HTML files. window.name survives same-tab navigation.
+                if (!urlToken && typeof window.name === 'string' && window.name.indexOf('EARNINGPAY_AUTH:') === 0) {
+                    urlToken = window.name.slice('EARNINGPAY_AUTH:'.length).trim();
+                }
+
+                if (!urlToken) return;
+
+                let existing = {};
+                const raw = localStorage.getItem('earningpay_local_auth');
+                if (raw) {
+                    try {
+                        const parsed = JSON.parse(raw);
+                        if (parsed && typeof parsed === 'object') existing = parsed;
+                    } catch (e) {}
+                }
+
+                existing.token = urlToken;
+                localStorage.setItem('earningpay_local_auth', JSON.stringify(existing));
+
+                // Remove the token from the visible URL after it has been stored.
+                try {
+                    const cleanUrl = new URL(window.location.href);
+                    cleanUrl.searchParams.delete('auth_token');
+                    cleanUrl.searchParams.delete('token');
+                    window.history.replaceState({}, document.title, cleanUrl.toString());
+                } catch (e) {}
+            } catch (e) {
+                console.warn('Redirect auth token restore warning:', e);
+            }
+        }
+
+        // This is only an authentication bridge for the local file:// login flow.
+        restoreAuthTokenFromRedirect();
+
+        function extractAuthToken(value, depth = 0) {
+            if (depth > 4 || value === undefined || value === null) return "";
+
+            if (typeof value === "string") {
+                const text = value.trim();
+                if (!text) return "";
+                try {
+                    const parsed = JSON.parse(text);
+                    if (parsed !== text) return extractAuthToken(parsed, depth + 1);
+                } catch (e) {}
+                return text;
+            }
+
+            if (typeof value !== "object") return "";
+
+            const direct = value.token || value.accessToken || value.authToken || value.sessionToken;
+            if (direct) return String(direct).trim();
+
+            const nestedKeys = ["user", "data", "result", "auth", "session", "credentials"];
+            for (const key of nestedKeys) {
+                if (value[key] && value[key] !== value) {
+                    const token = extractAuthToken(value[key], depth + 1);
+                    if (token) return token;
+                }
+            }
+            return "";
+        }
+
+        function getStoredAuthForSettlement() {
+            try {
+                // Primary/canonical Node session key.
+                const raw = localStorage.getItem("earningpay_local_auth");
+                if (raw) {
+                    let value = raw;
+                    try { value = JSON.parse(raw); } catch (e) {}
+                    const token = extractAuthToken(value);
+                    if (token) {
+                        const normalized = value && typeof value === "object"
+                            ? Object.assign({}, value, { token })
+                            : { token };
+                        localStorage.setItem("earningpay_local_auth", JSON.stringify(normalized));
+                        return normalized;
+                    }
+                }
+
+                // Compatibility fallback: the login bridge also keeps the same session
+                // in sessionStorage because these pages are being tested as local file:// files.
+                const sessionRaw = sessionStorage.getItem("earningpay_local_auth");
+                if (sessionRaw) {
+                    const token = extractAuthToken(sessionRaw);
+                    if (token) {
+                        let sessionValue = {};
+                        try { sessionValue = JSON.parse(sessionRaw); } catch (e) {}
+                        const normalized = sessionValue && typeof sessionValue === "object"
+                            ? Object.assign({}, sessionValue, { token })
+                            : { token };
+                        localStorage.setItem("earningpay_local_auth", JSON.stringify(normalized));
+                        return normalized;
+                    }
+                }
+
+                const fallbackKeys = ["token", "accessToken", "authToken", "user_session", "user_auth", "auth_session"];
+                for (const key of fallbackKeys) {
+                    const fallbackRaw = localStorage.getItem(key);
+                    if (!fallbackRaw) continue;
+                    const token = extractAuthToken(fallbackRaw);
+                    if (token) {
+                        const normalized = { token };
+                        localStorage.setItem("earningpay_local_auth", JSON.stringify(normalized));
+                        return normalized;
+                    }
+                }
+
+                // Final same-tab fallback for local file:// navigation.
+                if (typeof window.name === "string" && window.name.indexOf("EARNINGPAY_AUTH:") === 0) {
+                    const token = window.name.slice("EARNINGPAY_AUTH:".length).trim();
+                    if (token) {
+                        const normalized = { token };
+                        localStorage.setItem("earningpay_local_auth", JSON.stringify(normalized));
+                        sessionStorage.setItem("earningpay_local_auth", JSON.stringify(normalized));
+                        return normalized;
+                    }
+                }
+            } catch (e) {
+                console.warn("Auth token read failed:", e);
+            }
+            return null;
+        }
+
+        const settleSuccessfulPaymentBackend = async function(payload) {
+            let saved = getStoredAuthForSettlement();
+            let token = saved && saved.token ? String(saved.token).trim() : "";
+
+            // Last fallback: the current Node session object may already contain the token.
+            if (!token && currentUser) {
+                token = extractAuthToken(currentUser);
+                if (token) {
+                    saved = Object.assign({}, currentUser, { token });
+                    localStorage.setItem("earningpay_local_auth", JSON.stringify(saved));
+                }
+            }
+
+            if (!token) {
+                throw new Error("Login required. Please login again.");
+            }
+
+            const apiBase = (window.EP_API_BASE || "http://localhost:3000").replace(/\/+$/, "");
+            const response = await fetch(
+                apiBase + "/api/callable/settleSuccessfulPayment",
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "Authorization": "Bearer " + token
+                    },
+                    body: JSON.stringify({
+                        data: payload,
+                        uid: currentUser && (currentUser.uid || currentUser.custom_uid) ? (currentUser.uid || currentUser.custom_uid) : undefined
+                    })
+                }
+            );
+
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                throw new Error(result.error || result.message || ("HTTP " + response.status));
+            }
+            return result && Object.prototype.hasOwnProperty.call(result, "data")
+                ? result
+                : { data: result };
+        };
+
+        if (
+            window.location.protocol === "file:" ||
+            window.location.hostname === "localhost" ||
+            window.location.hostname === "127.0.0.1"
+        ) {
+            connectFunctionsEmulator(functions, "127.0.0.1", 5001);
+        }
+
+        const BIP_ADMIN_ID = "UM0001";
+        const USDT_TO_INR_RATE = 100;
+
+        const authPersistenceReady =
+            setPersistence(auth, browserLocalPersistence)
+                .catch(error => {
+                    console.warn("Firebase persistence warning:", error);
+                });
+
+        let currentUser = null;
+        let userData = null;
+        let authReadyResolve;
+        let authReadySettled = false;
+        const authReady = new Promise(resolve => {
+            authReadyResolve = value => {
+                if (authReadySettled) return;
+                authReadySettled = true;
+                resolve(value);
+            };
+        });
+
+        async function getAuthenticatedUser() {
+            try {
+                await authPersistenceReady;
+                if (typeof auth.authStateReady === "function") {
+                    await auth.authStateReady();
+                }
+            } catch (error) {
+                console.warn("Auth state warning:", error);
+            }
+
+            // Node session is the source of truth for the migrated frontend.
+            const saved = getStoredAuthForSettlement();
+            if (saved && saved.token) {
+                const token = String(saved.token).trim();
+                const apiBase = (window.EP_API_BASE || "http://localhost:3000").replace(/\/+$/, "");
+                try {
+                    const response = await fetch(apiBase + "/api/auth/me", {
+                        method: "GET",
+                        cache: "no-store",
+                        headers: {
+                            "Authorization": "Bearer " + token,
+                            "Accept": "application/json"
+                        }
+                    });
+                    const result = await response.json().catch(() => ({}));
+                    if (response.ok && result.user) {
+                        currentUser = Object.assign({}, result.user, {
+                            uid: result.uid || result.user.uid || result.user.custom_uid,
+                            authUid: result.authUid || saved.authUid || "",
+                            token,
+                            email: result.email || result.user.email || saved.email || ""
+                        });
+                        localStorage.setItem("earningpay_local_auth", JSON.stringify(currentUser));
+                        return currentUser;
+                    }
+                    // Keep token available; settlement authenticates through Bearer token.
+                    currentUser = Object.assign({}, saved, { token });
+                    return currentUser;
+                } catch (error) {
+                    console.warn("Node auth session restore warning:", error);
+                    currentUser = Object.assign({}, saved, { token });
+                    return currentUser;
+                }
+            }
+
+            if (auth.currentUser) {
+                const firebaseUser = auth.currentUser;
+                const firebaseToken = extractAuthToken(firebaseUser);
+                if (firebaseToken) {
+                    currentUser = Object.assign({}, firebaseUser, { token: firebaseToken });
+                    localStorage.setItem("earningpay_local_auth", JSON.stringify(currentUser));
+                    return currentUser;
+                }
+            }
+
+            currentUser = null;
+            return null;
+        }
+
+        const REFERRAL_STORAGE_KEYS = [
+            "earningpay_referral_code",
+            "earningpay_join_code",
+            "referral_code",
+            "join_code",
+            "ref_code",
+            "invite_code"
+        ];
+
+        const URL_REFERRAL_PARAMS = [
+            "ref",
+            "referral",
+            "referral_code",
+            "join_code",
+            "code",
+            "invite",
+            "invite_code",
+            "sponsor",
+            "referrer"
+        ];
+
+        const DIRECT_UID_FIELDS = [
+            "referrer_uid",
+            "referrerUid",
+            "referrer_id",
+            "referrerId",
+            "sponsor_uid",
+            "sponsorUid",
+            "sponsor_id",
+            "sponsorId",
+            "parent_uid",
+            "parentUid",
+            "parent_id",
+            "parentId"
+        ];
+
+        const REFERRER_CODE_FIELDS = [
+            "join_code",
+            "joinCode",
+            "referral_code",
+            "referralCode",
+            "ref_code",
+            "refCode",
+            "invite_code",
+            "inviteCode"
+        ];
+
+        function normalizeReferralCode(value) {
+            if (value === undefined || value === null) {
+                return "";
+            }
+            return String(value).trim().replace(/\s+/g, "").toUpperCase();
+        }
+
+        function referralVariants(value) {
+            if (value === undefined || value === null) {
+                return [];
+            }
+            const raw = String(value).trim();
+            if (!raw) return [];
+            const compact = raw.replace(/\s+/g, "");
+
+            return [
+                ...new Set([
+                    raw,
+                    compact,
+                    raw.toUpperCase(),
+                    compact.toUpperCase(),
+                    raw.toLowerCase(),
+                    compact.toLowerCase()
+                ].filter(Boolean))
+            ];
+        }
+
+        function storageGet(storage, key) {
+            try { return storage.getItem(key); } catch (error) { return null; }
+        }
+
+        function storageSet(storage, key, value) {
+            try { storage.setItem(key, value); } catch (error) {}
+        }
+
+        function saveReferralCode(code) {
+            const normalized = normalizeReferralCode(code);
+            if (!normalized) return;
+
+            const allKeys = [
+                ...new Set([
+                    ...REFERRAL_STORAGE_KEYS,
+                    "earningpay_referral_code_normalized"
+                ])
+            ];
+
+            allKeys.forEach(key => {
+                storageSet(sessionStorage, key, normalized);
+                storageSet(localStorage, key, normalized);
+            });
+        }
+
+        function captureReferralFromURL() {
+            try {
+                const params = new URLSearchParams(window.location.search || "");
+                for (const param of URL_REFERRAL_PARAMS) {
+                    const value = params.get(param);
+                    const normalized = normalizeReferralCode(value);
+                    if (normalized) {
+                        saveReferralCode(normalized);
+                        storageSet(sessionStorage, "join_code", normalized);
+                        storageSet(localStorage, "join_code", normalized);
+                        return normalized;
+                    }
+                }
+            } catch (error) {
+                console.warn("Referral URL capture failed:", error);
+            }
+            return null;
+        }
+
+        captureReferralFromURL();
+
+        function getStoredReferralCodes() {
+            const result = [];
+            const seen = new Set();
+            const keys = [
+                ...REFERRAL_STORAGE_KEYS,
+                "earningpay_referral_code_normalized",
+                "earningpay_join_code",
+                "referral",
+                "referralCode",
+                "joinCode"
+            ];
+
+            keys.forEach(key => {
+                const sessionValue = storageGet(sessionStorage, key);
+                const localValue = storageGet(localStorage, key);
+                [sessionValue, localValue].forEach(value => {
+                    const normalized = normalizeReferralCode(value);
+                    if (normalized && !seen.has(normalized)) {
+                        seen.add(normalized);
+                        result.push(normalized);
+                    }
+                });
+            });
+            return result;
+        }
+
+        function getDirectReferrerUID(data) {
+            if (!data) return null;
+            for (const field of DIRECT_UID_FIELDS) {
+                const value = data[field];
+                if (value !== undefined && value !== null && String(value).trim()) {
+                    return String(value).trim();
+                }
+            }
+            return null;
+        }
+
+        function getOwnReferralCode(data) {
+            if (!data) return null;
+            for (const field of REFERRER_CODE_FIELDS) {
+                const value = data[field];
+                if (value !== undefined && value !== null && String(value).trim()) {
+                    return String(value).trim();
+                }
+            }
+            return null;
+        }
+
+        function addCandidate(list, seen, value, source, priority) {
+            const code = normalizeReferralCode(value);
+            if (!code || seen.has(code)) return;
+            seen.add(code);
+            list.push({ code, source, priority });
+        }
+
+        function buildReferralCandidates(data) {
+            const list = [];
+            const seen = new Set();
+            if (!data) data = {};
+
+            addCandidate(list, seen, data.join_code, "buyer.join_code", 1);
+            addCandidate(list, seen, data.joinCode, "buyer.joinCode", 1);
+
+            ["referred_by", "referredBy", "referrer_code", "referrerCode", "ref_code", "refCode", "invite_code", "inviteCode"].forEach(field => {
+                addCandidate(list, seen, data[field], "buyer." + field, 2);
+            });
+
+            getStoredReferralCodes().forEach(code => {
+                addCandidate(list, seen, code, "stored-referral", 3);
+            });
+
+            addCandidate(list, seen, data.referral_code, "buyer.referral_code", 4);
+            addCandidate(list, seen, data.referralCode, "buyer.referralCode", 4);
+
+            if (list.length === 0) {
+                addCandidate(list, seen, "GUEST", "fallback:guest", 5);
+            }
+
+            return list.sort((a, b) => a.priority - b.priority);
+        }
+
+        function verifyReferralBeforePayment() {
+            if (!currentUser) {
+                return {
+                    buyerData: userData || {},
+                    referralInfo: null,
+                    referralStatus: "not-authenticated",
+                    referralCode: "GUEST"
+                };
+            }
+
+            let buyerData = userData || {};
+            const candidates = buildReferralCandidates(buyerData);
+            const referralCode = normalizeReferralCode(candidates[0]?.code || getStoredReferralCodes()[0] || "GUEST") || "GUEST";
+
+            saveReferralCode(referralCode);
+
+            if (referralCode !== "GUEST" && !normalizeReferralCode(buyerData.join_code || buyerData.joinCode)) {
+                buyerData = { ...buyerData, join_code: referralCode };
+                userData = buyerData;
+            }
+
+            const cachedReferrerUID = buyerData.verifiedReferrerUid;
+            if (cachedReferrerUID && cachedReferrerUID !== currentUser.uid) {
+                return {
+                    buyerData,
+                    referralInfo: {
+                        uid: cachedReferrerUID,
+                        data: null,
+                        matchedCode: buyerData.verifiedReferralCode || buyerData.lastVerifiedReferralCode || referralCode,
+                        source: "cached-verified"
+                    },
+                    referralStatus: "verified",
+                    referralCode
+                };
+            }
+
+            return {
+                buyerData,
+                referralInfo: null,
+                referralStatus: referralCode === "GUEST" ? "guest" : "pending-post-payment",
+                referralCode
+            };
+        }
+
+        onAuthStateChanged(auth, async () => {
+            try {
+                const restoredUser = await getAuthenticatedUser();
+                currentUser = restoredUser || null;
+                userData = restoredUser?.user || restoredUser || null;
+                authReadyResolve(currentUser);
+            } catch (error) {
+                console.error("Node auth session restore error:", error);
+                currentUser = null;
+                userData = null;
+                authReadyResolve(null);
+            }
+        });
+
+        window.openPayPalDemoCheckout = async function(packageName, amount, type) {
+            const effectiveAmount = type === "USDT" ? Number(amount) * 100 : Number(amount);
+            const displayAmount = type === "USDT" ? `$${amount} USDT` : `₹${amount}`;
+
+            const overlay = document.createElement("div");
+            overlay.style.cssText = "position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:20px;";
+
+            const box = document.createElement("div");
+            box.style.cssText = "width:min(390px,100%);background:#fff;border-radius:14px;padding:24px;box-shadow:0 18px 50px rgba(0,0,0,.35);font-family:Arial,sans-serif;color:#111;";
+
+            box.innerHTML =
+                '<div style="font-size:22px;font-weight:700;margin-bottom:6px;color:#003087;">PayPal</div>' +
+                '<div style="font-size:12px;color:#666;margin-bottom:18px;">EarningPay Demo Checkout</div>' +
+                '<div style="border:1px solid #ddd;border-radius:10px;padding:14px;margin-bottom:16px;">' +
+                '<div style="font-weight:700;margin-bottom:6px;">' + packageName + '</div>' +
+                '<div style="font-size:15px;">Amount: <b>' + displayAmount + '</b></div>' +
+                '<div style="font-size:13px;color:#666;margin-top:4px;">INR value: ₹' + effectiveAmount + '</div>' +
+                '</div>' +
+                '<div style="font-size:12px;color:#555;margin-bottom:16px;line-height:1.45;">Demo/Sandbox simulation only. No real PayPal charge is made.</div>' +
+                '<button id="paypalDemoApprove" style="width:100%;border:0;border-radius:24px;padding:12px;background:#ffc439;color:#111;font-weight:700;font-size:15px;cursor:pointer;">Pay with PayPal (Demo)</button>' +
+                '<button id="paypalDemoCancel" style="width:100%;border:0;background:transparent;padding:11px;margin-top:6px;color:#003087;font-weight:600;cursor:pointer;">Cancel</button>';
+
+            overlay.appendChild(box);
+            document.body.appendChild(overlay);
+
+            const close = () => overlay.remove();
+            box.querySelector("#paypalDemoCancel").onclick = close;
+
+            await new Promise(resolve => {
+                box.querySelector("#paypalDemoApprove").onclick = async () => {
+                    close();
+                    const demoTransactionId = "PAYPAL_DEMO_" + Date.now();
+                    try {
+                        await processSuccessfulPayment(packageName, amount, type, demoTransactionId);
+                    } finally {
+                        resolve();
+                    }
+                };
+            });
+        };
+
+        window.buyPackage = async function(packageName, amount, type) {
+            const storedAuth = getStoredAuthForSettlement();
+            const token = storedAuth && storedAuth.token ? String(storedAuth.token).trim() : "";
+
+            // A valid Node token is enough to start the purchase. Do not require
+            // the Firebase-compatible currentUser object and do not create a
+            // login redirect loop for a valid Node session.
+            if (!token) {
+                sessionStorage.setItem("earningpay_pending_buy", JSON.stringify({ packageName, amount: Number(amount), type }));
+                window.location.href = "Login.html?return=Product.html";
+                return;
+            }
+
+            currentUser = await getAuthenticatedUser();
+            if (!currentUser) currentUser = Object.assign({}, storedAuth, { token });
+
+            await openPayPalDemoCheckout(packageName, amount, type);
+        };
+
+        async function processSuccessfulPayment(packageName, amount, type, transactionId) {
+            const storedAuth = getStoredAuthForSettlement();
+            const token = storedAuth && storedAuth.token ? String(storedAuth.token).trim() : "";
+            if (!token) {
+                alert("Login session was not found. Please login again, then return to the product page.");
+                return;
+            }
+
+            currentUser = await getAuthenticatedUser();
+            if (!currentUser) currentUser = Object.assign({}, storedAuth, { token });
+
+            try {
+                const backendResult = await settleSuccessfulPaymentBackend({
+                    paymentId: transactionId,
+                    transactionId,
+                    paymentStatus: "successful",
+                    currency: type,
+                    packageAmount: Number(amount),
+                    packageName
+                });
+
+                const resultData = backendResult?.data || {};
+
+                if (resultData.settled === true) {
+                    const displayAmount = type === "USDT" ? `$${amount} USDT` : `₹${Number(amount)}`;
+
+                    alert(
+                        "Payment Successful!\n\n" +
+                        "Transaction ID: " + transactionId + "\n" +
+                        displayAmount + " has been settled by the Node.js backend." +
+                        "\nReferral commission: ₹" + Number(resultData.commission || 0).toFixed(2)
+                    );
+
+                    window.location.href = "Home.html";
+                    return;
+                }
+
+                if (resultData.duplicate === true) {
+                    alert("This payment was already processed.\n\nTransaction ID: " + transactionId);
+                    window.location.href = "Home.html";
+                    return;
+                }
+
+                throw new Error(resultData.reason || "Node.js backend did not settle this payment.");
+            } catch (backendError) {
+                console.error("Node.js backend settlement error:", backendError);
+                alert("Node.js backend settlement failed.\n\n" + String(backendError?.message || "Please check Node.js server."));
+            }
+        }
+
+        window.openSupportModal = function() {
+            document.getElementById("supportModal").style.display = "flex";
+        };
+
+        window.closeSupportModal = function() {
+            document.getElementById("supportModal").style.display = "none";
+        };
+
+        window.toggleNotifications = function() {
+            document.getElementById("notificationDrawer").classList.toggle("active");
+        };
+    </script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Montserrat', sans-serif;
+            background:
+                linear-gradient(135deg, #0A0A0A, #1A1A1A),
+                url('https://images.unsplash.com/photo-1596766324205-045339f40fa7?q=80&w=2670&auto=format&fit=crop')
+                no-repeat center center/cover;
+            background-blend-mode: overlay;
+            background-attachment: fixed;
+            color: #CCCCCC;
+            min-height: 100vh;
+            padding-bottom: 90px;
+            position: relative;
+            overflow-x: hidden;
+        }
+
+        .ambient-bubble {
+            position: absolute;
+            background: radial-gradient(
+                circle,
+                rgba(212, 175, 55, 0.15) 0%,
+                rgba(212, 175, 55, 0) 70%
+            );
+            border-radius: 50%;
+            z-index: 0;
+            pointer-events: none;
+            animation: floatBubble linear infinite;
+        }
+
+        @keyframes floatBubble {
+            0% {
+                transform: translateY(105vh) scale(0.6);
+                opacity: 0;
+            }
+            50% { opacity: 0.9; }
+            100% {
+                transform: translateY(-10vh) scale(1.2);
+                opacity: 0;
+            }
+        }
+
+        .bubble-1 { width: 120px; height: 120px; top: 10%; left: 15%; animation-duration: 7s; }
+        .bubble-2 { width: 180px; height: 180px; bottom: 15%; right: 10%; animation-duration: 9s; }
+        .bubble-3 { width: 80px; height: 80px; top: 60%; left: 8%; animation-duration: 6s; }
+
+        .container {
+            width: 100%;
+            max-width: 410px;
+            margin: 20px auto;
+            padding: 28px;
+            padding-bottom: 90px;
+            box-sizing: border-box;
+            position: relative;
+            z-index: 1;
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            gap: 12px;
+        }
+
+        .logo {
+            font-family: 'Cinzel', serif;
+            font-size: 26px;
+            font-weight: 700;
+            background: linear-gradient(45deg, #D4AF37, #F3E5AB, #D4AF37);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+        }
+
+        .header-icons {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            flex-shrink: 0;
+        }
+
+        .header-icons .icon {
+            color: #8C8C8C;
+            font-size: 20px;
+            cursor: pointer;
+            transition: color 0.3s;
+        }
+
+        .header-icons .icon:hover { color: #D4AF37; }
+
+        .section-title {
+            font-family: 'Cinzel', serif;
+            font-size: 18px;
+            color: #D4AF37;
+            margin-top: 28px;
+            margin-bottom: 24px;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            border-left: 2px solid #D4AF37;
+            padding-left: 12px;
+        }
+
+        .packages-grid {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 20px;
+        }
+
+        .package-card {
+            background: rgba(20, 20, 20, 0.7);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(212, 175, 55, 0.3);
+            border-radius: 18px;
+            padding: 24px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            box-shadow: 0 10px 20px rgba(0, 0, 0, 0.5);
+            transition: transform 0.3s, border-color 0.3s;
+        }
+
+        .package-card:hover {
+            transform: translateY(-4px);
+            border-color: #D4AF37;
+        }
+
+        .package-info { display: flex; align-items: center; }
+
+        .package-icon-box {
+            width: 60px;
+            height: 60px;
+            background: #0A0A0A;
+            border-radius: 16px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            margin-right: 20px;
+            border: 1px solid rgba(212, 175, 55, 0.4);
+            box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.5);
+        }
+
+        .package-icon-box i { font-size: 28px; color: #D4AF37; }
+        .package-details .name { font-family: 'Cinzel', serif; font-size: 16px; font-weight: 700; color: #E2E8F0; margin-bottom: 6px; }
+        .package-details .price { font-size: 20px; font-weight: 700; color: #D4AF37; }
+
+        .package-action-wrapper {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+            gap: 4px;
+        }
+
+        .commission-badge {
+            font-size: 10px;
+            font-weight: 600;
+            color: #D4AF37;
+            background: rgba(212, 175, 55, 0.1);
+            padding: 2px 6px;
+            border-radius: 4px;
+            border: 1px solid rgba(212, 175, 55, 0.2);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .btn-buy {
+            background: linear-gradient(45deg, #D4AF37, #F3E5AB, #D4AF37);
+            color: #1A1A1A;
+            border: none;
+            padding: 12px 20px;
+            border-radius: 10px;
+            font-family: 'Cinzel', serif;
+            font-size: 14px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .btn-buy:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 15px rgba(212, 175, 55, 0.4);
+        }
+
+        nav {
+            position: fixed;
+            bottom: 14px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: min(92%, 380px);
+            max-width: 380px;
+            background: rgba(20, 20, 20, 0.8);
+            backdrop-filter: blur(20px);
+            border-radius: 18px;
+            padding: 9px 10px;
+            display: flex;
+            justify-content: space-around;
+            align-items: center;
+            border: 1px solid rgba(212, 175, 55, 0.2);
+            box-shadow: 0 12px 26px rgba(0, 0, 0, 0.5);
+            z-index: 10;
+        }
+
+        .nav-item {
+            text-align: center;
+            color: #8C8C8C;
+            transition: color 0.3s;
+            cursor: pointer;
+            text-decoration: none;
+        }
+
+        .nav-item.active, .nav-item:hover { color: #D4AF37; }
+        .nav-item i { font-size: 20px; margin-bottom: 6px; display: block; }
+        .nav-label { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 1px; }
+
+        .modal-overlay {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            backdrop-filter: blur(8px);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+        }
+
+        .modal-card {
+            background: rgba(20, 20, 20, 0.95);
+            border: 1px solid #D4AF37;
+            border-radius: 20px;
+            padding: 24px;
+            width: 90%;
+            max-width: 380px;
+            text-align: center;
+            box-shadow: 0 10px 30px rgba(212, 175, 55, 0.2);
+            position: relative;
+        }
+
+        .modal-card h3 {
+            font-family: 'Cinzel', serif;
+            color: #D4AF37;
+            margin-bottom: 20px;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+        }
+
+        .support-options { display: flex; flex-direction: column; gap: 12px; }
+
+        .support-link-btn {
+            display: flex;
+            align-items: center;
+            justify-content: flex-start;
+            padding: 12px 16px;
+            background: #0A0A0A;
+            border: 1px solid rgba(212, 175, 55, 0.3);
+            border-radius: 12px;
+            color: #E2E8F0;
+            text-decoration: none;
+            font-size: 13px;
+            font-weight: 600;
+            transition: all 0.3s;
+        }
+
+        .support-link-btn:hover { border-color: #D4AF37; transform: translateY(-2px); }
+        .support-link-btn i { font-size: 18px; margin-right: 12px; color: #D4AF37; width: 24px; text-align: center; }
+
+        .close-btn { position: absolute; top: 15px; right: 18px; color: #8C8C8C; font-size: 20px; cursor: pointer; }
+        .close-btn:hover { color: #D4AF37; }
+
+        .notification-drawer {
+            position: fixed;
+            top: 0; right: -100%;
+            width: 100%; max-width: 380px; height: 100%;
+            background: rgba(15, 15, 15, 0.95);
+            backdrop-filter: blur(15px);
+            border-left: 1px solid #D4AF37;
+            z-index: 101;
+            transition: right 0.4s ease;
+            padding: 24px;
+            overflow-y: auto;
+        }
+
+        .notification-drawer.active { right: 0; }
+
+        .drawer-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            border-bottom: 1px solid rgba(212, 175, 55, 0.3);
+            padding-bottom: 12px;
+        }
+
+        .drawer-header h3 { font-family: 'Cinzel', serif; color: #D4AF37; font-size: 18px; }
+
+        @media (max-width: 480px) {
+            .container { width: 100%; max-width: 100%; padding: 20px 14px 90px 14px; }
+            .logo { font-size: 23px; }
+            .header-icons { gap: 10px; }
+            .header-icons .icon { font-size: 19px; }
+            nav { width: calc(100% - 32px); max-width: 380px; bottom: 10px; padding: 8px 8px; border-radius: 17px; }
+        }
+    </style>
+
+    <script>window.EP_API_BASE="http://localhost:3000";</script>
+    <script>
+    (function(){
+      const API=(window.EP_API_BASE||'http://localhost:3000')+'/api/local';
+      const ROOT_API=(window.EP_API_BASE||'http://localhost:3000')+'/api';
+      const AUTH_KEY='earningpay_local_auth';
+      const listeners=new Map();
+
+      function jsonFetch(url,opt){
+        const options=Object.assign({headers:{'Content-Type':'application/json'}},opt||{});
+        options.headers=Object.assign({},options.headers||{});
+        try{
+          const saved=JSON.parse(localStorage.getItem(AUTH_KEY)||'null');
+          if(saved&&saved.token&&!options.headers.Authorization) options.headers.Authorization='Bearer '+saved.token;
+        }catch(e){}
+        return fetch(url,options).then(async r=>{
+          const d=await r.json().catch(()=>({}));
+          if(!r.ok){
+            const err=new Error(d.error||d.message||('HTTP '+r.status));
+            if(d.code) err.code=d.code;
+            throw err;
+          }
+          return d;
+        });
+      }
+      function enc(s){return encodeURIComponent(String(s||'').replace(/^\/+|\/+$/g,''));}
+      function pathJoin(a,b){return [a,b].filter(Boolean).join('/').replace(/\/+/g,'/');}
+      class Snap{
+        constructor(value,key){this._v=value;this.key=key||null;}
+        exists(){return this._v!==undefined&&this._v!==null;}
+        val(){return this._v===undefined?null:this._v;}
+        forEach(cb){if(!this._v||typeof this._v!=='object')return false;for(const k of Object.keys(this._v)){if(cb(new Snap(this._v[k],k))===true)break;}return false;}
+      }
+      async function read(path,opts){return jsonFetch(API+'/node?path='+enc(path)+(opts?'&'+opts:''));}
+      async function write(path,method,value){return jsonFetch(API+'/node?path='+enc(path),{method,body:JSON.stringify({value})});}
+      class Ref{
+        constructor(path){this.path=String(path||'').replace(/^\/+|\/+$/g,'');}
+        child(p){return new Ref(pathJoin(this.path,p));}
+        once(event){return read(this.path).then(d=>new Snap(d.value,this.path.split('/').pop()||null));}
+        on(event,cb){
+          if(event!=='value')return this;
+          const id=this.path+'|'+Math.random();
+          const run=()=>read(this.path).then(d=>cb(new Snap(d.value,this.path.split('/').pop()||null))).catch(console.error);
+          listeners.set(id,{path:this.path,run});run();
+          const timer=setInterval(run,2000);listeners.get(id).timer=timer;return this;
+        }
+        off(){for(const [id,x] of listeners){if(x.path===this.path){clearInterval(x.timer);listeners.delete(id);}}}
+        update(v){return write(this.path,'PATCH',v);}
+        set(v){return write(this.path,'PUT',v);}
+        remove(){return write(this.path,'DELETE',null);}
+        push(v){
+          const key='-local-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);
+          const r=this.child(key);
+          return v===undefined?Promise.resolve(r):r.set(v).then(()=>r);
+        }
+      }
+      function query(refObj,...constraints){
+        const r=new Ref(refObj.path);r._query=constraints;
+        r.once=(event)=>{
+          const q=constraints.map(c=>c&&c.__q).filter(Boolean);let qs='';
+          for(const c of q){if(c.type==='orderByChild')qs+='&orderByChild='+enc(c.key);if(c.type==='equalTo')qs+='&equalTo='+enc(c.value);}
+          return read(r.path,qs.slice(1)).then(d=>new Snap(d.value,r.path.split('/').pop()||null));
+        };
+        return r;
+      }
+      const orderByChild=key=>({__q:{type:'orderByChild',key}});
+      const equalTo=value=>({__q:{type:'equalTo',value}});
+
+      async function authRegister(email,password){
+        return jsonFetch(ROOT_API+'/auth/register',{method:'POST',body:JSON.stringify({email,password})});
+      }
+      async function authLogin(email,password){
+        return jsonFetch(ROOT_API+'/auth/login',{method:'POST',body:JSON.stringify({email,password})});
+      }
+      function userFrom(d){
+        if(!d) return null;
+        const source=(d.user&&typeof d.user==='object')?d.user:d;
+        const token=extractAuthToken(d)||extractAuthToken(source);
+        const user=Object.assign({email:d.email||source.email||'',emailVerified:true},source,d);
+        if(token) user.token=token;
+        return user.uid?user:null;
+      }
+      let currentUser=null;
+      try{const s=localStorage.getItem(AUTH_KEY);if(s)currentUser=userFrom(JSON.parse(s));}catch(e){}
+      const authListeners=[];
+      function notify(){authListeners.forEach(fn=>{try{fn(currentUser)}catch(e){console.error(e);}});}
+      const auth={
+        get currentUser(){return currentUser;},
+        onAuthStateChanged(fn){authListeners.push(fn);setTimeout(()=>fn(currentUser),0);return()=>{const i=authListeners.indexOf(fn);if(i>=0)authListeners.splice(i,1);};},
+        authStateReady(){return Promise.resolve(currentUser);},
+        setPersistence(){return Promise.resolve();},
+        signOut(){currentUser=null;localStorage.removeItem(AUTH_KEY);notify();return Promise.resolve();}
+      };
+      async function createUserWithEmailAndPassword(a,email,password){
+        const d=await authRegister(email,password);currentUser=userFrom(d);
+        localStorage.setItem(AUTH_KEY,JSON.stringify(currentUser));notify();return {user:currentUser};
+      }
+      async function signInWithEmailAndPassword(a,email,password){
+        const d=await authLogin(email,password);currentUser=userFrom(d);
+        localStorage.setItem(AUTH_KEY,JSON.stringify(currentUser));notify();return {user:currentUser};
+      }
+      async function sendPasswordResetEmail(a,email){return jsonFetch(ROOT_API+'/auth/forgot-password',{method:'POST',body:JSON.stringify({email})});}
+      async function resetPassword(token,password){return jsonFetch(ROOT_API+'/auth/reset-password',{method:'POST',body:JSON.stringify({token,password})});}
+      async function deleteUser(u){
+        if(!u||!u.uid)return;
+        return jsonFetch(ROOT_API+'/auth/account/'+encodeURIComponent(u.uid),{method:'DELETE'});
+      }
+      function setPersistence(){return Promise.resolve();}
+      const browserLocalPersistence={};
+      function initializeApp(c){return {config:c};}
+      function getAuth(){return auth;}
+      function getDatabase(){return {__local:true};}
+      function ref(db,path){return new Ref(path);}
+      function get(r){return r.once('value');}
+      function onValue(r,cb){return r.on('value',cb);}
+      function set(r,v){return r.set(v);}
+      function update(r,v){return r.update(v);}
+      function push(r,v){return r.push(v);}
+      function remove(r){return r.remove();}
+      async function runTransaction(r,updateFn){
+        const snap=await r.once('value');const next=updateFn(snap.val());
+        await r.set(next);return {committed:true,snapshot:new Snap(next,r.path.split('/').pop()||null)};
+      }
+      async function changePassword(uid,password){
+        return jsonFetch(ROOT_API+'/auth/change-password',{
+          method:'POST',body:JSON.stringify({uid,password})
+        });
+      }
+      function getFunctions(){return {__local:true};}
+      function httpsCallable(functions,name){
+        return async data=>{
+          const result=await jsonFetch(ROOT_API+'/callable/'+encodeURIComponent(name),{
+            method:'POST',body:JSON.stringify({data,uid:currentUser&&currentUser.uid})
+          });
+          return result&&Object.prototype.hasOwnProperty.call(result,'data')?result:{data:result};
+        };
+      }
+      function connectFunctionsEmulator(){}
+      const EP={initializeApp,getAuth,getDatabase,ref,get,onValue,set,update,push,remove,query,orderByChild,equalTo,
+        setPersistence,browserLocalPersistence,onAuthStateChanged:auth.onAuthStateChanged.bind(auth),
+        createUserWithEmailAndPassword,signInWithEmailAndPassword,sendPasswordResetEmail,
+        signOut:auth.signOut.bind(auth),deleteUser,getFunctions,httpsCallable,connectFunctionsEmulator,runTransaction,
+        resetPassword,changePassword};
+      window.EP=EP;
+      window.EP_LOCAL_API=ROOT_API;
+      window.firebase={apps:[],initializeApp(c){this.apps.length?this.apps[0]:this.apps.push(initializeApp(c));return this.apps[0]},
+        auth(){return auth},database(){return getDatabase()},
+        app(){return {functions:()=>({httpsCallable:(n)=>httpsCallable(null,n)})}}};
+    })();
+    </script>
+</head>
+
+<body>
+
+    <div class="ambient-bubble bubble-1"></div>
+    <div class="ambient-bubble bubble-2"></div>
+    <div class="ambient-bubble bubble-3"></div>
+
+    <div class="container">
+
+        <header>
+            <div class="logo">EarningPay</div>
+            <div class="header-icons">
+                <i class="fas fa-headset icon" onclick="openSupportModal()"></i>
+                <i class="fas fa-bell icon" onclick="toggleNotifications()"></i>
+            </div>
+        </header>
+
+        <div class="section-title">
+            INR Investment Packages
+        </div>
+
+        <div class="packages-grid">
+            <div class="package-card">
+                <div class="package-info">
+                    <div class="package-icon-box">
+                        <i class="fas fa-coins"></i>
+                    </div>
+                    <div class="package-details">
+                        <div class="name">Starter Pack</div>
+                        <div class="price">₹100.00</div>
+                    </div>
+                </div>
+                <div class="package-action-wrapper">
+                    <span class="commission-badge">50% Comm.</span>
+                    <button class="btn-buy" onclick="buyPackage('Starter Pack', 100, 'INR')">BUY</button>
+                </div>
+            </div>
+
+            <div class="package-card">
+                <div class="package-info">
+                    <div class="package-icon-box">
+                        <i class="fas fa-gem"></i>
+                    </div>
+                    <div class="package-details">
+                        <div class="name">Basic Pack</div>
+                        <div class="price">₹200.00</div>
+                    </div>
+                </div>
+                <div class="package-action-wrapper">
+                    <span class="commission-badge">60% Comm.</span>
+                    <button class="btn-buy" onclick="buyPackage('Basic Pack', 200, 'INR')">BUY</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="section-title">
+            USDT TRC-20 Packages
+        </div>
+
+        <div class="packages-grid">
+            <div class="package-card">
+                <div class="package-info">
+                    <div class="package-icon-box">
+                        <i class="fas fa-wallet"></i>
+                    </div>
+                    <div class="package-details">
+                        <div class="name">USDT Starter</div>
+                        <div class="price">$10.00 USDT</div>
+                    </div>
+                </div>
+                <div class="package-action-wrapper">
+                    <span class="commission-badge">50% Comm.</span>
+                    <button class="btn-buy" onclick="buyPackage('USDT Starter', 10, 'USDT')">BUY</button>
+                </div>
+            </div>
+
+            <div class="package-card">
+                <div class="package-info">
+                    <div class="package-icon-box">
+                        <i class="fas fa-crown"></i>
+                    </div>
+                    <div class="package-details">
+                        <div class="name">USDT Pro</div>
+                        <div class="price">$20.00 USDT</div>
+                    </div>
+                </div>
+                <div class="package-action-wrapper">
+                    <span class="commission-badge">60% Comm.</span>
+                    <button class="btn-buy" onclick="buyPackage('USDT Pro', 20, 'USDT')">BUY</button>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <div class="modal-overlay" id="supportModal">
+        <div class="modal-card">
+            <i class="fas fa-times close-btn" onclick="closeSupportModal()"></i>
+            <h3>Customer Support</h3>
+            <div class="support-options">
+                <a href="https://wa.me/819056050721" target="_blank" class="support-link-btn">
+                    <i class="fab fa-whatsapp"></i> WhatsApp Support
+                </a>
+                <a href="https://whatsapp.com/channel/0029Vb83jtg42Dch8OMtEi2z" target="_blank" class="support-link-btn">
+                    <i class="fab fa-whatsapp"></i> WhatsApp Channel
+                </a>
+                <a href="https://t.me/EarningPayService1" target="_blank" class="support-link-btn">
+                    <i class="fab fa-telegram-plane"></i> Telegram Support
+                </a>
+                <a href="https://t.me/EarningPay20" target="_blank" class="support-link-btn">
+                    <i class="fab fa-telegram-plane"></i> Telegram Channel
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <div class="notification-drawer" id="notificationDrawer">
+        <div class="drawer-header">
+            <h3>Notifications</h3>
+            <i class="fas fa-times close-btn" style="position:static;" onclick="toggleNotifications()"></i>
+        </div>
+        <div id="withdrawalList">
+            <p style="text-align:center; color:#8C8C8C; margin-top:20px; font-size:14px;">No new notifications</p>
+        </div>
+    </div>
+
+    <nav>
+        <a href="Home.html" class="nav-item">
+            <i class="fas fa-home"></i>
+            <div class="nav-label">Home</div>
+        </a>
+        <a href="Product.html" class="nav-item active">
+            <i class="fas fa-cubes"></i>
+            <div class="nav-label">Product</div>
+        </a>
+        <a href="team.html" class="nav-item">
+            <i class="fas fa-users"></i>
+            <div class="nav-label">Team</div>
+        </a>
+        <a href="profile.html" class="nav-item">
+            <i class="fas fa-user-circle"></i>
+            <div class="nav-label">Profile</div>
+        </a>
+    </nav>
+
+    <script>
+    (function(){
+      const params=new URLSearchParams(window.location.search);
+      if(params.get("autoBuy")!=="1") return;
+      const raw=sessionStorage.getItem("earningpay_pending_buy");
+      sessionStorage.removeItem("earningpay_pending_buy");
+      if(!raw) return;
+      try{
+        const pending=JSON.parse(raw);
+        const run=()=>{
+          if(typeof window.buyPackage==="function" && pending?.packageName){
+            window.buyPackage(pending.packageName,Number(pending.amount),pending.type);
+          }else{
+            setTimeout(run,250);
+          }
+        };
+        setTimeout(run,400);
+      }catch(e){console.warn("Pending purchase resume skipped:",e);}
+    })();
+    </script>
+</body>
+</html>

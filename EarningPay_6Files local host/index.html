@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EarningPay - Register</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box;font-family:'Poppins',sans-serif}
+body{background:#050505;color:#fff;min-height:100vh;display:flex;justify-content:center;align-items:center;padding:20px;position:relative;overflow-x:hidden}
+.intro-overlay{position:fixed;inset:0;background:#050505;z-index:9999;display:flex;justify-content:center;align-items:center;animation:fadeOutOverlay .6s ease-out 2.5s forwards;pointer-events:none}
+.coin-anim{width:70px;height:70px;background:radial-gradient(circle at 35% 35%,#fff0b3,#d4af37 55%,#8b6508 95%);border-radius:50%;display:flex;justify-content:center;align-items:center;font-size:38px;color:#1a1200;font-weight:800;box-shadow:0 0 20px rgba(212,175,55,.6),inset 0 0 8px rgba(255,255,255,.5);border:2px solid #ffd700;position:absolute}
+.coin-left{animation:collideLeft 1s cubic-bezier(.25,1,.5,1) .3s forwards;left:-100px}.coin-right{animation:collideRight 1s cubic-bezier(.25,1,.5,1) .3s forwards;right:-100px}.shockwave{position:absolute;width:10px;height:10px;border-radius:50%;border:3px solid #ffd700;opacity:0;animation:explode .6s ease-out 1.2s forwards}
+@keyframes collideLeft{0%{left:-100px;transform:rotate(0)}80%{left:calc(50% - 35px);transform:rotate(360deg)}100%{left:calc(50% - 35px);transform:rotate(360deg)}}
+@keyframes collideRight{0%{right:-100px;transform:rotate(0)}80%{right:calc(50% - 35px);transform:rotate(-360deg)}100%{right:calc(50% - 35px);transform:rotate(-360deg)}}
+@keyframes explode{0%{width:10px;height:10px;opacity:1;box-shadow:0 0 25px #ffd700}100%{width:250px;height:250px;opacity:0}}
+@keyframes fadeOutOverlay{0%{opacity:1;visibility:visible}100%{opacity:0;visibility:hidden}}
+.bubble-container{position:fixed;inset:0;z-index:0;pointer-events:none}.bubble{position:absolute;background:radial-gradient(circle at 30% 30%,rgba(255,230,120,.35),rgba(212,175,55,.1) 60%,transparent);border-radius:50%;animation:fallBubble var(--duration) infinite linear;animation-delay:var(--delay);box-shadow:0 0 8px rgba(212,175,55,.2);top:-50px}
+@keyframes fallBubble{0%{transform:translateY(0) translateX(0) scale(.8);opacity:0}10%{opacity:.6}50%{transform:translateY(50vh) translateX(15px) scale(1)}90%{opacity:.3}100%{transform:translateY(105vh) translateX(-15px) scale(.8);opacity:0}}
+.container{width:100%;max-width:450px;background:rgba(15,15,18,.95);border:1px solid rgba(212,175,55,.3);border-radius:18px;padding:30px 22px;box-shadow:0 12px 30px rgba(0,0,0,.8),0 0 20px rgba(212,175,55,.1);backdrop-filter:blur(10px);position:relative;z-index:1;margin:15px 0;opacity:0;animation:fadeInForm .6s ease-out 2.5s forwards}
+@keyframes fadeInForm{0%{opacity:0;transform:translateY(15px)}100%{opacity:1;transform:translateY(0)}}
+.header{text-align:center;margin-bottom:20px}.btc-wrapper{perspective:1000px;width:65px;height:65px;margin:0 auto 10px}.btc-coin{width:100%;height:100%;background:radial-gradient(circle at 35% 35%,#fff0b3,#d4af37 55%,#8b6508 95%);border-radius:50%;display:flex;justify-content:center;align-items:center;font-size:35px;color:#1a1200;font-weight:800;box-shadow:0 0 15px rgba(212,175,55,.5),inset 0 0 6px rgba(255,255,255,.5);border:1.5px solid #ffd700;animation:spinCoin 4s infinite linear}@keyframes spinCoin{0%{transform:rotateY(0)}100%{transform:rotateY(360deg)}}
+.header h1{font-size:24px;font-weight:700}.header h1 span{color:#d4af37;text-shadow:0 0 8px rgba(212,175,55,.2)}.header p{font-size:12px;color:#aaa;margin-top:3px}.form-row{display:flex;gap:12px}.input-group{margin-bottom:14px;flex:1}.input-group label{display:block;font-size:10px;color:#d4af37;margin-bottom:4px;font-weight:600;text-transform:uppercase}.input-wrapper{position:relative;display:flex;align-items:center}.input-wrapper i{position:absolute;left:12px;color:#d4af37;font-size:12px;z-index:2}.input-wrapper input,.input-wrapper select{width:100%;padding:10px 12px 10px 35px;background:#08080a;border:1px solid #221c10;border-radius:6px;color:#fff;font-size:12px;outline:none;transition:all .3s}.input-wrapper input:focus,.input-wrapper select:focus{border-color:#d4af37;box-shadow:0 0 8px rgba(212,175,55,.2)}
+.tel-group{display:flex;gap:10px}.country-code{width:130px;flex-shrink:0;position:relative}.custom-dropdown{position:relative;width:100%}.dropdown-selected{width:100%;padding:10px 10px 10px 30px;background:#08080a;border:1px solid #221c10;border-radius:6px;color:#fff;font-size:12px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.dropdown-list-container{position:absolute;top:105%;left:0;width:220px;background:#0f0f12;border:1px solid #d4af37;border-radius:6px;z-index:99;display:none;box-shadow:0 8px 20px rgba(0,0,0,.8);padding:6px}.dropdown-list-container.active{display:block}.dropdown-search{width:100%;padding:8px 10px 8px 30px;background:#08080a;border:1px solid #221c10;border-radius:4px;color:#fff;font-size:11px;outline:none;margin-bottom:6px}.dropdown-options{max-height:180px;overflow-y:auto}.dropdown-option{padding:7px 10px;font-size:11px;color:#ddd;cursor:pointer;border-radius:4px;transition:background .2s}.dropdown-option:hover{background:#d4af37;color:#000;font-weight:600}.otp-container{display:flex;gap:8px}.btn-otp,.btn-submit{background:linear-gradient(135deg,#f0df80,#d4af37,#996515);border:none;color:#000;font-weight:700;cursor:pointer}.btn-otp{padding:0 14px;border-radius:6px;font-size:11px;white-space:nowrap}.btn-submit{width:100%;padding:12px;border-radius:6px;font-size:13px;margin-top:6px;text-transform:uppercase}.btn-otp:disabled,.btn-submit:disabled{opacity:.55;cursor:not-allowed}.footer-text{text-align:center;margin-top:15px;font-size:12px;color:#aaa}.footer-text a{color:#d4af37;text-decoration:none;font-weight:600}.status{min-height:18px;text-align:center;font-size:11px;color:#aaa;margin:6px 0}.status.ok{color:#7ee787}.status.error{color:#ff8c8c}
+@media(max-width:420px){.form-row{flex-direction:column;gap:0}.tel-group{gap:7px}.country-code{width:122px}.dropdown-list-container{width:205px}.container{padding:25px 16px}.otp-container{gap:6px}.btn-otp{padding:0 10px}}
+</style>
+<script>window.EP_API_BASE="http://localhost:3000";</script><script>(function(){
+
+  const API=(window.EP_API_BASE||'http://localhost:3000')+'/api/local';
+  const ROOT_API=(window.EP_API_BASE||'http://localhost:3000')+'/api';
+  const AUTH_KEY='earningpay_local_auth';
+  const listeners=new Map();
+
+  function jsonFetch(url,opt){
+    const options=Object.assign({headers:{'Content-Type':'application/json'}},opt||{});
+    options.headers=Object.assign({},options.headers||{});
+    try{
+      const saved=JSON.parse(localStorage.getItem(AUTH_KEY)||'null');
+      if(saved&&saved.token&&!options.headers.Authorization) options.headers.Authorization='Bearer '+saved.token;
+    }catch(e){}
+    return fetch(url,options).then(async r=>{
+      const d=await r.json().catch(()=>({}));
+      if(!r.ok){
+        const err=new Error(d.error||d.message||('HTTP '+r.status));
+        if(d.code) err.code=d.code;
+        throw err;
+      }
+      return d;
+    });
+  }
+  function enc(s){return encodeURIComponent(String(s||'').replace(/^\/+|\/+$/g,''));}
+  function pathJoin(a,b){return [a,b].filter(Boolean).join('/').replace(/\/+/g,'/');}
+  class Snap{
+    constructor(value,key){this._v=value;this.key=key||null;}
+    exists(){return this._v!==undefined&&this._v!==null;}
+    val(){return this._v===undefined?null:this._v;}
+    forEach(cb){if(!this._v||typeof this._v!=='object')return false;for(const k of Object.keys(this._v)){if(cb(new Snap(this._v[k],k))===true)break;}return false;}
+  }
+  async function read(path,opts){return jsonFetch(API+'/node?path='+enc(path)+(opts?'&'+opts:''));}
+  async function write(path,method,value){return jsonFetch(API+'/node?path='+enc(path),{method,body:JSON.stringify({value})});}
+  class Ref{
+    constructor(path){this.path=String(path||'').replace(/^\/+|\/+$/g,'');}
+    child(p){return new Ref(pathJoin(this.path,p));}
+    once(event){return read(this.path).then(d=>new Snap(d.value,this.path.split('/').pop()||null));}
+    on(event,cb){
+      if(event!=='value')return this;
+      const id=this.path+'|'+Math.random();
+      const run=()=>read(this.path).then(d=>cb(new Snap(d.value,this.path.split('/').pop()||null))).catch(console.error);
+      listeners.set(id,{path:this.path,run});run();
+      const timer=setInterval(run,2000);listeners.get(id).timer=timer;return this;
+    }
+    off(){for(const [id,x] of listeners){if(x.path===this.path){clearInterval(x.timer);listeners.delete(id);}}}
+    update(v){return write(this.path,'PATCH',v);}
+    set(v){return write(this.path,'PUT',v);}
+    remove(){return write(this.path,'DELETE',null);}
+    push(v){
+      const key='-local-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);
+      const r=this.child(key);
+      return v===undefined?Promise.resolve(r):r.set(v).then(()=>r);
+    }
+  }
+  function query(refObj,...constraints){
+    const r=new Ref(refObj.path);r._query=constraints;
+    r.once=(event)=>{
+      const q=constraints.map(c=>c&&c.__q).filter(Boolean);let qs='';
+      for(const c of q){if(c.type==='orderByChild')qs+='&orderByChild='+enc(c.key);if(c.type==='equalTo')qs+='&equalTo='+enc(c.value);}
+      return read(r.path,qs.slice(1)).then(d=>new Snap(d.value,r.path.split('/').pop()||null));
+    };
+    return r;
+  }
+  const orderByChild=key=>({__q:{type:'orderByChild',key}});
+  const equalTo=value=>({__q:{type:'equalTo',value}});
+
+  async function authRegister(email,password){
+    return jsonFetch(ROOT_API+'/auth/register',{method:'POST',body:JSON.stringify({email,password})});
+  }
+  async function authLogin(email,password){
+    return jsonFetch(ROOT_API+'/auth/login',{method:'POST',body:JSON.stringify({email,password})});
+  }
+  function userFrom(d){return d&&d.uid?Object.assign({email:d.email||'',emailVerified:true},d):null;}
+  let currentUser=null;
+  try{const s=localStorage.getItem(AUTH_KEY);if(s)currentUser=userFrom(JSON.parse(s));}catch(e){}
+  const authListeners=[];
+  function notify(){authListeners.forEach(fn=>{try{fn(currentUser)}catch(e){console.error(e);}});}
+  const auth={
+    get currentUser(){return currentUser;},
+    onAuthStateChanged(fn){authListeners.push(fn);setTimeout(()=>fn(currentUser),0);return()=>{const i=authListeners.indexOf(fn);if(i>=0)authListeners.splice(i,1);};},
+    authStateReady(){return Promise.resolve(currentUser);},
+    setPersistence(){return Promise.resolve();},
+    signOut(){currentUser=null;localStorage.removeItem(AUTH_KEY);notify();return Promise.resolve();}
+  };
+  async function createUserWithEmailAndPassword(a,email,password){
+    const d=await authRegister(email,password);currentUser=userFrom(d);
+    localStorage.setItem(AUTH_KEY,JSON.stringify(currentUser));notify();return {user:currentUser};
+  }
+  async function signInWithEmailAndPassword(a,email,password){
+    const d=await authLogin(email,password);currentUser=userFrom(d);
+    localStorage.setItem(AUTH_KEY,JSON.stringify(currentUser));notify();return {user:currentUser};
+  }
+  async function sendPasswordResetEmail(a,email){return jsonFetch(ROOT_API+'/auth/forgot-password',{method:'POST',body:JSON.stringify({email})});}
+  async function resetPassword(token,password){return jsonFetch(ROOT_API+'/auth/reset-password',{method:'POST',body:JSON.stringify({token,password})});}
+  async function deleteUser(u){
+    if(!u||!u.uid)return;
+    return jsonFetch(ROOT_API+'/auth/account/'+encodeURIComponent(u.uid),{method:'DELETE'});
+  }
+  function setPersistence(){return Promise.resolve();}
+  const browserLocalPersistence={};
+  function initializeApp(c){return {config:c};}
+  function getAuth(){return auth;}
+  function getDatabase(){return {__local:true};}
+  function ref(db,path){return new Ref(path);}
+  function get(r){return r.once('value');}
+  function onValue(r,cb){return r.on('value',cb);}
+  function set(r,v){return r.set(v);}
+  function update(r,v){return r.update(v);}
+  function push(r,v){return r.push(v);}
+  function remove(r){return r.remove();}
+  async function runTransaction(r,updateFn){
+    const snap=await r.once('value');const next=updateFn(snap.val());
+    await r.set(next);return {committed:true,snapshot:new Snap(next,r.path.split('/').pop()||null)};
+  }
+  async function changePassword(uid,password){
+    return jsonFetch(ROOT_API+'/auth/change-password',{
+      method:'POST',body:JSON.stringify({uid,password})
+    });
+  }
+  function getFunctions(){return {__local:true};}
+  function httpsCallable(functions,name){
+    return async data=>{
+      const result=await jsonFetch(ROOT_API+'/callable/'+encodeURIComponent(name),{
+        method:'POST',body:JSON.stringify({data,uid:currentUser&&currentUser.uid})
+      });
+      return result&&Object.prototype.hasOwnProperty.call(result,'data')?result:{data:result};
+    };
+  }
+  function connectFunctionsEmulator(){}
+  const EP={initializeApp,getAuth,getDatabase,ref,get,onValue,set,update,push,remove,query,orderByChild,equalTo,
+    setPersistence,browserLocalPersistence,onAuthStateChanged:auth.onAuthStateChanged.bind(auth),
+    createUserWithEmailAndPassword,signInWithEmailAndPassword,sendPasswordResetEmail,
+    signOut:auth.signOut.bind(auth),deleteUser,getFunctions,httpsCallable,connectFunctionsEmulator,runTransaction,
+    resetPassword,changePassword};
+  window.EP=EP;
+  window.EP_LOCAL_API=ROOT_API;
+  window.firebase={apps:[],initializeApp(c){this.apps.length?this.apps[0]:this.apps.push(initializeApp(c));return this.apps[0]},
+    auth(){return auth},database(){return getDatabase()},
+    app(){return {functions:()=>({httpsCallable:(n)=>httpsCallable(null,n)})}}};
+
+})();</script></head>
+<body>
+<div class="intro-overlay"><div class="coin-anim coin-left">E</div><div class="coin-anim coin-right">E</div><div class="shockwave"></div></div>
+<div class="bubble-container">
+<div class="bubble" style="width:12px;height:12px;left:10%;--duration:7s;--delay:0s"></div><div class="bubble" style="width:22px;height:22px;left:25%;--duration:9s;--delay:1.5s"></div><div class="bubble" style="width:8px;height:8px;left:40%;--duration:5s;--delay:.5s"></div><div class="bubble" style="width:16px;height:16px;left:55%;--duration:8s;--delay:2s"></div><div class="bubble" style="width:25px;height:25px;left:70%;--duration:11s;--delay:.8s"></div><div class="bubble" style="width:10px;height:10px;left:85%;--duration:6s;--delay:3s"></div>
+</div>
+<div class="container">
+<div class="header"><div class="btc-wrapper"><div class="btc-coin">E</div></div><h1>Earning<span>Pay</span></h1><p>Create your account &amp; start earning today</p></div>
+<form id="registerForm">
+<div class="form-row"><div class="input-group"><label>First Name</label><div class="input-wrapper"><i class="fa-solid fa-user"></i><input type="text" id="firstName" placeholder="First name" required></div></div><div class="input-group"><label>Last Name</label><div class="input-wrapper"><i class="fa-solid fa-user"></i><input type="text" id="lastName" placeholder="Last name" required></div></div></div>
+<div class="input-group"><label>Mobile Number</label><div class="tel-group"><div class="country-code"><div class="custom-dropdown" id="customCountryDropdown"><div class="input-wrapper"><i class="fa-solid fa-globe"></i><div class="dropdown-selected" id="dropdownSelected">+91 (India)</div></div><div class="dropdown-list-container" id="dropdownListContainer"><div class="input-wrapper" style="margin-bottom:6px"><i class="fa-solid fa-search"></i><input type="text" class="dropdown-search" id="dropdownSearchInput" placeholder="Search country/code..."></div><div class="dropdown-options" id="dropdownOptionsList"></div></div></div>
+<select id="countryCodeSelect" style="display:none" required><option value="+93" data-min="6" data-max="15" data-country="AF">+93 (Afghanistan)</option><option value="+355" data-min="6" data-max="15" data-country="AL">+355 (Albania)</option><option value="+213" data-min="6" data-max="15" data-country="DZ">+213 (Algeria)</option><option value="+1684" data-min="6" data-max="15" data-country="AS">+1684 (American Samoa)</option><option value="+376" data-min="6" data-max="15" data-country="AD">+376 (Andorra)</option><option value="+244" data-min="6" data-max="15" data-country="AO">+244 (Angola)</option><option value="+1264" data-min="6" data-max="15" data-country="AI">+1264 (Anguilla)</option><option value="+1268" data-min="6" data-max="15" data-country="AG">+1268 (Antigua and Barbuda)</option><option value="+54" data-min="6" data-max="15" data-country="AR">+54 (Argentina)</option><option value="+374" data-min="6" data-max="15" data-country="AM">+374 (Armenia)</option><option value="+297" data-min="6" data-max="15" data-country="AW">+297 (Aruba)</option><option value="+247" data-min="6" data-max="15" data-country="AC">+247 (Ascension)</option><option value="+61" data-min="6" data-max="15" data-country="AU">+61 (Australia)</option><option value="+43" data-min="6" data-max="15" data-country="AT">+43 (Austria)</option><option value="+994" data-min="6" data-max="15" data-country="AZ">+994 (Azerbaijan)</option><option value="+1242" data-min="6" data-max="15" data-country="BS">+1242 (Bahamas)</option><option value="+973" data-min="6" data-max="15" data-country="BH">+973 (Bahrain)</option><option value="+880" data-min="6" data-max="15" data-country="BD">+880 (Bangladesh)</option><option value="+1246" data-min="6" data-max="15" data-country="BB">+1246 (Barbados)</option><option value="+375" data-min="6" data-max="15" data-country="BY">+375 (Belarus)</option><option value="+32" data-min="6" data-max="15" data-country="BE">+32 (Belgium)</option><option value="+501" data-min="6" data-max="15" data-country="BZ">+501 (Belize)</option><option value="+229" data-min="6" data-max="15" data-country="BJ">+229 (Benin)</option><option value="+1441" data-min="6" data-max="15" data-country="BM">+1441 (Bermuda)</option><option value="+975" data-min="6" data-max="15" data-country="BT">+975 (Bhutan)</option><option value="+591" data-min="6" data-max="15" data-country="BO">+591 (Bolivia)</option><option value="+599" data-min="6" data-max="15" data-country="BQ">+599 (Bonaire, Sint Eustatius and Saba)</option><option value="+387" data-min="6" data-max="15" data-country="BA">+387 (Bosnia and Herzegovina)</option><option value="+267" data-min="6" data-max="15" data-country="BW">+267 (Botswana)</option><option value="+55" data-min="6" data-max="15" data-country="BR">+55 (Brazil)</option><option value="+1284" data-min="6" data-max="15" data-country="VG">+1284 (British Virgin Islands)</option><option value="+673" data-min="6" data-max="15" data-country="BN">+673 (Brunei Darussalam)</option><option value="+359" data-min="6" data-max="15" data-country="BG">+359 (Bulgaria)</option><option value="+226" data-min="6" data-max="15" data-country="BF">+226 (Burkina Faso)</option><option value="+257" data-min="6" data-max="15" data-country="BI">+257 (Burundi)</option><option value="+238" data-min="6" data-max="15" data-country="CV">+238 (Cabo Verde)</option><option value="+855" data-min="6" data-max="15" data-country="KH">+855 (Cambodia)</option><option value="+237" data-min="6" data-max="15" data-country="CM">+237 (Cameroon)</option><option value="+1" data-min="6" data-max="15" data-country="CA">+1 (Canada)</option><option value="+1345" data-min="6" data-max="15" data-country="KY">+1345 (Cayman Islands)</option><option value="+236" data-min="6" data-max="15" data-country="CF">+236 (Central African Republic)</option><option value="+235" data-min="6" data-max="15" data-country="TD">+235 (Chad)</option><option value="+56" data-min="6" data-max="15" data-country="CL">+56 (Chile)</option><option value="+86" data-min="6" data-max="15" data-country="CN">+86 (China)</option><option value="+57" data-min="6" data-max="15" data-country="CO">+57 (Colombia)</option><option value="+269" data-min="6" data-max="15" data-country="KM">+269 (Comoros)</option><option value="+242" data-min="6" data-max="15" data-country="CG">+242 (Congo (Republic of the))</option><option value="+682" data-min="6" data-max="15" data-country="CK">+682 (Cook Islands)</option><option value="+506" data-min="6" data-max="15" data-country="CR">+506 (Costa Rica)</option><option value="+225" data-min="6" data-max="15" data-country="CI">+225 (Côte d’Ivoire)</option><option value="+385" data-min="6" data-max="15" data-country="HR">+385 (Croatia)</option><option value="+53" data-min="6" data-max="15" data-country="CU">+53 (Cuba)</option><option value="+599" data-min="6" data-max="15" data-country="CW">+599 (Curaçao)</option><option value="+357" data-min="6" data-max="15" data-country="CY">+357 (Cyprus)</option><option value="+420" data-min="6" data-max="15" data-country="CZ">+420 (Czech Republic)</option><option value="+850" data-min="6" data-max="15" data-country="KP">+850 (Democratic People’s Republic of Korea)</option><option value="+243" data-min="6" data-max="15" data-country="CD">+243 (Democratic Republic of the Congo)</option><option value="+45" data-min="6" data-max="15" data-country="DK">+45 (Denmark)</option><option value="+246" data-min="6" data-max="15" data-country="DG">+246 (Diego Garcia)</option><option value="+253" data-min="6" data-max="15" data-country="DJ">+253 (Djibouti)</option><option value="+1767" data-min="6" data-max="15" data-country="DM">+1767 (Dominica)</option><option value="+1809" data-min="6" data-max="15" data-country="DO">+1809 (Dominican Republic)</option><option value="+593" data-min="6" data-max="15" data-country="EC">+593 (Ecuador)</option><option value="+20" data-min="6" data-max="15" data-country="EG">+20 (Egypt)</option><option value="+503" data-min="6" data-max="15" data-country="SV">+503 (El Salvador)</option><option value="+240" data-min="6" data-max="15" data-country="GQ">+240 (Equatorial Guinea)</option><option value="+291" data-min="6" data-max="15" data-country="ER">+291 (Eritrea)</option><option value="+372" data-min="6" data-max="15" data-country="EE">+372 (Estonia)</option><option value="+268" data-min="6" data-max="15" data-country="SZ">+268 (Eswatini)</option><option value="+251" data-min="6" data-max="15" data-country="ET">+251 (Ethiopia)</option><option value="+500" data-min="6" data-max="15" data-country="FK">+500 (Falkland Islands (Malvinas))</option><option value="+298" data-min="6" data-max="15" data-country="FO">+298 (Faroe Islands)</option><option value="+679" data-min="6" data-max="15" data-country="FJ">+679 (Fiji)</option><option value="+358" data-min="6" data-max="15" data-country="FI">+358 (Finland)</option><option value="+33" data-min="6" data-max="15" data-country="FR">+33 (France)</option><option value="+262" data-min="6" data-max="15" data-country="RE">+262 (French Departments and Territories in the Indian Ocean)</option><option value="+594" data-min="6" data-max="15" data-country="GF">+594 (French Guiana)</option><option value="+689" data-min="6" data-max="15" data-country="PF">+689 (French Polynesia)</option><option value="+241" data-min="6" data-max="15" data-country="GA">+241 (Gabon)</option><option value="+220" data-min="6" data-max="15" data-country="GM">+220 (Gambia)</option><option value="+995" data-min="6" data-max="15" data-country="GE">+995 (Georgia)</option><option value="+49" data-min="6" data-max="15" data-country="DE">+49 (Germany)</option><option value="+233" data-min="6" data-max="15" data-country="GH">+233 (Ghana)</option><option value="+350" data-min="6" data-max="15" data-country="GI">+350 (Gibraltar)</option><option value="+30" data-min="6" data-max="15" data-country="GR">+30 (Greece)</option><option value="+299" data-min="6" data-max="15" data-country="GL">+299 (Greenland)</option><option value="+1473" data-min="6" data-max="15" data-country="GD">+1473 (Grenada)</option><option value="+590" data-min="6" data-max="15" data-country="GP">+590 (Guadeloupe)</option><option value="+1671" data-min="6" data-max="15" data-country="GU">+1671 (Guam)</option><option value="+502" data-min="6" data-max="15" data-country="GT">+502 (Guatemala)</option><option value="+224" data-min="6" data-max="15" data-country="GN">+224 (Guinea)</option><option value="+245" data-min="6" data-max="15" data-country="GW">+245 (Guinea-Bissau)</option><option value="+592" data-min="6" data-max="15" data-country="GY">+592 (Guyana)</option><option value="+509" data-min="6" data-max="15" data-country="HT">+509 (Haiti)</option><option value="+504" data-min="6" data-max="15" data-country="HN">+504 (Honduras)</option><option value="+852" data-min="6" data-max="15" data-country="HK">+852 (Hong Kong)</option><option value="+36" data-min="6" data-max="15" data-country="HU">+36 (Hungary)</option><option value="+354" data-min="6" data-max="15" data-country="IS">+354 (Iceland)</option><option value="+91" selected data-min="10" data-max="10" data-country="IN">+91 (India)</option><option value="+62" data-min="6" data-max="15" data-country="ID">+62 (Indonesia)</option><option value="+98" data-min="6" data-max="15" data-country="IR">+98 (Iran)</option><option value="+964" data-min="6" data-max="15" data-country="IQ">+964 (Iraq)</option><option value="+353" data-min="6" data-max="15" data-country="IE">+353 (Ireland)</option><option value="+972" data-min="6" data-max="15" data-country="IL">+972 (Israel)</option><option value="+39" data-min="6" data-max="15" data-country="IT">+39 (Italy)</option><option value="+1876" data-min="6" data-max="15" data-country="JM">+1876 (Jamaica)</option><option value="+81" data-min="6" data-max="15" data-country="JP">+81 (Japan)</option><option value="+962" data-min="6" data-max="15" data-country="JO">+962 (Jordan)</option><option value="+7" data-min="6" data-max="15" data-country="KZ">+7 (Kazakhstan)</option><option value="+254" data-min="6" data-max="15" data-country="KE">+254 (Kenya)</option><option value="+686" data-min="6" data-max="15" data-country="KI">+686 (Kiribati)</option><option value="+82" data-min="6" data-max="15" data-country="KR">+82 (South Korea)</option><option value="+383" data-min="6" data-max="15" data-country="XK">+383 (Kosovo)</option><option value="+965" data-min="6" data-max="15" data-country="KW">+965 (Kuwait)</option><option value="+996" data-min="6" data-max="15" data-country="KG">+996 (Kyrgyzstan)</option><option value="+856" data-min="6" data-max="15" data-country="LA">+856 (Laos)</option><option value="+371" data-min="6" data-max="15" data-country="LV">+371 (Latvia)</option><option value="+961" data-min="6" data-max="15" data-country="LB">+961 (Lebanon)</option><option value="+266" data-min="6" data-max="15" data-country="LS">+266 (Lesotho)</option><option value="+231" data-min="6" data-max="15" data-country="LR">+231 (Liberia)</option><option value="+218" data-min="6" data-max="15" data-country="LY">+218 (Libya)</option><option value="+423" data-min="6" data-max="15" data-country="LI">+423 (Liechtenstein)</option><option value="+370" data-min="6" data-max="15" data-country="LT">+370 (Lithuania)</option><option value="+352" data-min="6" data-max="15" data-country="LU">+352 (Luxembourg)</option><option value="+853" data-min="6" data-max="15" data-country="MO">+853 (Macao)</option><option value="+261" data-min="6" data-max="15" data-country="MG">+261 (Madagascar)</option><option value="+265" data-min="6" data-max="15" data-country="MW">+265 (Malawi)</option><option value="+60" data-min="6" data-max="15" data-country="MY">+60 (Malaysia)</option><option value="+960" data-min="6" data-max="15" data-country="MV">+960 (Maldives)</option><option value="+223" data-min="6" data-max="15" data-country="ML">+223 (Mali)</option><option value="+356" data-min="6" data-max="15" data-country="MT">+356 (Malta)</option><option value="+692" data-min="6" data-max="15" data-country="MH">+692 (Marshall Islands)</option><option value="+596" data-min="6" data-max="15" data-country="MQ">+596 (Martinique)</option><option value="+222" data-min="6" data-max="15" data-country="MR">+222 (Mauritania)</option><option value="+230" data-min="6" data-max="15" data-country="MU">+230 (Mauritius)</option><option value="+52" data-min="6" data-max="15" data-country="MX">+52 (Mexico)</option><option value="+691" data-min="6" data-max="15" data-country="FM">+691 (Micronesia)</option><option value="+373" data-min="6" data-max="15" data-country="MD">+373 (Moldova)</option><option value="+377" data-min="6" data-max="15" data-country="MC">+377 (Monaco)</option><option value="+976" data-min="6" data-max="15" data-country="MN">+976 (Mongolia)</option><option value="+382" data-min="6" data-max="15" data-country="ME">+382 (Montenegro)</option><option value="+1664" data-min="6" data-max="15" data-country="MS">+1664 (Montserrat)</option><option value="+212" data-min="6" data-max="15" data-country="MA">+212 (Morocco)</option><option value="+258" data-min="6" data-max="15" data-country="MZ">+258 (Mozambique)</option><option value="+95" data-min="6" data-max="15" data-country="MM">+95 (Myanmar)</option><option value="+264" data-min="6" data-max="15" data-country="NA">+264 (Namibia)</option><option value="+674" data-min="6" data-max="15" data-country="NR">+674 (Nauru)</option><option value="+977" data-min="6" data-max="15" data-country="NP">+977 (Nepal)</option><option value="+31" data-min="6" data-max="15" data-country="NL">+31 (Netherlands)</option><option value="+687" data-min="6" data-max="15" data-country="NC">+687 (New Caledonia)</option><option value="+64" data-min="6" data-max="15" data-country="NZ">+64 (New Zealand)</option><option value="+505" data-min="6" data-max="15" data-country="NI">+505 (Nicaragua)</option><option value="+227" data-min="6" data-max="15" data-country="NE">+227 (Niger)</option><option value="+234" data-min="6" data-max="15" data-country="NG">+234 (Nigeria)</option><option value="+683" data-min="6" data-max="15" data-country="NU">+683 (Niue)</option><option value="+672" data-min="6" data-max="15" data-country="NF">+672 (Norfolk Island)</option><option value="+389" data-min="6" data-max="15" data-country="MK">+389 (North Macedonia)</option><option value="+1670" data-min="6" data-max="15" data-country="MP">+1670 (Northern Mariana Islands)</option><option value="+47" data-min="6" data-max="15" data-country="NO">+47 (Norway)</option><option value="+968" data-min="6" data-max="15" data-country="OM">+968 (Oman)</option><option value="+92" data-min="6" data-max="15" data-country="PK">+92 (Pakistan)</option><option value="+680" data-min="6" data-max="15" data-country="PW">+680 (Palau)</option><option value="+970" data-min="6" data-max="15" data-country="PS">+970 (Palestine)</option><option value="+507" data-min="6" data-max="15" data-country="PA">+507 (Panama)</option><option value="+675" data-min="6" data-max="15" data-country="PG">+675 (Papua New Guinea)</option><option value="+595" data-min="6" data-max="15" data-country="PY">+595 (Paraguay)</option><option value="+51" data-min="6" data-max="15" data-country="PE">+51 (Peru)</option><option value="+63" data-min="6" data-max="15" data-country="PH">+63 (Philippines)</option><option value="+48" data-min="6" data-max="15" data-country="PL">+48 (Poland)</option><option value="+351" data-min="6" data-max="15" data-country="PT">+351 (Portugal)</option><option value="+1787" data-min="6" data-max="15" data-country="PR">+1787 (Puerto Rico)</option><option value="+974" data-min="6" data-max="15" data-country="QA">+974 (Qatar)</option><option value="+40" data-min="6" data-max="15" data-country="RO">+40 (Romania)</option><option value="+7" data-min="6" data-max="15" data-country="RU">+7 (Russia)</option><option value="+250" data-min="6" data-max="15" data-country="RW">+250 (Rwanda)</option><option value="+290" data-min="6" data-max="15" data-country="SH">+290 (Saint Helena and Tristan da Cunha)</option><option value="+1869" data-min="6" data-max="15" data-country="KN">+1869 (Saint Kitts and Nevis)</option><option value="+1758" data-min="6" data-max="15" data-country="LC">+1758 (Saint Lucia)</option><option value="+508" data-min="6" data-max="15" data-country="PM">+508 (Saint Pierre and Miquelon)</option><option value="+1784" data-min="6" data-max="15" data-country="VC">+1784 (Saint Vincent and the Grenadines)</option><option value="+685" data-min="6" data-max="15" data-country="WS">+685 (Samoa)</option><option value="+378" data-min="6" data-max="15" data-country="SM">+378 (San Marino)</option><option value="+239" data-min="6" data-max="15" data-country="ST">+239 (Sao Tome and Principe)</option><option value="+966" data-min="6" data-max="15" data-country="SA">+966 (Saudi Arabia)</option><option value="+221" data-min="6" data-max="15" data-country="SN">+221 (Senegal)</option><option value="+381" data-min="6" data-max="15" data-country="RS">+381 (Serbia)</option><option value="+248" data-min="6" data-max="15" data-country="SC">+248 (Seychelles)</option><option value="+232" data-min="6" data-max="15" data-country="SL">+232 (Sierra Leone)</option><option value="+65" data-min="6" data-max="15" data-country="SG">+65 (Singapore)</option><option value="+1721" data-min="6" data-max="15" data-country="SX">+1721 (Sint Maarten)</option><option value="+421" data-min="6" data-max="15" data-country="SK">+421 (Slovakia)</option><option value="+386" data-min="6" data-max="15" data-country="SI">+386 (Slovenia)</option><option value="+677" data-min="6" data-max="15" data-country="SB">+677 (Solomon Islands)</option><option value="+252" data-min="6" data-max="15" data-country="SO">+252 (Somalia)</option><option value="+27" data-min="6" data-max="15" data-country="ZA">+27 (South Africa)</option><option value="+211" data-min="6" data-max="15" data-country="SS">+211 (South Sudan)</option><option value="+34" data-min="6" data-max="15" data-country="ES">+34 (Spain)</option><option value="+94" data-min="6" data-max="15" data-country="LK">+94 (Sri Lanka)</option><option value="+249" data-min="6" data-max="15" data-country="SD">+249 (Sudan)</option><option value="+597" data-min="6" data-max="15" data-country="SR">+597 (Suriname)</option><option value="+46" data-min="6" data-max="15" data-country="SE">+46 (Sweden)</option><option value="+41" data-min="6" data-max="15" data-country="CH">+41 (Switzerland)</option><option value="+963" data-min="6" data-max="15" data-country="SY">+963 (Syria)</option><option value="+886" data-min="6" data-max="15" data-country="TW">+886 (Taiwan)</option><option value="+992" data-min="6" data-max="15" data-country="TJ">+992 (Tajikistan)</option><option value="+255" data-min="6" data-max="15" data-country="TZ">+255 (Tanzania)</option><option value="+66" data-min="6" data-max="15" data-country="TH">+66 (Thailand)</option><option value="+670" data-min="6" data-max="15" data-country="TL">+670 (Timor-Leste)</option><option value="+228" data-min="6" data-max="15" data-country="TG">+228 (Togo)</option><option value="+690" data-min="6" data-max="15" data-country="TK">+690 (Tokelau)</option><option value="+676" data-min="6" data-max="15" data-country="TO">+676 (Tonga)</option><option value="+1868" data-min="6" data-max="15" data-country="TT">+1868 (Trinidad and Tobago)</option><option value="+216" data-min="6" data-max="15" data-country="TN">+216 (Tunisia)</option><option value="+90" data-min="6" data-max="15" data-country="TR">+90 (Türkiye)</option><option value="+993" data-min="6" data-max="15" data-country="TM">+993 (Turkmenistan)</option><option value="+1649" data-min="6" data-max="15" data-country="TC">+1649 (Turks and Caicos Islands)</option><option value="+688" data-min="6" data-max="15" data-country="TV">+688 (Tuvalu)</option><option value="+256" data-min="6" data-max="15" data-country="UG">+256 (Uganda)</option><option value="+380" data-min="6" data-max="15" data-country="UA">+380 (Ukraine)</option><option value="+971" data-min="6" data-max="15" data-country="AE">+971 (United Arab Emirates)</option><option value="+44" data-min="6" data-max="15" data-country="GB">+44 (United Kingdom)</option><option value="+1" data-min="6" data-max="15" data-country="US">+1 (United States)</option><option value="+1340" data-min="6" data-max="15" data-country="VI">+1340 (United States Virgin Islands)</option><option value="+598" data-min="6" data-max="15" data-country="UY">+598 (Uruguay)</option><option value="+998" data-min="6" data-max="15" data-country="UZ">+998 (Uzbekistan)</option><option value="+678" data-min="6" data-max="15" data-country="VU">+678 (Vanuatu)</option><option value="+58" data-min="6" data-max="15" data-country="VE">+58 (Venezuela)</option><option value="+84" data-min="6" data-max="15" data-country="VN">+84 (Vietnam)</option><option value="+681" data-min="6" data-max="15" data-country="WF">+681 (Wallis and Futuna)</option><option value="+967" data-min="6" data-max="15" data-country="YE">+967 (Yemen)</option><option value="+260" data-min="6" data-max="15" data-country="ZM">+260 (Zambia)</option><option value="+263" data-min="6" data-max="15" data-country="ZW">+263 (Zimbabwe)</option></select></div><div class="input-wrapper" style="width:100%"><i class="fa-solid fa-phone"></i><input type="tel" id="phoneNumberInput" placeholder="Mobile number" required></div></div></div>
+<div class="input-group"><label>Email Address</label><div class="input-wrapper"><i class="fa-solid fa-envelope"></i><input type="email" id="emailInput" placeholder="Enter email address" required></div></div>
+<div class="input-group"><label>Email OTP Verification</label><div class="otp-container"><div class="input-wrapper" style="width:100%"><i class="fa-solid fa-key"></i><input type="text" id="otpInput" placeholder="Enter Email OTP" required></div><button type="button" class="btn-otp" id="sendOtpBtn">Send OTP</button></div><div id="otpStatus" class="status"></div></div>
+<div class="form-row"><div class="input-group"><label>Password</label><div class="input-wrapper"><i class="fa-solid fa-lock"></i><input type="password" id="password" placeholder="Create password" required></div></div><div class="input-group"><label>Confirm Password</label><div class="input-wrapper"><i class="fa-solid fa-lock"></i><input type="password" id="confirmPassword" placeholder="Confirm password" required></div></div></div>
+<div class="input-group"><label>Join Code</label><div class="input-wrapper"><i class="fa-solid fa-users"></i><input type="text" id="joinCode" value="UM0001" readonly aria-readonly="true"></div></div>
+<div id="registerStatus" class="status"></div><button type="submit" class="btn-submit" id="submitBtn">REGISTER NOW</button>
+</form>
+<div class="footer-text">Already have an account? <a href="login.html">Login</a></div>
+</div>
+<script type="module">
+const { initializeApp, getAuth, createUserWithEmailAndPassword, setPersistence, browserLocalPersistence, deleteUser, getDatabase, ref, set, get, query, orderByChild, equalTo } = window.EP;
+
+
+
+import {parsePhoneNumberFromString} from 'https://cdn.jsdelivr.net/npm/libphonenumber-js@1.13.13/mobile/+esm';
+import {getExampleNumber} from 'https://cdn.jsdelivr.net/npm/libphonenumber-js@1.13.13/+esm';
+import mobileExamples from 'https://cdn.jsdelivr.net/npm/libphonenumber-js@1.13.13/mobile/examples/+esm';
+import {Metadata} from 'https://cdn.jsdelivr.net/npm/libphonenumber-js@1.13.13/core/+esm';
+import mobileMetadata from 'https://cdn.jsdelivr.net/npm/libphonenumber-js@1.13.13/mobile/metadata/+esm';
+
+const firebaseConfig={apiKey:'AIzaSyC105dpiLC8utU0PRGZI_DjxcK9nnXtcuY',authDomain:'earningpay-7ebe9.firebaseapp.com',databaseURL:'https://earningpay-7ebe9-default-rtdb.asia-southeast1.firebasedatabase.app',projectId:'earningpay-7ebe9',storageBucket:'earningpay-7ebe9.firebasestorage.app',messagingSenderId:'1048096209522',appId:'1:1048096209522:web:8022ca9493840d26d820eb',measurementId:'G-MZFNFB7PDZ'};
+const app=initializeApp(firebaseConfig);const auth=getAuth(app);const database=getDatabase(app);const BIP_ADMIN_JOIN_CODE='UM0001';
+let generatedOtp=null,isSubmitting=false,authPersistenceReady=setPersistence(auth,browserLocalPersistence).catch(e=>console.warn('Auth persistence:',e));
+const $=id=>document.getElementById(id);const countrySelect=$('countryCodeSelect'),phoneInput=$('phoneNumberInput'),dropdownSelected=$('dropdownSelected'),dropdownList=$('dropdownListContainer'),dropdownSearch=$('dropdownSearchInput'),dropdownOptions=$('dropdownOptionsList');
+function setStatus(id,msg,type=''){const el=$(id);if(el){el.textContent=msg;el.className='status '+type}}
+function populateDropdownOptions(filter=''){dropdownOptions.innerHTML='';Array.from(countrySelect.options).forEach((o,i)=>{if(o.text.toLowerCase().includes(filter.toLowerCase())){const d=document.createElement('div');d.className='dropdown-option';d.textContent=o.text;d.dataset.index=i;d.onclick=()=>{countrySelect.selectedIndex=i;dropdownSelected.textContent=o.text;dropdownList.classList.remove('active');updatePhoneValidation()};dropdownOptions.appendChild(d)}})}
+dropdownSelected.onclick=e=>{e.stopPropagation();dropdownList.classList.toggle('active');if(dropdownList.classList.contains('active')){dropdownSearch.value='';populateDropdownOptions();dropdownSearch.focus()}};dropdownSearch.oninput=e=>populateDropdownOptions(e.target.value);window.onclick=()=>dropdownList.classList.remove('active');dropdownList.onclick=e=>e.stopPropagation();
+let phoneLengthRules=[];
+const mobileMeta=new Metadata(mobileMetadata);
+function getSelectedPhoneLengths(){
+  const o=countrySelect.options[countrySelect.selectedIndex];
+  const iso=o?.dataset?.country||'';
+  const fallback=Number(o?.dataset?.min)||1;
+  try{
+    // Use the country's real MOBILE numbering metadata. For the UI we use
+    // the country's official mobile example length, so one exact length is
+    // requested instead of mixing fixed-line/general lengths.
+    const example=getExampleNumber(iso,mobileExamples);
+    if(example?.nationalNumber){return [String(example.nationalNumber).length];}
+    mobileMeta.selectNumberingPlan(iso);
+    const lengths=mobileMeta.numberingPlan.possibleLengths().filter(n=>n>=1&&n<=15);
+    if(lengths.length)return [lengths[0]];
+  }catch(e){}
+  return [fallback];
+}
+function updatePhoneValidation(){
+  const o=countrySelect.options[countrySelect.selectedIndex];
+  const code=o?.value||'';
+  phoneLengthRules=getSelectedPhoneLengths();
+  const exact=phoneLengthRules[0];
+  phoneInput.maxLength=exact;
+  phoneInput.minLength=exact;
+  phoneInput.inputMode='numeric';
+  const label=`Enter ${exact} digit mobile number`;
+  phoneInput.placeholder=label;
+  phoneInput.title=`${label} (${code})`;
+  if(phoneInput.value.length>exact)phoneInput.value=phoneInput.value.slice(0,exact);
+}
+phoneInput.addEventListener('input',()=>{const max=phoneInput.maxLength||15;phoneInput.value=phoneInput.value.replace(/\D/g,'').slice(0,max)});
+updatePhoneValidation();
+function normalizeCode(v){return String(v||'').trim().toUpperCase()}
+
+// Resolve the permanent direct referrer from the referral-code index first.
+// Registration only locks the referral relation; payment/commission settlement
+// happens later after a successful eligible package payment.
+async function findReferrerByCode(code){
+  const normalized=normalizeCode(code);
+  if(!normalized)return null;
+
+  // UM0001 is the permanent BIP/VIP admin Join Code. Resolve it directly
+  // to the admin Firebase Auth UID so registration does not fail if the
+  // referralCodeIndex entry is stored as a plain string or is temporarily
+  // unavailable under client-side read rules.
+  if(normalized===BIP_ADMIN_JOIN_CODE){
+    const adminAuthUid='j7E5y8stFGgt2iOoY6zSZnxEBF53';
+    return {userId:adminAuthUid,data:{uid:adminAuthUid,custom_uid:adminAuthUid}};
+  }
+
+  // Primary lookup: support both the current object format and the older
+  // plain-string format (e.g. referralCodeIndex/UM0001 = Auth UID).
+  try{
+    const indexSnap=await get(ref(database,'referralCodeIndex/'+normalized));
+    if(indexSnap.exists()){
+      const raw=indexSnap.val();
+      const indexData=(raw&&typeof raw==='object')?raw:{};
+      const referrerAuthUid=String(
+        (typeof raw==='string'?raw:'') ||
+        indexData.authUid || indexData.authuid || indexData.auth_id || ''
+      ).trim();
+      const referrerCustomUid=String(
+        indexData.customUid || indexData.customuid || indexData.uid || indexData.custom_uid || ''
+      ).trim();
+
+      if(referrerAuthUid){
+        // The referral index is sufficient to validate the referrer. Do not
+        // read another user's /users record here because normal Firebase
+        // rules intentionally restrict /users/<uid> reads to that user/admin.
+        // For the legacy plain-string UM0001 record, fall back to the Auth UID.
+        const resolvedCustomUid=referrerCustomUid || referrerAuthUid;
+        return {
+          userId:referrerAuthUid,
+          data:{uid:resolvedCustomUid,custom_uid:resolvedCustomUid}
+        };
+      }
+    }
+  }catch(e){console.warn('Referral index lookup failed:',e)}
+
+  // Backward-compatible fallback for an older database.
+  try{
+    const usersRef=ref(database,'users');
+    const snap=await get(query(usersRef,orderByChild('referral_code'),equalTo(normalized)));
+    if(snap.exists()){
+      const entries=Object.entries(snap.val()||{});
+      if(entries.length){const [userId,data]=entries[0];return {userId,data:data||{}}}
+    }
+  }catch(e){console.warn('Legacy referral_code lookup unavailable:',e)}
+
+  // Also support the existing admin record field: referralcodeindex = UM0001.
+  try{
+    const usersRef=ref(database,'users');
+    const snap=await get(query(usersRef,orderByChild('referralcodeindex'),equalTo(normalized)));
+    if(snap.exists()){
+      const entries=Object.entries(snap.val()||{});
+      if(entries.length){const [userId,data]=entries[0];return {userId,data:data||{}}}
+    }
+  }catch(e){console.warn('Legacy referralcodeindex lookup unavailable:',e)}
+
+  // Support the existing admin record where the user fields are directly
+  // under /users instead of /users/<authUid>.
+  try{
+    const usersSnap=await get(ref(database,'users'));
+    if(usersSnap.exists()){
+      const data=usersSnap.val()||{};
+      const storedCode=normalizeCode(data.referralcodeindex||data.referral_code||'');
+      if(storedCode===normalized){
+        const userId=String(data.authuid||data.auth_id||'').trim();
+        const customUid=String(data.customuid||data.custom_uid||data.uid||'').trim();
+        if(userId&&customUid){
+          return {userId,data:{...data,uid:data.uid||customUid,custom_uid:data.custom_uid||customUid}};
+        }
+      }
+    }
+  }catch(e){console.warn('Direct /users referral lookup unavailable:',e)}
+  return null;
+}
+
+async function generateUniqueIdentifiers(){
+  const letters='ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  for(let attempt=0;attempt<100;attempt++){
+    // Custom UID: U + exactly 5 digits + M (example: U45678M)
+    const custom='U'+String(Math.floor(10000+Math.random()*90000))+'M';
+    // Normal referral code: MU + exactly 5 digits + 1 letter (example: MU54678A)
+    const fiveDigits=String(Math.floor(10000+Math.random()*90000));
+    const letter=letters[Math.floor(Math.random()*letters.length)];
+    const code='MU'+fiveDigits+letter;
+    const [customSnap,codeSnap]=await Promise.all([
+      get(ref(database,'customUidIndex/'+custom)),
+      get(ref(database,'referralCodeIndex/'+code))
+    ]);
+    if(!customSnap.exists()&&!codeSnap.exists()){
+      return {uniqueUserId:custom,referralCode:code};
+    }
+  }
+  throw new Error('Unable to generate a unique User ID/referral code. Please try again.');
+}
+
+function applyJoinCode(){
+  const p=new URLSearchParams(location.search);
+  const explicit=normalizeCode(p.get('code')||p.get('ref'));
+  const finalCode=explicit||BIP_ADMIN_JOIN_CODE;
+  $('joinCode').value=finalCode;
+  $('joinCode').dataset.source=explicit?'referral_link':'bip_default';
+  $('joinCode').readOnly=true;
+}
+applyJoinCode();
+
+$('sendOtpBtn').onclick=()=>{const email=$('emailInput').value.trim();if(!email){alert('Please enter your email address first.');$('emailInput').focus();return}generatedOtp=String(Math.floor(100000+Math.random()*900000));setStatus('otpStatus','TEST MODE: OTP generated in this browser. Real email OTP requires a trusted backend.','');alert(`[Testing] OTP for ${email}: ${generatedOtp}`);$('otpInput').focus()};
+$('registerForm').onsubmit=async e=>{e.preventDefault();if(isSubmitting)return;const firstName=$('firstName').value.trim(),lastName=$('lastName').value.trim(),email=$('emailInput').value.trim().toLowerCase(),otp=$('otpInput').value.trim(),countryCode=countrySelect.value,phone=phoneInput.value.trim(),password=$('password').value,confirm=$('confirmPassword').value,joinCode=normalizeCode($('joinCode').value);
+if(!firstName||!lastName){alert('Please enter your first and last name.');return}
+if(!/^\d+$/.test(phone)){alert('Mobile number must contain digits only.');phoneInput.focus();return}
+const allowedLengths=getSelectedPhoneLengths();if(phone.length!==allowedLengths[0]){alert(`Please enter exactly ${allowedLengths[0]} digits for the selected country.`);phoneInput.focus();return}const parsedPhone=parsePhoneNumberFromString(countryCode+phone);
+if(!parsedPhone||!parsedPhone.isPossible()||!parsedPhone.isValid()){alert('Please enter a valid mobile number with the correct number of digits for the selected country.');phoneInput.focus();return}if(password.length<6){alert('Password must be at least 6 characters long.');return}if(password!==confirm){alert('Passwords do not match.');return}if(!joinCode){alert('Join Code is required.');return}if(!generatedOtp||otp!==generatedOtp){alert('Invalid or missing OTP. Click Send OTP and enter the generated testing OTP.');return}
+setStatus('registerStatus','Creating secure Firebase account...');$('submitBtn').disabled=true;$('submitBtn').textContent='REGISTERING...';isSubmitting=true;let createdAuthUser=null;try{await authPersistenceReady;
+
+// 1) Create the Firebase Auth account first.
+const cred=await createUserWithEmailAndPassword(auth,email,password);createdAuthUser=cred.user;const authUid=createdAuthUser.uid;if(!authUid)throw new Error('Unable to create Firebase Authentication user.');
+
+// 2) Verify and permanently lock the direct referrer.
+setStatus('registerStatus','Verifying Join Code...');const referrer=await findReferrerByCode(joinCode);if(!referrer)throw new Error('Invalid Join Code. Please use a valid referral code.');const refData=referrer.data||{};const referrerAuthUid=String(referrer.userId||'').trim();const referrerCustomUid=String(refData.uid||refData.custom_uid||refData.referrer_uid||'').trim();if(!referrerAuthUid)throw new Error('Join Code is not linked to a valid referrer account.');if(authUid===referrerAuthUid)throw new Error('Self-referral is not allowed.');
+
+// 3) Generate this user's own permanent EarningPay UID + referral code.
+const {uniqueUserId,referralCode}=await generateUniqueIdentifiers();const referralLink=location.origin+location.pathname.replace(/\/[^/]*$/,'/')+'index.html?ref='+referralCode;const now=new Date();const joinSource=$('joinCode').dataset.source||'referral_link';
+
+// 4) Canonical user record. No commission is paid at registration.
+// Product/payment settlement will use referred_by_user_id after a successful payment.
+const userData={auth_id:authUid,uid:uniqueUserId,custom_uid:uniqueUserId,referral_code:referralCode,referral_link:referralLink,first_name:firstName,last_name:lastName,name:`${firstName} ${lastName}`.trim(),email,country_code:countryCode,phone,mobile:phone,mobileNumber:phone,join_code:joinCode,referral_source:joinSource,referred_by_user_id:referrerAuthUid,referred_by_uid:referrerCustomUid,referredByUserId:referrerAuthUid,referredByUid:referrerCustomUid,referrer_uid:referrerCustomUid,referral_locked:true,referral_verified:true,referral_status:'verified',balance:0,total_earning:0,totalearning:0,earningmonth:0,monthlyearning:0,today_earning:0,todayearning:0,yesterday_earning:0,yesterdayearning:0,totaldeposit:0,isDeposited:false,activationCurrency:null,activation_currency:null,activationPackageName:null,activation_package_name:null,activationPackageAmount:null,activation_package_amount:null,activationPackageType:null,activation_package_type:null,permanentCommissionRate:null,permanent_commission_rate:null,commissionRate:null,commission_rate:null,commissionTierLocked:false,commission_tier_locked:false,directTeam:0,indirectTeam:0,totalTeam:0,direct_active_count:0,activeDepositedReferrals:0,rewardMilestonesClaimed:0,referral_reward_claimed_count:0,principalUnlockEligible:false,principal_unlock_eligible:false,created_at:now.toISOString(),createdAt:now.toISOString(),createdAtMs:now.getTime(),status:'registered'};
+
+await set(ref(database,'users/'+authUid),userData);await set(ref(database,'referralCodeIndex/'+referralCode),{authUid,customUid:uniqueUserId,createdAt:now.toISOString()});await set(ref(database,'customUidIndex/'+uniqueUserId),{authUid,referralCode,createdAt:now.toISOString()});
+setStatus('registerStatus','Registration successful. Redirecting to Login...','ok');alert(`Registration Successful! Your EarningPay UID is ${uniqueUserId}`);await auth.signOut();location.href='login.html';
+}catch(error){console.error('Firebase registration error:',error);if(createdAuthUser){try{await deleteUser(createdAuthUser)}catch(cleanup){console.warn('Auth rollback failed:',cleanup)}}setStatus('registerStatus',error?.message||'Registration failed.','error');alert('Registration failed: '+(error?.message||'Unknown error'));isSubmitting=false;$('submitBtn').disabled=false;$('submitBtn').textContent='REGISTER NOW'}};
+</script>
+</body>
+</html>

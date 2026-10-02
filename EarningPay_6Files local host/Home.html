@@ -1,0 +1,5533 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EarningPay</title>
+
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Montserrat:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+
+    <style>
+
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Montserrat', sans-serif;
+            background:
+                linear-gradient(135deg, rgba(10, 10, 10, 0.9), rgba(26, 26, 26, 0.9)),
+                url('https://images.unsplash.com/photo-1580674684081-7617fbf3d745?q=80&w=2670&auto=format&fit=crop')
+                no-repeat center center/cover;
+            background-blend-mode: overlay;
+            background-attachment: fixed;
+            color: #CCCCCC;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            position: relative;
+            overflow-x: hidden;
+        }
+
+        .ambient-bubble {
+            position: absolute;
+            background: radial-gradient(
+                circle,
+                rgba(212, 175, 55, 0.15) 0%,
+                rgba(212, 175, 55, 0) 70%
+            );
+            border-radius: 50%;
+            z-index: 0;
+            pointer-events: none;
+        }
+
+        .bubble-1 {
+            width: 120px;
+            height: 120px;
+            top: 10%;
+            left: 15%;
+        }
+
+        .bubble-2 {
+            width: 180px;
+            height: 180px;
+            bottom: 15%;
+            right: 10%;
+        }
+
+        .bubble-3 {
+            width: 80px;
+            height: 80px;
+            top: 60%;
+            left: 8%;
+        }
+
+        .bubble-4 {
+            width: 100px;
+            height: 100px;
+            top: 25%;
+            right: 12%;
+        }
+
+        .bubble-5 {
+            width: 60px;
+            height: 60px;
+            bottom: 30%;
+            left: 20%;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 410px;
+            background: rgba(20, 20, 20, 0.75);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(212, 175, 55, 0.3);
+            border-radius: 24px;
+            padding: 28px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.7);
+            margin: 20px;
+            position: relative;
+            z-index: 1;
+            padding-bottom: 90px;
+            box-sizing: border-box;
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+
+        .logo {
+            font-family: 'Cinzel', serif;
+            font-size: 26px;
+            font-weight: 700;
+            background: linear-gradient(45deg, #D4AF37, #F3E5AB, #D4AF37);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+        }
+
+        .home-agent-badge {
+            display: none;
+            align-items: center;
+            gap: 5px;
+            margin-top: 5px;
+            padding: 4px 8px;
+            border: 1px solid rgba(212, 175, 55, 0.35);
+            border-radius: 999px;
+            background: rgba(212, 175, 55, 0.08);
+            color: #D4AF37;
+            font-size: 9px;
+            font-weight: 700;
+            letter-spacing: .5px;
+            width: fit-content;
+        }
+
+        .home-agent-badge i {
+            font-size: 9px;
+        }
+
+        .header-icons {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .header-icons .icon {
+            color: #8C8C8C;
+            font-size: 20px;
+            transition: color 0.3s;
+            cursor: pointer;
+            position: relative;
+        }
+
+        .header-icons .icon:hover {
+            color: #D4AF37;
+        }
+
+        .currency-switch-container {
+            display: flex;
+            justify-content: center;
+            margin-bottom: 20px;
+            background: #0A0A0A;
+            border-radius: 12px;
+            padding: 4px;
+            border: 1px solid rgba(212, 175, 55, 0.3);
+        }
+
+        .currency-btn {
+            flex: 1;
+            padding: 8px 0;
+            border: none;
+            background: transparent;
+            color: #8C8C8C;
+            font-weight: 700;
+            font-size: 13px;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .currency-btn.active {
+            background: linear-gradient(45deg, #D4AF37, #F3E5AB, #D4AF37);
+            color: #1A1A1A;
+        }
+
+        .balance-cards-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 14px;
+            margin-bottom: 28px;
+        }
+
+        .balance-card {
+            background: #0A0A0A;
+            border-radius: 18px;
+            padding: 20px 14px;
+            border: 1px solid rgba(212, 175, 55, 0.4);
+            text-align: center;
+            box-shadow: inset 0 0 15px rgba(0, 0, 0, 0.5);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .balance-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 2px;
+            background: linear-gradient(90deg, transparent, #D4AF37, transparent);
+        }
+
+        .balance-label {
+            color: #8C8C8C;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            margin-bottom: 8px;
+        }
+
+        .balance-value {
+            font-family: 'Cinzel', serif;
+            font-size: 22px;
+            font-weight: 700;
+            color: #D4AF37;
+            text-shadow: 0 0 10px rgba(212, 175, 55, 0.3);
+        }
+
+        .action-buttons {
+            display: flex;
+            gap: 16px;
+            margin-bottom: 28px;
+        }
+
+        .btn {
+            flex: 1;
+            padding: 16px 0;
+            border-radius: 14px;
+            font-family: 'Cinzel', serif;
+            font-size: 16px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.4s;
+            text-align: center;
+            border: none;
+        }
+
+        .btn-deposit {
+            background: linear-gradient(45deg, #D4AF37, #F3E5AB, #D4AF37);
+            color: #1A1A1A;
+            box-shadow: 0 10px 20px rgba(212, 175, 55, 0.2);
+        }
+
+        .btn-deposit:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 15px 25px rgba(212, 175, 55, 0.4);
+        }
+
+        .btn-withdraw {
+            background: transparent;
+            border: 1px solid #D4AF37;
+            color: #D4AF37;
+        }
+
+        .btn-withdraw:hover {
+            background: rgba(212, 175, 55, 0.1);
+            transform: translateY(-4px);
+        }
+
+        .features-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 16px;
+            margin-bottom: 28px;
+        }
+
+        .feature-item {
+            text-align: center;
+            cursor: pointer;
+        }
+
+        .feature-icon-box {
+            width: 56px;
+            height: 56px;
+            background: #141414;
+            border-radius: 16px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            margin: 0 auto 10px;
+            transition: all 0.4s;
+            border: 1px solid rgba(255, 255, 255, 0.05);
+        }
+
+        .feature-item:hover .feature-icon-box {
+            background: linear-gradient(45deg, #D4AF37, #F3E5AB, #D4AF37);
+            border-color: transparent;
+            transform: translateY(-5px);
+            box-shadow: 0 10px 15px rgba(212, 175, 55, 0.2);
+        }
+
+        .feature-icon-box i {
+            font-size: 24px;
+            color: #D4AF37;
+            transition: color 0.4s;
+        }
+
+        .feature-item:hover .feature-icon-box i {
+            color: #1A1A1A;
+        }
+
+        .feature-label {
+            font-size: 11px;
+            color: #8C8C8C;
+            transition: color 0.3s;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .feature-item:hover .feature-label {
+            color: #D4AF37;
+        }
+
+        .earnings-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+            margin-bottom: 24px;
+        }
+
+        .earning-card {
+            background: #141414;
+            border-radius: 16px;
+            padding: 14px;
+            border: 1px solid rgba(212, 175, 55, 0.2);
+            text-align: center;
+        }
+
+        .earning-label {
+            color: #8C8C8C;
+            font-size: 10px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 6px;
+        }
+
+        .earning-value {
+            font-family: 'Cinzel', serif;
+            font-size: 16px;
+            font-weight: 700;
+            color: #00C853;
+        }
+
+        .withdrawals-section {
+            background: #141414;
+            border-radius: 18px;
+            padding: 20px;
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            margin-bottom: 20px;
+        }
+
+        .section-title {
+            font-family: 'Cinzel', serif;
+            font-size: 16px;
+            color: #D4AF37;
+            margin-bottom: 16px;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            border-left: 2px solid #D4AF37;
+            padding-left: 12px;
+        }
+
+        .withdrawal-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 12px 0;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+            animation: fadeIn 0.5s ease-in-out;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(-8px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .withdrawal-item:last-child {
+            border-bottom: none;
+        }
+
+        .user-info {
+            display: flex;
+            align-items: center;
+        }
+
+        .avatar {
+            width: 36px;
+            height: 36px;
+            background: linear-gradient(45deg, #D4AF37, #F3E5AB, #D4AF37);
+            color: #1A1A1A;
+            font-weight: 700;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            border-radius: 50%;
+            margin-right: 14px;
+            font-size: 11px;
+        }
+
+        .user-details .phone {
+            font-size: 13px;
+            font-weight: 600;
+            color: #E2E8F0;
+        }
+
+        .user-details .time {
+            font-size: 11px;
+            color: #8C8C8C;
+        }
+
+        .amount {
+            font-weight: 700;
+            color: #00C853;
+            font-size: 14px;
+        }
+
+        nav {
+            position: fixed;
+            bottom: 25px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 90%;
+            max-width: 410px;
+            background: rgba(20, 20, 20, 0.8);
+            backdrop-filter: blur(20px);
+            border-radius: 20px;
+            padding: 12px 24px;
+            display: flex;
+            justify-content: space-around;
+            align-items: center;
+            border: 1px solid rgba(212, 175, 55, 0.2);
+            box-shadow: 0 15px 30px rgba(0, 0, 0, 0.5);
+            z-index: 10;
+            box-sizing: border-box;
+        }
+
+        .nav-item {
+            text-align: center;
+            color: #8C8C8C;
+            transition: color 0.3s;
+            cursor: pointer;
+            text-decoration: none;
+        }
+
+        .nav-item.active,
+        .nav-item:hover {
+            color: #D4AF37;
+        }
+
+        .nav-item i {
+            font-size: 20px;
+            margin-bottom: 6px;
+            display: block;
+        }
+
+        .nav-label {
+            font-size: 10px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.85);
+            backdrop-filter: blur(10px);
+            z-index: 100;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .modal-content {
+            background: #141414;
+            border: 1px solid rgba(212, 175, 55, 0.4);
+            border-radius: 20px;
+            padding: 24px;
+            width: 90%;
+            max-width: 360px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.8);
+            position: relative;
+            max-height: 85vh;
+            overflow-y: auto;
+            box-sizing: border-box;
+        }
+
+        .close-btn {
+            position: absolute;
+            top: 10px;
+            right: 12px;
+            width: 28px;
+            height: 28px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #8C8C8C;
+            font-size: 19px;
+            line-height: 1;
+            cursor: pointer;
+            z-index: 20;
+            border-radius: 50%;
+            background: rgba(255,255,255,0.04);
+        }
+
+        .close-btn:hover {
+            color: #D4AF37;
+        }
+
+        .country-time-bar {
+            background: #0A0A0A;
+            border: 1px solid rgba(212, 175, 55, 0.3);
+            border-radius: 12px;
+            padding: 12px 48px 12px 12px;
+            margin-bottom: 18px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .time-info-left {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        .time-zone-label {
+            font-size: 10px;
+            color: #8C8C8C;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .current-country-date {
+            font-size: 11px;
+            color: #D4AF37;
+            font-weight: 600;
+        }
+
+        .live-clock {
+            font-family: 'Cinzel', serif;
+            font-size: 15px;
+            font-weight: 700;
+            color: #00C853;
+        }
+
+        .package-list {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            margin-top: 10px;
+        }
+
+        .product-card {
+            background: #0A0A0A;
+            border: 1px solid rgba(212, 175, 55, 0.3);
+            border-radius: 14px;
+            padding: 14px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .product-info {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .product-title {
+            font-size: 13px;
+            font-weight: 700;
+            color: #FFF;
+        }
+
+        .product-price {
+            font-family: 'Cinzel', serif;
+            font-size: 16px;
+            font-weight: 700;
+            color: #D4AF37;
+        }
+
+        .reward-lock-status {
+            margin-top: 5px;
+            color: #AFAFAF;
+            font-size: 8px;
+            line-height: 1.35;
+            text-align: center;
+            max-width: 210px;
+        }
+
+        .btn-claim-product {
+            background: linear-gradient(45deg, #D4AF37, #F3E5AB, #D4AF37);
+            color: #1A1A1A;
+            border: none;
+            border-radius: 8px;
+            padding: 8px 16px;
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            text-transform: uppercase;
+        }
+
+        .btn-claim-product.claimed {
+            background: #333;
+            color: #8C8C8C;
+            cursor: not-allowed;
+        }
+
+        .alert-popup-body {
+            text-align: center;
+            padding: 10px 0;
+        }
+
+        .popup-icon-box {
+            font-size: 40px;
+            margin-bottom: 12px;
+        }
+
+        .popup-icon-box.warning {
+            color: #FF9800;
+        }
+
+        .popup-icon-box.success {
+            color: #00C853;
+        }
+
+        .popup-title-text {
+            font-family: 'Cinzel', serif;
+            font-size: 18px;
+            font-weight: 700;
+            color: #FFF;
+            margin-bottom: 8px;
+        }
+
+        .popup-desc-text {
+            font-size: 12px;
+            color: #AAAAAA;
+            line-height: 1.5;
+            margin-bottom: 18px;
+            white-space: pre-line;
+        }
+
+        .btn-popup-action {
+            width: 100%;
+            padding: 12px 0;
+            background: linear-gradient(45deg, #D4AF37, #F3E5AB, #D4AF37);
+            border: none;
+            color: #1A1A1A;
+            font-weight: 700;
+            border-radius: 10px;
+            cursor: pointer;
+            text-transform: uppercase;
+        }
+
+        .tab-buttons {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 20px;
+            margin-top: 10px;
+        }
+
+        .tab-btn {
+            flex: 1;
+            padding: 10px 0;
+            background: #0A0A0A;
+            border: 1px solid rgba(212, 175, 55, 0.2);
+            color: #8C8C8C;
+            border-radius: 10px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 11px;
+            text-transform: uppercase;
+        }
+
+        .tab-btn.active {
+            background: linear-gradient(45deg, #D4AF37, #F3E5AB, #D4AF37);
+            color: #1A1A1A;
+            border: none;
+        }
+
+        .form-group {
+            margin-bottom: 14px;
+        }
+
+        .form-group label {
+            display: block;
+            font-size: 11px;
+            color: #8C8C8C;
+            margin-bottom: 6px;
+            text-transform: uppercase;
+        }
+
+        .form-group input {
+            width: 100%;
+            padding: 12px;
+            box-sizing: border-box;
+            background: #0A0A0A;
+            border: 1px solid rgba(212, 175, 55, 0.3);
+            border-radius: 10px;
+            color: #FFF;
+            font-size: 13px;
+            outline: none;
+        }
+
+        .limit-info {
+            font-size: 10px;
+            color: #D4AF37;
+            margin-top: 4px;
+        }
+
+        .withdraw-rule-info {
+            background: #0A0A0A;
+            border: 1px solid rgba(212, 175, 55, 0.2);
+            border-radius: 12px;
+            padding: 11px;
+            margin-bottom: 15px;
+            font-size: 10px;
+            line-height: 1.5;
+            color: #AAAAAA;
+        }
+
+        .withdraw-rule-info strong {
+            color: #D4AF37;
+        }
+
+        .btn-submit-withdraw {
+            width: 100%;
+            padding: 12px 0;
+            margin-top: 10px;
+            background: linear-gradient(45deg, #D4AF37, #F3E5AB, #D4AF37);
+            border: none;
+            color: #1A1A1A;
+            font-weight: 700;
+            border-radius: 10px;
+            cursor: pointer;
+            text-transform: uppercase;
+        }
+
+        .support-options {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            margin-top: 15px;
+        }
+
+        .support-btn {
+            display: flex;
+            align-items: center;
+            justify-content: flex-start;
+            padding: 12px 16px;
+            background: #0A0A0A;
+            border: 1px solid rgba(212, 175, 55, 0.3);
+            border-radius: 12px;
+            color: #FFF;
+            text-decoration: none;
+            font-size: 13px;
+            font-weight: 600;
+            transition: border-color 0.3s;
+        }
+
+        .support-btn:hover {
+            border-color: #D4AF37;
+        }
+
+        .support-btn i {
+            font-size: 20px;
+            margin-right: 12px;
+            width: 24px;
+            text-align: center;
+        }
+
+        .support-btn.whatsapp i {
+            color: #25D366;
+        }
+
+        .support-btn.telegram i {
+            color: #0088cc;
+        }
+
+        .notification-card {
+            background: #0A0A0A;
+            border: 1px solid rgba(212, 175, 55, 0.3);
+            border-radius: 12px;
+            padding: 14px;
+            margin-bottom: 10px;
+        }
+
+        .notification-title {
+            font-size: 13px;
+            font-weight: 700;
+            color: #D4AF37;
+            margin-bottom: 4px;
+        }
+
+        .notification-msg {
+            font-size: 12px;
+            color: #CCCCCC;
+            line-height: 1.4;
+        }
+
+        .notification-time {
+            font-size: 10px;
+            color: #8C8C8C;
+            margin-top: 6px;
+            text-align: right;
+        }
+
+        /*
+         * ==========================================================
+         * PLATFORM HIGHLIGHTS
+         * ==========================================================
+         */
+
+        .platform-highlights {
+            background: linear-gradient(
+                145deg,
+                rgba(20, 20, 20, 0.96),
+                rgba(10, 10, 10, 0.96)
+            );
+            border: 1px solid rgba(212, 175, 55, 0.28);
+            border-radius: 20px;
+            padding: 20px;
+            margin-bottom: 20px;
+            position: relative;
+            overflow: hidden;
+            box-shadow:
+                inset 0 0 20px rgba(0, 0, 0, 0.45),
+                0 10px 30px rgba(0, 0, 0, 0.25);
+            animation: highlightEntry 0.8s ease forwards;
+        }
+
+        .platform-highlights::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: -40%;
+            width: 40%;
+            height: 2px;
+            background: linear-gradient(
+                90deg,
+                transparent,
+                #D4AF37,
+                transparent
+            );
+            animation: highlightSweep 4s ease-in-out infinite;
+        }
+
+        @keyframes highlightEntry {
+            from {
+                opacity: 0;
+                transform: translateY(15px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        @keyframes highlightSweep {
+            0% {
+                left: -40%;
+            }
+
+            50% {
+                left: 100%;
+            }
+
+            100% {
+                left: 100%;
+            }
+        }
+
+        .highlights-heading {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 16px;
+        }
+
+        .highlights-heading-icon {
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #0A0A0A;
+            border: 1px solid rgba(212, 175, 55, 0.35);
+            color: #D4AF37;
+            box-shadow: 0 0 15px rgba(212, 175, 55, 0.08);
+        }
+
+        .highlights-heading-text {
+            flex: 1;
+        }
+
+        .highlights-heading-title {
+            font-family: 'Cinzel', serif;
+            font-size: 15px;
+            color: #D4AF37;
+            letter-spacing: 1.5px;
+            text-transform: uppercase;
+        }
+
+        .highlights-heading-subtitle {
+            font-size: 10px;
+            color: #8C8C8C;
+            margin-top: 3px;
+        }
+
+        .highlight-stats {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-bottom: 18px;
+        }
+
+        .highlight-stat {
+            background: #0A0A0A;
+            border: 1px solid rgba(212, 175, 55, 0.18);
+            border-radius: 13px;
+            padding: 13px 10px;
+            text-align: center;
+            min-width: 0;
+        }
+
+        .highlight-stat-icon {
+            color: #D4AF37;
+            font-size: 17px;
+            margin-bottom: 7px;
+        }
+
+        .highlight-stat-value {
+            font-family: 'Cinzel', serif;
+            color: #D4AF37;
+            font-size: 15px;
+            font-weight: 700;
+            word-break: break-word;
+        }
+
+        .highlight-stat-label {
+            color: #8C8C8C;
+            font-size: 9px;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+            margin-top: 4px;
+        }
+
+        .service-countries {
+            border-top: 1px solid rgba(255, 255, 255, 0.05);
+            padding-top: 17px;
+        }
+
+        .service-title-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 12px;
+        }
+
+        .service-title {
+            font-family: 'Cinzel', serif;
+            font-size: 12px;
+            color: #D4AF37;
+            letter-spacing: 1.3px;
+            text-transform: uppercase;
+        }
+
+        .globe-icon {
+            color: #D4AF37;
+            font-size: 22px;
+            animation: globeFloat 3s ease-in-out infinite;
+        }
+
+        @keyframes globeFloat {
+            0%, 100% {
+                transform: translateY(0) rotate(0deg);
+            }
+
+            50% {
+                transform: translateY(-3px) rotate(5deg);
+            }
+        }
+
+        .country-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 8px;
+        }
+
+        .country-chip {
+            background: #0A0A0A;
+            border: 1px solid rgba(212, 175, 55, 0.18);
+            border-radius: 10px;
+            padding: 9px 5px;
+            text-align: center;
+            color: #CCCCCC;
+            font-size: 9px;
+            font-weight: 600;
+            line-height: 1.3;
+            transition: all 0.3s ease;
+        }
+
+        .country-chip:hover {
+            border-color: rgba(212, 175, 55, 0.5);
+            color: #D4AF37;
+            transform: translateY(-2px);
+        }
+
+        .country-chip i {
+            display: block;
+            color: #D4AF37;
+            font-size: 14px;
+            margin-bottom: 4px;
+        }
+
+        .country-chip {
+            text-decoration: none;
+            cursor: pointer;
+        }
+
+        .support-live {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            margin-left: 4px;
+            color: #00C853;
+            font-size: 8px;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+            vertical-align: middle;
+        }
+
+        .support-live-dot {
+            width: 5px;
+            height: 5px;
+            border-radius: 50%;
+            background: #00C853;
+            box-shadow: 0 0 7px rgba(0, 200, 83, 0.7);
+            animation: supportLivePulse 1.4s ease-in-out infinite;
+        }
+
+        @keyframes supportLivePulse {
+            0%, 100% {
+                opacity: 0.45;
+                transform: scale(0.85);
+            }
+
+            50% {
+                opacity: 1;
+                transform: scale(1.15);
+            }
+        }
+
+        .support-contacts {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 3px;
+            margin-top: 5px;
+            width: 100%;
+        }
+
+        .support-contacts a {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            color: #CCCCCC;
+            text-decoration: none;
+            font-size: 7px;
+            font-weight: 600;
+            line-height: 1.2;
+            white-space: nowrap;
+            transition: color 0.25s ease;
+        }
+
+        .support-contacts a:hover {
+            color: #D4AF37;
+        }
+
+        .support-contacts i {
+            color: #D4AF37;
+            font-size: 9px;
+        }
+
+        @media (max-width: 480px) {
+            .support-contacts a {
+                font-size: 6.5px;
+            }
+
+            .support-contacts i {
+                font-size: 8px;
+            }
+        }
+
+        @keyframes slideInRight {
+            from {
+                opacity: 0;
+                transform: translateX(100px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
+
+        @keyframes slideOutRight {
+            from {
+                opacity: 1;
+                transform: translateX(0);
+            }
+
+            to {
+                opacity: 0;
+                transform: translateX(100px);
+            }
+        }
+
+        @media (max-width: 480px) {
+
+            .container {
+                margin: 12px;
+                padding: 20px;
+                padding-bottom: 90px;
+            }
+
+            .logo {
+                font-size: 23px;
+            }
+
+            .header-icons {
+                gap: 12px;
+            }
+
+            .features-grid {
+                gap: 8px;
+            }
+
+            .feature-icon-box {
+                width: 50px;
+                height: 50px;
+            }
+
+            .feature-icon-box i {
+                font-size: 21px;
+            }
+
+            .country-grid {
+                grid-template-columns: 1fr 1fr;
+            }
+
+            nav {
+                width: calc(100% - 24px);
+                bottom: 12px;
+                padding: 10px 12px;
+            }
+        }
+
+        @media (max-width: 360px) {
+
+            .container {
+                padding-left: 15px;
+                padding-right: 15px;
+            }
+
+            .balance-cards-grid {
+                gap: 8px;
+            }
+
+            .balance-card {
+                padding-left: 8px;
+                padding-right: 8px;
+            }
+
+            .balance-value {
+                font-size: 19px;
+            }
+
+            .product-card {
+                flex-direction: column;
+                align-items: stretch;
+            }
+
+            .reward-lock-status {
+                font-size: 7.5px;
+                max-width: 190px;
+            }
+
+            .btn-claim-product {
+                width: 100%;
+            }
+
+            .tab-buttons {
+                gap: 4px;
+            }
+
+            .tab-btn {
+                font-size: 9px;
+            }
+        }
+
+    
+        .agent-status-badge {
+            display: none;
+            align-items: center;
+            gap: 5px;
+            margin-left: 7px;
+            padding: 4px 7px;
+            border: 1px solid rgba(212, 175, 55, 0.55);
+            border-radius: 999px;
+            color: #D4AF37;
+            background: rgba(212, 175, 55, 0.08);
+            font-size: 8px;
+            font-weight: 800;
+            letter-spacing: 0.6px;
+            vertical-align: middle;
+            white-space: nowrap;
+        }
+
+        .agent-status-badge.show {
+            display: inline-flex;
+        }
+
+        .agent-status-badge-dot {
+            width: 5px;
+            height: 5px;
+            border-radius: 50%;
+            background: #00C853;
+            box-shadow: 0 0 7px rgba(0, 200, 83, 0.7);
+        }
+
+        @media (max-width: 480px) {
+            .agent-status-badge {
+                font-size: 7px;
+                padding: 3px 6px;
+            }
+        }
+
+        .support-highlight-stat {
+            cursor: pointer;
+        }
+
+        .support-highlight-stat:focus-visible {
+            outline: 1px solid #D4AF37;
+            outline-offset: 2px;
+        }
+
+        .support-chooser-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 99999;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            box-sizing: border-box;
+            background: rgba(0, 0, 0, 0.72);
+            backdrop-filter: blur(5px);
+        }
+
+        .support-chooser-overlay.show {
+            display: flex;
+            animation: supportChooserFade .2s ease;
+        }
+
+        .support-chooser {
+            width: min(340px, 100%);
+            padding: 22px 18px 18px;
+            box-sizing: border-box;
+            border: 1px solid rgba(212,175,55,.55);
+            border-radius: 18px;
+            background: #101010;
+            box-shadow: 0 18px 50px rgba(0,0,0,.65), 0 0 24px rgba(212,175,55,.12);
+            text-align: center;
+            animation: supportChooserUp .22s ease;
+        }
+
+        .support-chooser-title {
+            margin: 0 0 5px;
+            color: #D4AF37;
+            font-size: 18px;
+            font-weight: 700;
+        }
+
+        .support-chooser-subtitle {
+            margin: 0 0 16px;
+            color: #BDBDBD;
+            font-size: 12px;
+        }
+
+        .support-choice {
+            width: 100%;
+            min-height: 46px;
+            margin: 7px 0;
+            padding: 10px 12px;
+            box-sizing: border-box;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            border: 1px solid rgba(212,175,55,.32);
+            border-radius: 12px;
+            background: rgba(255,255,255,.035);
+            color: #F2F2F2;
+            text-decoration: none;
+            font-size: 13px;
+            font-weight: 600;
+        }
+
+        .support-choice:hover,
+        .support-choice:active {
+            border-color: #D4AF37;
+            background: rgba(212,175,55,.09);
+        }
+
+        .support-choice i {
+            color: #D4AF37;
+            font-size: 18px;
+        }
+
+        .support-chooser-close {
+            width: 100%;
+            min-height: 40px;
+            margin-top: 8px;
+            border: 0;
+            border-radius: 10px;
+            background: transparent;
+            color: #999;
+            font-size: 12px;
+            cursor: pointer;
+        }
+
+        @keyframes supportChooserFade {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        @keyframes supportChooserUp {
+            from { opacity: 0; transform: translateY(10px) scale(.98); }
+            to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+
+</style>
+<script>window.EP_API_BASE="http://localhost:3000";</script><script>(function(){
+
+  const API=(window.EP_API_BASE||'http://localhost:3000')+'/api/local';
+  const ROOT_API=(window.EP_API_BASE||'http://localhost:3000')+'/api';
+  const AUTH_KEY='earningpay_local_auth';
+  const listeners=new Map();
+
+  function jsonFetch(url,opt){
+    const options=Object.assign({headers:{'Content-Type':'application/json'}},opt||{});
+    options.headers=Object.assign({},options.headers||{});
+    try{
+      const saved=JSON.parse(localStorage.getItem(AUTH_KEY)||'null');
+      if(saved&&saved.token&&!options.headers.Authorization) options.headers.Authorization='Bearer '+saved.token;
+    }catch(e){}
+    return fetch(url,options).then(async r=>{
+      const d=await r.json().catch(()=>({}));
+      if(!r.ok){
+        const err=new Error(d.error||d.message||('HTTP '+r.status));
+        if(d.code) err.code=d.code;
+        throw err;
+      }
+      return d;
+    });
+  }
+  function enc(s){return encodeURIComponent(String(s||'').replace(/^\/+|\/+$/g,''));}
+  function pathJoin(a,b){return [a,b].filter(Boolean).join('/').replace(/\/+/g,'/');}
+  class Snap{
+    constructor(value,key){this._v=value;this.key=key||null;}
+    exists(){return this._v!==undefined&&this._v!==null;}
+    val(){return this._v===undefined?null:this._v;}
+    forEach(cb){if(!this._v||typeof this._v!=='object')return false;for(const k of Object.keys(this._v)){if(cb(new Snap(this._v[k],k))===true)break;}return false;}
+  }
+  async function read(path,opts){return jsonFetch(API+'/node?path='+enc(path)+(opts?'&'+opts:''));}
+  async function write(path,method,value){return jsonFetch(API+'/node?path='+enc(path),{method,body:JSON.stringify({value})});}
+  class Ref{
+    constructor(path){this.path=String(path||'').replace(/^\/+|\/+$/g,'');}
+    child(p){return new Ref(pathJoin(this.path,p));}
+    once(event){return read(this.path).then(d=>new Snap(d.value,this.path.split('/').pop()||null));}
+    on(event,cb){
+      if(event!=='value')return this;
+      const id=this.path+'|'+Math.random();
+      const run=()=>read(this.path).then(d=>cb(new Snap(d.value,this.path.split('/').pop()||null))).catch(console.error);
+      listeners.set(id,{path:this.path,run});run();
+      const timer=setInterval(run,2000);listeners.get(id).timer=timer;return this;
+    }
+    off(){for(const [id,x] of listeners){if(x.path===this.path){clearInterval(x.timer);listeners.delete(id);}}}
+    update(v){return write(this.path,'PATCH',v);}
+    set(v){return write(this.path,'PUT',v);}
+    remove(){return write(this.path,'DELETE',null);}
+    push(v){
+      const key='-local-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);
+      const r=this.child(key);
+      return v===undefined?Promise.resolve(r):r.set(v).then(()=>r);
+    }
+  }
+  function query(refObj,...constraints){
+    const r=new Ref(refObj.path);r._query=constraints;
+    r.once=(event)=>{
+      const q=constraints.map(c=>c&&c.__q).filter(Boolean);let qs='';
+      for(const c of q){if(c.type==='orderByChild')qs+='&orderByChild='+enc(c.key);if(c.type==='equalTo')qs+='&equalTo='+enc(c.value);}
+      return read(r.path,qs.slice(1)).then(d=>new Snap(d.value,r.path.split('/').pop()||null));
+    };
+    return r;
+  }
+  const orderByChild=key=>({__q:{type:'orderByChild',key}});
+  const equalTo=value=>({__q:{type:'equalTo',value}});
+
+  async function authRegister(email,password){
+    return jsonFetch(ROOT_API+'/auth/register',{method:'POST',body:JSON.stringify({email,password})});
+  }
+  async function authLogin(email,password){
+    return jsonFetch(ROOT_API+'/auth/login',{method:'POST',body:JSON.stringify({email,password})});
+  }
+  function userFrom(d){return d&&d.uid?Object.assign({email:d.email||'',emailVerified:true},d):null;}
+  let currentUser=null;
+  try{const s=localStorage.getItem(AUTH_KEY);if(s)currentUser=userFrom(JSON.parse(s));}catch(e){}
+  const authListeners=[];
+  function notify(){authListeners.forEach(fn=>{try{fn(currentUser)}catch(e){console.error(e);}});}
+  const auth={
+    get currentUser(){return currentUser;},
+    onAuthStateChanged(fn){authListeners.push(fn);setTimeout(()=>fn(currentUser),0);return()=>{const i=authListeners.indexOf(fn);if(i>=0)authListeners.splice(i,1);};},
+    authStateReady(){return Promise.resolve(currentUser);},
+    setPersistence(){return Promise.resolve();},
+    signOut(){currentUser=null;localStorage.removeItem(AUTH_KEY);notify();return Promise.resolve();}
+  };
+  async function createUserWithEmailAndPassword(a,email,password){
+    const d=await authRegister(email,password);currentUser=userFrom(d);
+    localStorage.setItem(AUTH_KEY,JSON.stringify(currentUser));notify();return {user:currentUser};
+  }
+  async function signInWithEmailAndPassword(a,email,password){
+    const d=await authLogin(email,password);currentUser=userFrom(d);
+    localStorage.setItem(AUTH_KEY,JSON.stringify(currentUser));notify();return {user:currentUser};
+  }
+  async function sendPasswordResetEmail(a,email){return jsonFetch(ROOT_API+'/auth/forgot-password',{method:'POST',body:JSON.stringify({email})});}
+  async function resetPassword(token,password){return jsonFetch(ROOT_API+'/auth/reset-password',{method:'POST',body:JSON.stringify({token,password})});}
+  async function deleteUser(u){
+    if(!u||!u.uid)return;
+    return jsonFetch(ROOT_API+'/auth/account/'+encodeURIComponent(u.uid),{method:'DELETE'});
+  }
+  function setPersistence(){return Promise.resolve();}
+  const browserLocalPersistence={};
+  function initializeApp(c){return {config:c};}
+  function getAuth(){return auth;}
+  function getDatabase(){return {__local:true};}
+  function ref(db,path){return new Ref(path);}
+  function get(r){return r.once('value');}
+  function onValue(r,cb){return r.on('value',cb);}
+  function set(r,v){return r.set(v);}
+  function update(r,v){return r.update(v);}
+  function push(r,v){return r.push(v);}
+  function remove(r){return r.remove();}
+  async function runTransaction(r,updateFn){
+    const snap=await r.once('value');const next=updateFn(snap.val());
+    await r.set(next);return {committed:true,snapshot:new Snap(next,r.path.split('/').pop()||null)};
+  }
+  async function changePassword(uid,password){
+    return jsonFetch(ROOT_API+'/auth/change-password',{
+      method:'POST',body:JSON.stringify({uid,password})
+    });
+  }
+  function getFunctions(){return {__local:true};}
+  function httpsCallable(functions,name){
+    return async data=>{
+      const result=await jsonFetch(ROOT_API+'/callable/'+encodeURIComponent(name),{
+        method:'POST',body:JSON.stringify({data,uid:currentUser&&currentUser.uid})
+      });
+      return result&&Object.prototype.hasOwnProperty.call(result,'data')?result:{data:result};
+    };
+  }
+  function connectFunctionsEmulator(){}
+  const EP={initializeApp,getAuth,getDatabase,ref,get,onValue,set,update,push,remove,query,orderByChild,equalTo,
+    setPersistence,browserLocalPersistence,onAuthStateChanged:auth.onAuthStateChanged.bind(auth),
+    createUserWithEmailAndPassword,signInWithEmailAndPassword,sendPasswordResetEmail,
+    signOut:auth.signOut.bind(auth),deleteUser,getFunctions,httpsCallable,connectFunctionsEmulator,runTransaction,
+    resetPassword,changePassword};
+  window.EP=EP;
+  window.EP_LOCAL_API=ROOT_API;
+  window.firebase={apps:[],initializeApp(c){this.apps.length?this.apps[0]:this.apps.push(initializeApp(c));return this.apps[0]},
+    auth(){return auth},database(){return getDatabase()},
+    app(){return {functions:()=>({httpsCallable:(n)=>httpsCallable(null,n)})}}};
+
+})();</script></head>
+
+<body>
+
+    <div class="ambient-bubble bubble-1"></div>
+    <div class="ambient-bubble bubble-2"></div>
+    <div class="ambient-bubble bubble-3"></div>
+    <div class="ambient-bubble bubble-4"></div>
+    <div class="ambient-bubble bubble-5"></div>
+
+
+    <div class="container">
+
+        <header>
+
+            <div>
+                <div class="logo">
+                    EarningPay
+                </div>
+                <div id="home-agent-badge" class="home-agent-badge">
+                    <i class="fas fa-certificate"></i>
+                    <span id="home-agent-badge-text">Agent</span>
+                </div>
+            </div>
+
+            <div style="display:flex; align-items:center; min-width:0;">
+                <span id="agent-status-badge"
+                      class="agent-status-badge"
+                      title="Admin-approved Agent status">
+                    <span class="agent-status-badge-dot"></span>
+                    <span id="agent-status-badge-text">AGENT</span>
+                </span>
+            </div>
+
+
+            <div class="header-icons">
+
+                <i class="fas fa-headset icon"
+                   onclick="openSupportModal()"
+                   title="Support"></i>
+
+                <div style="position: relative; display: inline-block;">
+
+                    <i class="fas fa-bell icon"
+                       onclick="openNotificationModal()"
+                       title="Notifications"></i>
+
+                    <span id="notification-badge"
+                          style="
+                            position:absolute;
+                            top:-2px;
+                            right:-2px;
+                            width:8px;
+                            height:8px;
+                            background:#D4AF37;
+                            border-radius:50%;
+                            display:none;
+                          ">
+                    </span>
+
+                </div>
+
+            </div>
+
+        </header>
+
+
+        <div class="currency-switch-container">
+
+            <button class="currency-btn active"
+                    id="btnInrView"
+                    onclick="setCurrency('INR')">
+                INR (₹)
+            </button>
+
+            <button class="currency-btn"
+                    id="btnUsdtView"
+                    onclick="setCurrency('USDT')">
+                USDT ($)
+            </button>
+
+        </div>
+
+
+        <div class="balance-cards-grid">
+
+            <div class="balance-card">
+
+                <div class="balance-label">
+                    Total Deposit
+                </div>
+
+                <div class="balance-value"
+                     id="total-deposit">
+                    ₹0.00
+                </div>
+
+            </div>
+
+
+            <div class="balance-card">
+
+                <div class="balance-label">
+                    Total Balance
+                </div>
+
+                <div class="balance-value"
+                     id="total-balance">
+                    ₹0.00
+                </div>
+
+            </div>
+
+        </div>
+
+
+        <div class="action-buttons">
+
+            <button class="btn btn-deposit"
+                    onclick="safeNavigate('product.html')">
+                Deposit
+            </button>
+
+            <button class="btn btn-withdraw"
+                    onclick="openWithdrawModal()">
+                Withdraw
+            </button>
+
+        </div>
+
+
+        <div class="features-grid">
+
+            <div class="feature-item"
+                 onclick="openAgentApplyModal()">
+
+                <div class="feature-icon-box">
+                    <i class="fas fa-user-shield"></i>
+                </div>
+
+                <div class="feature-label">
+                    Agent Apply
+                </div>
+
+            </div>
+
+
+            <div class="feature-item"
+                 onclick="openSupportModal()">
+
+                <div class="feature-icon-box">
+                    <i class="fas fa-life-ring"></i>
+                </div>
+
+                <div class="feature-label">
+                    Support
+                </div>
+
+            </div>
+
+
+            <div class="feature-item"
+                 onclick="safeNavigate('product.html')">
+
+                <div class="feature-icon-box">
+                    <i class="fas fa-bolt"></i>
+                </div>
+
+                <div class="feature-label">
+                    Recharge
+                </div>
+
+            </div>
+
+
+            <div class="feature-item"
+                 onclick="openWithdrawModal()">
+
+                <div class="feature-icon-box">
+                    <i class="fas fa-wallet"></i>
+                </div>
+
+                <div class="feature-label">
+                    Withdraw
+                </div>
+
+            </div>
+
+        </div>
+
+
+        <div class="earnings-grid">
+
+            <div class="earning-card">
+
+                <div class="earning-label">
+                    Total Earning
+                </div>
+
+                <div class="earning-value"
+                     id="total-earning">
+                    ₹0.00
+                </div>
+
+            </div>
+
+
+            <div class="earning-card">
+
+                <div class="earning-label">
+                    Monthly Earning
+                </div>
+
+                <div class="earning-value"
+                     id="monthly-earning">
+                    ₹0.00
+                </div>
+
+            </div>
+
+
+            <div class="earning-card">
+
+                <div class="earning-label">
+                    Yesterday Earning
+                </div>
+
+                <div class="earning-value"
+                     id="yesterday-earning">
+                    ₹0.00
+                </div>
+
+            </div>
+
+
+            <div class="earning-card">
+
+                <div class="earning-label">
+                    Today Earning
+                </div>
+
+                <div class="earning-value"
+                     id="today-earning">
+                    ₹0.00
+                </div>
+
+            </div>
+
+        </div>
+
+
+        <!-- LIVE WITHDRAWALS - PRESERVED -->
+
+        <div class="withdrawals-section">
+
+            <div class="section-title">
+                Live Withdrawals
+            </div>
+
+            <div id="withdrawal-list"></div>
+
+        </div>
+
+
+        <!-- LIVE DEPOSITS - PRESERVED -->
+
+        <div class="withdrawals-section">
+
+            <div class="section-title">
+                Live Deposits
+            </div>
+
+            <div id="deposit-list"></div>
+
+        </div>
+
+
+        <!-- ======================================================
+             PLATFORM HIGHLIGHTS
+             ====================================================== -->
+
+        <div class="platform-highlights">
+
+            <div class="highlights-heading">
+
+                <div class="highlights-heading-icon">
+                    <i class="fas fa-shield-alt"></i>
+                </div>
+
+                <div class="highlights-heading-text">
+
+                    <div class="highlights-heading-title">
+                        Platform Highlights
+                    </div>
+
+                    <div class="highlights-heading-subtitle">
+                        Service & platform information
+                    </div>
+
+                </div>
+
+            </div>
+
+
+            <div class="highlight-stats">
+
+                <div class="highlight-stat">
+
+                    <div class="highlight-stat-icon">
+                        <i class="fas fa-users"></i>
+                    </div>
+
+                    <div class="highlight-stat-value"
+                         id="platform-active-users">
+                        —
+                    </div>
+
+                    <div class="highlight-stat-label">
+                        Active  Users
+                    </div>
+
+                </div>
+
+
+                <div class="highlight-stat">
+
+                    <div class="highlight-stat-icon">
+                        <i class="fas fa-wallet"></i>
+                    </div>
+
+                    <div class="highlight-stat-value"
+                         id="platform-total-withdrawals">
+                        —
+                    </div>
+
+                    <div class="highlight-stat-label">
+                        Total Withdrawals
+                    </div>
+
+                </div>
+
+
+                <div class="highlight-stat">
+
+                    <div class="highlight-stat-icon">
+                        <i class="fas fa-globe"></i>
+                    </div>
+
+                    <div class="highlight-stat-value">
+                        6
+                    </div>
+
+                    <div class="highlight-stat-label">
+                        Countries Served
+                    </div>
+
+                </div>
+
+
+                <div class="highlight-stat support-highlight-stat"
+                     role="button"
+                     tabindex="0"
+                     onclick="openSupportChooser()"
+                     onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openSupportChooser();}">
+
+                    <div class="highlight-stat-icon">
+                        <i class="fas fa-headset"></i>
+                    </div>
+
+                    <div class="highlight-stat-value">
+                        24/7
+                    </div>
+
+                    <div class="highlight-stat-label">
+                        Support <span class="support-live"><span class="support-live-dot"></span>LIVE</span>
+                    </div>
+
+                </div>
+
+            </div>
+
+
+            <div class="service-countries">
+
+                <div class="service-title-row">
+
+                    <div class="service-title">
+                        Service For Countries
+                    </div>
+
+                    <div class="globe-icon">
+                        <i class="fas fa-globe-asia"></i>
+                    </div>
+
+                </div>
+
+
+                <div class="country-grid">
+
+                    <a class="country-chip" href="team.html#japan-founder">
+
+                        <i class="fas fa-map-marker-alt"></i>
+
+                        Japan
+
+                    </a>
+
+
+                    <a class="country-chip" href="team.html#uae-founder">
+
+                        <i class="fas fa-map-marker-alt"></i>
+
+                        UAE
+
+                    </a>
+
+
+                    <a class="country-chip" href="team.html#india-founder">
+
+                        <i class="fas fa-map-marker-alt"></i>
+
+                        India
+
+                    </a>
+
+
+                    <a class="country-chip" href="team.html#hong-kong-founder">
+
+                        <i class="fas fa-map-marker-alt"></i>
+
+                        Hong Kong
+
+                    </a>
+
+
+                    <a class="country-chip" href="team.html#nepal-founder">
+
+                        <i class="fas fa-map-marker-alt"></i>
+
+                        Nepal
+
+                    </a>
+
+
+                    <a class="country-chip" href="team.html#bhutan-founder">
+
+                        <i class="fas fa-map-marker-alt"></i>
+
+                        Bhutan
+
+                    </a>
+
+                </div>
+                </div>
+
+            </div>
+
+        </div>
+
+
+    </div>
+
+
+    <!-- ==========================================================
+         AGENT APPLY MODAL
+         ========================================================== -->
+
+    <div class="modal"
+         id="agentApplyModal">
+
+        <div class="modal-content">
+
+            <span class="close-btn"
+                  onclick="closeAgentApplyModal()">
+                &times;
+            </span>
+
+            <div class="country-time-bar">
+
+                <div class="time-info-left">
+
+                    <div class="time-zone-label"
+                         id="userCountryLabel">
+                        Detecting Timezone...
+                    </div>
+
+                    <div class="current-country-date"
+                         id="userLocalDate">
+                        ---
+                    </div>
+
+                </div>
+
+                <div class="live-clock"
+                     id="userLiveClock">
+                    00:00:00
+                </div>
+
+            </div>
+
+            <button class="btn-claim-product"
+                    id="agentApplyButton"
+                    onclick="goToAgentApply()">
+                AGENT APPLY
+            </button>
+
+        </div>
+
+    </div>
+
+
+    <!-- ==========================================================
+         TASK STATUS DIALOG
+         ========================================================== -->
+
+    <div class="modal"
+         id="taskStatusModal">
+
+        <div class="modal-content">
+
+            <span class="close-btn"
+                  onclick="closeTaskStatusModal()">
+                &times;
+            </span>
+
+
+            <div class="alert-popup-body">
+
+                <div class="popup-icon-box warning"
+                     id="statusPopupIcon">
+
+                    <i class="fas fa-exclamation-circle"></i>
+
+                </div>
+
+
+                <div class="popup-title-text"
+                     id="statusPopupTitle">
+
+                    Task Incomplete!
+
+                </div>
+
+
+                <div class="popup-desc-text"
+                     id="statusPopupMessage">
+
+                    Task requirements are not met.
+
+                </div>
+
+
+                <button class="btn-popup-action"
+                        onclick="closeTaskStatusModal()">
+
+                    OK
+
+                </button>
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <!-- ==========================================================
+         WITHDRAWAL MODAL
+         ========================================================== -->
+
+    <div class="modal"
+         id="withdrawModal">
+
+        <div class="modal-content">
+
+            <span class="close-btn"
+                  onclick="closeWithdrawModal()">
+                &times;
+            </span>
+
+
+            <div class="section-title">
+                Withdraw Funds
+            </div>
+
+
+            <div class="withdraw-rule-info"
+                 id="withdrawEligibilityInfo">
+
+                Withdrawal rules will be checked from your account.
+
+            </div>
+
+
+            <div class="tab-buttons">
+
+                <button class="tab-btn active"
+                        id="btnUpiTab"
+                        onclick="switchTab('upi')">
+
+                    UPI
+
+                </button>
+
+
+                <button class="tab-btn"
+                        id="btnBankTab"
+                        onclick="switchTab('bank')">
+
+                    Bank Account
+
+                </button>
+
+
+                <button class="tab-btn"
+                        id="btnUsdtTab"
+                        onclick="switchTab('usdt')">
+
+                    USDT (Crypto)
+
+                </button>
+
+            </div>
+
+
+            <!-- UPI -->
+
+            <form id="upiForm"
+                  onsubmit="handleUpiWithdraw(event)">
+
+                <div class="form-group">
+
+                    <label>
+                        UPI ID (VPA)
+                    </label>
+
+                    <input type="text"
+                           id="upiId"
+                           placeholder="e.g. mobile@upi / name@paytm"
+                           required>
+
+                </div>
+
+
+                <div class="form-group">
+
+                    <label>
+                        Withdrawal Amount (₹)
+                    </label>
+
+                    <input type="number"
+                           id="upiAmount"
+                           min="700"
+                           max="50000"
+                           placeholder="Enter Amount"
+                           required>
+
+                    <div class="limit-info">
+                        Min: ₹700 | Max: ₹50,000
+                    </div>
+
+                </div>
+
+
+                <button type="submit"
+                        class="btn-submit-withdraw">
+
+                    Submit UPI Withdrawal
+
+                </button>
+
+            </form>
+
+
+            <!-- BANK -->
+
+            <form id="bankForm"
+                  style="display:none;"
+                  onsubmit="handleBankWithdraw(event)">
+
+                <div class="form-group">
+
+                    <label>
+                        Bank Name
+                    </label>
+
+                    <input type="text"
+                           id="bankName"
+                           placeholder="Enter Bank Name"
+                           required>
+
+                </div>
+
+
+                <div class="form-group">
+
+                    <label>
+                        Account Number
+                    </label>
+
+                    <input type="text"
+                           id="bankAccount"
+                           placeholder="Enter Account Number"
+                           required>
+
+                </div>
+
+
+                <div class="form-group">
+
+                    <label>
+                        IFSC Code
+                    </label>
+
+                    <input type="text"
+                           id="bankIfsc"
+                           placeholder="Enter IFSC Code"
+                           required>
+
+                </div>
+
+
+                <div class="form-group">
+
+                    <label>
+                        Withdrawal Amount (₹)
+                    </label>
+
+                    <input type="number"
+                           id="bankAmount"
+                           min="700"
+                           max="50000"
+                           placeholder="Enter Amount"
+                           required>
+
+                    <div class="limit-info">
+                        Min: ₹700 | Max: ₹50,000
+                    </div>
+
+                </div>
+
+
+                <button type="submit"
+                        class="btn-submit-withdraw">
+
+                    Submit Bank Withdrawal
+
+                </button>
+
+            </form>
+
+
+            <!-- USDT -->
+
+            <form id="usdtForm"
+                  style="display:none;"
+                  onsubmit="handleUsdtWithdraw(event)">
+
+                <div class="form-group">
+
+                    <label>
+                        USDT Wallet Address (TRC20)
+                    </label>
+
+                    <input type="text"
+                           id="usdtWallet"
+                           placeholder="Enter TRC20 Address"
+                           required>
+
+                </div>
+
+
+                <div class="form-group">
+
+                    <label>
+                        Withdrawal Amount (USDT)
+                    </label>
+
+                    <input type="number"
+                           id="usdtAmount"
+                           min="10"
+                           max="500"
+                           step="0.01"
+                           placeholder="Enter USDT Amount"
+                           required>
+
+                    <div class="limit-info">
+                        Min: 10 USDT | Max: 500 USDT
+                    </div>
+
+                </div>
+
+
+                <button type="submit"
+                        class="btn-submit-withdraw">
+
+                    Submit USDT Withdrawal
+
+                </button>
+
+            </form>
+
+        </div>
+
+    </div>
+
+
+    <!-- ==========================================================
+         NOTIFICATION MODAL
+         ========================================================== -->
+
+    <div class="modal"
+         id="notificationModal">
+
+        <div class="modal-content">
+
+            <span class="close-btn"
+                  onclick="closeNotificationModal()">
+                &times;
+            </span>
+
+
+            <div class="section-title">
+                Notifications & Alerts
+            </div>
+
+
+            <div id="notificationList">
+
+                <div style="
+                    text-align:center;
+                    color:#8C8C8C;
+                    padding:20px 0;
+                    font-size:13px;
+                ">
+
+                    No new notifications at this time.
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <!-- ==========================================================
+         SUPPORT MODAL
+         ========================================================== -->
+
+    <div class="modal"
+         id="supportModal">
+
+        <div class="modal-content">
+
+            <span class="close-btn"
+                  onclick="closeSupportModal()">
+                &times;
+            </span>
+
+
+            <div class="section-title">
+                Customer Support
+            </div>
+
+
+            <div class="support-options">
+
+                <a id="support-whatsapp" href="https://wa.me/819056050721"
+                   target="_blank"
+                   class="support-btn whatsapp">
+
+                    <i class="fab fa-whatsapp"></i>
+                    WhatsApp Support
+
+                </a>
+
+
+                <a id="support-whatsapp-channel" href="https://whatsapp.com/channel/0029Vb83jtg42Dch8OMtEi2z"
+                   target="_blank"
+                   class="support-btn whatsapp">
+
+                    <i class="fab fa-whatsapp"></i>
+                    WhatsApp Channel
+
+                </a>
+
+
+                <a id="support-telegram" href="https://t.me/EarningPayService1"
+                   target="_blank"
+                   class="support-btn telegram">
+
+                    <i class="fab fa-telegram-plane"></i>
+                    Telegram Support
+
+                </a>
+
+
+                <a id="support-telegram-channel" href="https://t.me/EarningPay20"
+                   target="_blank"
+                   class="support-btn telegram">
+
+                    <i class="fab fa-telegram-plane"></i>
+                    Telegram Channel
+
+                </a>
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <!-- ==========================================================
+         NAVIGATION
+         ========================================================== -->
+
+    <nav>
+
+        <a href="Home.html"
+           class="nav-item active">
+
+            <i class="fas fa-home"></i>
+
+            <div class="nav-label">
+                Home
+            </div>
+
+        </a>
+
+
+        <a href="product.html"
+           class="nav-item">
+
+            <i class="fas fa-cubes"></i>
+
+            <div class="nav-label">
+                Product
+            </div>
+
+        </a>
+
+
+        <a href="team.html"
+           class="nav-item">
+
+            <i class="fas fa-users"></i>
+
+            <div class="nav-label">
+                Team
+            </div>
+
+        </a>
+
+
+        <a href="profile.html"
+           class="nav-item">
+
+            <i class="fas fa-user-circle"></i>
+
+            <div class="nav-label">
+                Profile
+            </div>
+
+        </a>
+
+    </nav>
+
+
+    <!-- ==========================================================
+         FIREBASE
+         ========================================================== -->
+
+
+    <script>
+
+        const firebaseConfig = {
+
+            apiKey: "AIzaSyC105dpiLC8utU0PRGZI_DjxcK9nnXtcuY",
+
+            authDomain: "earningpay-7ebe9.firebaseapp.com",
+
+            databaseURL:
+                "https://earningpay-7ebe9-default-rtdb.asia-southeast1.firebasedatabase.app",
+
+            projectId: "earningpay-7ebe9",
+
+            storageBucket:
+                "earningpay-7ebe9.firebasestorage.app",
+
+            messagingSenderId:
+                "1048096209522",
+
+            appId:
+                "1:1048096209522:web:8022ca9493840d26d820eb",
+
+            measurementId:
+                "G-MZFNFB7PDZ"
+
+        };
+
+
+        firebase.initializeApp(firebaseConfig);
+
+
+        const db =
+            firebase.database();
+
+
+        const auth =
+            firebase.auth();
+
+        const firebaseFunctionsInstance =
+            firebase.app().functions(
+                'asia-southeast1'
+            );
+
+
+        /*
+         * ==========================================================
+         * CONSTANTS
+         * ==========================================================
+         */
+
+        const USDT_RATE = 100;
+
+        const REQUIRED_PRINCIPAL_UNLOCK_REFERRALS = 30;
+
+        const INR_MIN_WITHDRAW = 700;
+
+        const INR_MAX_WITHDRAW = 50000;
+
+        const USDT_MIN_WITHDRAW = 10;
+
+        const USDT_MAX_WITHDRAW = 500;
+
+
+        /*
+         * ==========================================================
+         * USER BALANCE STATE
+         * ==========================================================
+         */
+
+        let userBalances = {
+
+            totalDeposit: 0,
+
+            balance: 0,
+
+            totalEarning: 0,
+
+            monthlyEarning: 0,
+
+            yesterdayEarning: 0,
+
+            todayEarning: 0,
+
+            activeDepositedReferrals: 0,
+
+            hasCheckedInToday: false,
+
+            myActivationPlan: 100,
+
+            currencyType: 'INR',
+
+            activationCurrency: 'INR'
+
+        };
+
+
+        let currentFirebaseUser = null;
+
+        let currentUserData = null;
+
+        let userDataListener = null;
+
+        let isNavigating = false;
+
+
+        /*
+         * ==========================================================
+         * SAFE NUMBER
+         * ==========================================================
+         */
+
+        function safeNumber(value, fallback = 0) {
+
+            const number =
+                Number(value);
+
+            return Number.isFinite(number)
+                ? number
+                : fallback;
+
+        }
+
+
+        /*
+         * ==========================================================
+         * DATE HELPERS
+         * ==========================================================
+         */
+
+        function getTodayKey() {
+
+            const now =
+                new Date();
+
+            const year =
+                now.getFullYear();
+
+            const month =
+                String(now.getMonth() + 1)
+                    .padStart(2, '0');
+
+            const day =
+                String(now.getDate())
+                    .padStart(2, '0');
+
+            return `${year}-${month}-${day}`;
+
+        }
+
+
+        function getMonthKey() {
+
+            const now =
+                new Date();
+
+            const year =
+                now.getFullYear();
+
+            const month =
+                String(now.getMonth() + 1)
+                    .padStart(2, '0');
+
+            return `${year}-${month}`;
+
+        }
+
+
+        /*
+         * ==========================================================
+         * ACTIVATION CURRENCY
+         * ==========================================================
+         */
+
+        function normalizeActivationCurrency(data) {
+
+            const raw =
+                data.activationCurrency ??
+                data.activation_currency ??
+                data.currencyType ??
+                data.currencytype ??
+                data.activationPackageType ??
+                data.activation_package_type ??
+                'INR';
+
+
+            const value =
+                String(raw).toUpperCase();
+
+
+            if (
+                value === 'USDT' ||
+                value.includes('USDT')
+            ) {
+
+                return 'USDT';
+
+            }
+
+
+            return 'INR';
+
+        }
+
+
+        /*
+         * ==========================================================
+         * FIREBASE USER SYNC
+         *
+         * HOME DOES NOT CALCULATE COMMISSION.
+         * It only displays Firebase values.
+         * ==========================================================
+         */
+
+        function updateAgentStatusBadge(data) {
+
+            const badge =
+                document.getElementById(
+                    'agent-status-badge'
+                );
+
+            const badgeText =
+                document.getElementById(
+                    'agent-status-badge-text'
+                );
+
+            if (!badge || !badgeText) {
+                return;
+            }
+
+            const status = String(
+                data?.agent_status ??
+                data?.agentStatus ??
+                ''
+            ).toLowerCase();
+
+            const approved =
+                status === 'approved' ||
+                data?.agent_approved === true ||
+                data?.agentApproved === true;
+
+            if (approved) {
+                badgeText.innerText = 'AGENT';
+                badge.classList.add('show');
+                return;
+            }
+
+            badge.classList.remove('show');
+        }
+
+
+        function syncUserDataFromFirebase(data) {
+
+            currentUserData =
+                data || null;
+
+
+            updateActiveDirectUsersDisplay();
+
+
+            updateAgentStatusBadge(data);
+
+
+            updateHomeAgentBadge(data);
+
+
+            updateAgentApplyButton(data);
+
+
+            if (!data) {
+
+                userBalances.totalDeposit = 0;
+
+                userBalances.balance = 0;
+
+                userBalances.totalEarning = 0;
+
+                userBalances.monthlyEarning = 0;
+
+                userBalances.yesterdayEarning = 0;
+
+                userBalances.todayEarning = 0;
+
+                userBalances.activeDepositedReferrals = 0;
+
+                userBalances.hasCheckedInToday = false;
+
+                userBalances.myActivationPlan = 100;
+
+                userBalances.currencyType = 'INR';
+
+                userBalances.activationCurrency = 'INR';
+
+                updateDisplay();
+
+                updateWithdrawalEligibilityUI();
+
+                    return;
+
+            }
+
+
+            userBalances.totalDeposit =
+                safeNumber(
+
+                    data.totaldeposit ??
+                    data.totalDeposit ??
+                    data.total_deposit ??
+                    0
+
+                );
+
+
+            userBalances.balance =
+                safeNumber(
+
+                    data.balance ??
+                    data.totalbalance ??
+                    data.totalBalance ??
+                    0
+
+                );
+
+
+            userBalances.totalEarning =
+                safeNumber(
+
+                    data.totalearning ??
+                    data.totalEarning ??
+                    data.total_earning ??
+                    0
+
+                );
+
+
+            userBalances.monthlyEarning =
+                safeNumber(
+
+                    data.monthlyearning ??
+                    data.monthlyEarning ??
+                    data.monthly_earning ??
+                    data.earningmonthvalue ??
+                    0
+
+                );
+
+
+            userBalances.yesterdayEarning =
+                safeNumber(
+
+                    data.yesterdayearning ??
+                    data.yesterdayEarning ??
+                    data.yesterday_earning ??
+                    0
+
+                );
+
+
+            userBalances.todayEarning =
+                safeNumber(
+
+                    data.todayearning ??
+                    data.todayEarning ??
+                    data.today_earning ??
+                    0
+
+                );
+
+
+            userBalances.activeDepositedReferrals =
+                safeNumber(
+
+                    data.active_deposited_referrals ??
+                    data.activeDepositedReferrals ??
+                    data.active_deposited_referral_count ??
+                    0
+
+                );
+
+
+            userBalances.hasCheckedInToday =
+                data.hascheckedintoc ??
+                data.hasCheckedInToday ??
+                data.has_checked_in_today ??
+                false;
+
+
+            userBalances.myActivationPlan =
+                safeNumber(
+
+                    data.myactivationplan ??
+                    data.myActivationPlan ??
+                    100
+
+                );
+
+
+            userBalances.currencyType =
+                data.currencytype ??
+                data.currencyType ??
+                'INR';
+
+
+            userBalances.activationCurrency =
+                normalizeActivationCurrency(data);
+
+
+            updateDisplay();
+
+            updateWithdrawalEligibilityUI();
+
+            loadPlatformStats();
+
+        }
+
+
+        /*
+         * ==========================================================
+         * DATE ROLLOVER
+         * ==========================================================
+         */
+
+        async function checkAndRolloverEarnings(user, data) {
+
+            if (!user || !data) {
+                return;
+            }
+
+
+            const userRef =
+                db.ref(
+                    'users/' + user.uid
+                );
+
+
+            const todayKey =
+                getTodayKey();
+
+
+            const monthKey =
+                getMonthKey();
+
+
+            const storedDate =
+                data.lastresetdate ||
+                data.lastResetDate ||
+                '';
+
+
+            const storedMonth =
+                data.earningmonth ||
+                data.earningMonth ||
+                '';
+
+
+            const updates = {};
+
+
+            if (!storedDate) {
+
+                updates.lastresetdate =
+                    todayKey;
+
+            }
+
+
+            if (
+                storedDate &&
+                storedDate !== todayKey
+            ) {
+
+                const previousToday =
+                    safeNumber(
+
+                        data.todayearning ??
+                        data.todayEarning ??
+                        data.today_earning ??
+                        0
+
+                    );
+
+
+                updates.yesterdayearning =
+                    previousToday;
+
+
+                updates.todayearning =
+                    0;
+
+
+                updates.lastresetdate =
+                    todayKey;
+
+            }
+
+
+            if (
+                storedMonth &&
+                storedMonth !== monthKey
+            ) {
+
+                updates.monthlyearning =
+                    0;
+
+            }
+
+
+            if (!storedMonth) {
+
+                updates.earningmonth =
+                    monthKey;
+
+            } else if (
+                storedMonth !== monthKey
+            ) {
+
+                updates.earningmonth =
+                    monthKey;
+
+            }
+
+
+            if (
+                Object.keys(updates).length === 0
+            ) {
+
+                return;
+
+            }
+
+
+            try {
+
+                await userRef.update(
+                    updates
+                );
+
+            } catch (error) {
+
+                console.error(
+                    "Firebase earnings rollover error:",
+                    error
+                );
+
+            }
+
+        }
+
+
+        /*
+         * ==========================================================
+         * REALTIME USER DATA
+         * ==========================================================
+         */
+
+        function initFirebaseData() {
+
+            auth.onAuthStateChanged(user => {
+
+                if (
+                    userDataListener &&
+                    currentFirebaseUser
+                ) {
+
+                    db.ref(
+                        'users/' +
+                        currentFirebaseUser.uid
+                    ).off(
+                        'value',
+                        userDataListener
+                    );
+
+                }
+
+
+                currentFirebaseUser =
+                    user;
+
+
+                if (!user) {
+
+                    currentUserData =
+                        null;
+
+                    updateAgentStatusBadge(null);
+
+                    userBalances.totalDeposit = 0;
+
+                    userBalances.balance = 0;
+
+                    userBalances.totalEarning = 0;
+
+                    userBalances.monthlyEarning = 0;
+
+                    userBalances.yesterdayEarning = 0;
+
+                    userBalances.todayEarning = 0;
+
+                    userBalances.activeDepositedReferrals = 0;
+
+                    userBalances.activationCurrency = 'INR';
+
+                    updateDisplay();
+
+                    updateWithdrawalEligibilityUI();
+
+                            return;
+
+                }
+
+
+                const userRef =
+                    db.ref(
+                        'users/' +
+                        user.uid
+                    );
+
+
+                userDataListener =
+                    snapshot => {
+
+                        const data =
+                            snapshot.val();
+
+
+                        if (!data) {
+
+                            syncUserDataFromFirebase(null);
+
+                            return;
+
+                        }
+
+
+                        syncUserDataFromFirebase(
+                            data
+                        );
+
+
+                        checkAndRolloverEarnings(
+                            user,
+                            data
+                        );
+
+                    };
+
+
+                userRef.on(
+                    'value',
+                    userDataListener,
+                    error => {
+
+                        console.error(
+                            "Firebase realtime user listener error:",
+                            error
+                        );
+
+                        updateDisplay();
+
+                    }
+                );
+
+            });
+
+        }
+
+
+        /*
+         * ==========================================================
+         * NOTIFICATIONS
+         * ==========================================================
+         */
+
+        function fetchNotifications() {
+
+            try {
+
+                db.ref('notifications')
+                    .limitToLast(20)
+                    .once(
+                        'value',
+                        snapshot => {
+
+                            const notificationListEl =
+                                document.getElementById(
+                                    'notificationList'
+                                );
+
+
+                            if (!notificationListEl) {
+                                return;
+                            }
+
+
+                            const data =
+                                snapshot.val();
+
+
+                            if (!data) {
+
+                                notificationListEl.innerHTML =
+                                    '<div style="text-align:center;color:#8C8C8C;padding:20px 0;font-size:13px;">No new notifications at this time.</div>';
+
+                                return;
+
+                            }
+
+
+                            let htmlContent =
+                                '';
+
+
+                            Object.keys(data)
+                                .reverse()
+                                .forEach(key => {
+
+                                    const notif =
+                                        data[key];
+
+
+                                    const title =
+                                        notif.title ||
+                                        notif.subject ||
+                                        'Announcement';
+
+
+                                    const message =
+                                        notif.message ||
+                                        notif.text ||
+                                        '';
+
+
+                                    const time =
+                                        notif.time ||
+                                        notif.date ||
+                                        '';
+
+
+                                    htmlContent += `
+
+                                        <div class="notification-card">
+
+                                            <div class="notification-title">
+                                                <i class="fas fa-bell"></i>
+                                                ${title}
+                                            </div>
+
+                                            <div class="notification-msg">
+                                                ${message}
+                                            </div>
+
+                                            ${
+                                                time
+                                                    ? `<div class="notification-time">${time}</div>`
+                                                    : ''
+                                            }
+
+                                        </div>
+
+                                    `;
+
+                                });
+
+
+                            notificationListEl.innerHTML =
+                                htmlContent;
+
+                        }
+                    );
+
+            } catch (err) {
+
+                console.error(
+                    "Error fetching notifications:",
+                    err
+                );
+
+            }
+
+        }
+
+
+        function initUserNotifications() {
+
+            const notificationSound =
+                new Audio(
+                    'https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3'
+                );
+
+
+            try {
+
+                let isInitialLoad =
+                    true;
+
+
+                db.ref('notifications')
+                    .limitToLast(1)
+                    .on(
+                        'child_added',
+                        snapshot => {
+
+                            if (isInitialLoad) {
+
+                                isInitialLoad =
+                                    false;
+
+                                return;
+
+                            }
+
+
+                            const notif =
+                                snapshot.val();
+
+
+                            const newMsg =
+                                notif.message ||
+                                notif.text ||
+                                'New Announcement from EarningPay';
+
+
+                            notificationSound
+                                .play()
+                                .catch(e =>
+                                    console.log(
+                                        "Audio play blocked:",
+                                        e
+                                    )
+                                );
+
+
+                            showPremiumNotification(
+                                newMsg
+                            );
+
+
+                            const badge =
+                                document.getElementById(
+                                    'notification-badge'
+                                );
+
+
+                            if (badge) {
+
+                                badge.style.display =
+                                    'block';
+
+                            }
+
+
+                            fetchNotifications();
+
+                        }
+                    );
+
+            } catch (err) {
+
+                console.error(
+                    "Realtime subscription error:",
+                    err
+                );
+
+            }
+
+        }
+
+
+        function showPremiumNotification(message) {
+
+            const existingBanner =
+                document.getElementById(
+                    'earningpay-notif-banner'
+                );
+
+
+            if (existingBanner) {
+
+                existingBanner.remove();
+
+            }
+
+
+            const banner =
+                document.createElement('div');
+
+
+            banner.id =
+                'earningpay-notif-banner';
+
+
+            banner.style.cssText = `
+
+                position:fixed;
+                top:24px;
+                right:24px;
+                z-index:99999;
+                background:linear-gradient(
+                    135deg,
+                    rgba(17,24,39,0.95) 0%,
+                    rgba(11,15,25,0.98) 100%
+                );
+                border:1px solid rgba(212,175,55,0.5);
+                box-shadow:
+                    0 20px 40px -10px rgba(0,0,0,0.9),
+                    0 0 25px rgba(212,175,55,0.3);
+                padding:18px 22px;
+                border-radius:16px;
+                color:#fff;
+                max-width:380px;
+                width:calc(100% - 48px);
+                box-sizing:border-box;
+                font-family:'Plus Jakarta Sans',sans-serif;
+                backdrop-filter:blur(12px);
+                animation:
+                    slideInRight
+                    0.4s
+                    cubic-bezier(0.16,1,0.3,1)
+                    forwards;
+
+            `;
+
+
+            banner.innerHTML = `
+
+                <div style="
+                    display:flex;
+                    align-items:flex-start;
+                    gap:14px;
+                ">
+
+                    <div style="
+                        background:linear-gradient(
+                            135deg,
+                            #D4AF37 0%,
+                            #F3E5AB 100%
+                        );
+                        color:#0A0A0A;
+                        width:38px;
+                        height:38px;
+                        border-radius:10px;
+                        display:flex;
+                        align-items:center;
+                        justify-content:center;
+                        font-weight:900;
+                        font-size:16px;
+                        flex-shrink:0;
+                        box-shadow:
+                            0 4px 12px
+                            rgba(212,175,55,0.4);
+                    ">
+                        E
+                    </div>
+
+
+                    <div style="
+                        flex:1;
+                        min-width:0;
+                    ">
+
+                        <div style="
+                            display:flex;
+                            justify-content:space-between;
+                            align-items:center;
+                            margin-bottom:4px;
+                        ">
+
+                            <span style="
+                                font-weight:800;
+                                font-size:12px;
+                                color:#D4AF37;
+                                letter-spacing:0.5px;
+                            ">
+                                EARNINGPAY OFFICIAL
+                            </span>
+
+                            <span style="
+                                font-size:10px;
+                                color:#9ca3af;
+                            ">
+                                Just now
+                            </span>
+
+                        </div>
+
+
+                        <p style="
+                            font-size:13px;
+                            color:#e5e7eb;
+                            line-height:1.4;
+                            margin:0;
+                            word-break:break-word;
+                        ">
+                            ${message}
+                        </p>
+
+                    </div>
+
+
+                    <button
+                        onclick="
+                            this.parentElement.parentElement.remove()
+                        "
+                        style="
+                            background:transparent;
+                            border:none;
+                            color:#9ca3af;
+                            font-size:18px;
+                            cursor:pointer;
+                            padding:0 0 0 8px;
+                        "
+                    >
+                        &times;
+                    </button>
+
+                </div>
+
+            `;
+
+
+            document.body.appendChild(
+                banner
+            );
+
+
+            setTimeout(() => {
+
+                if (banner.parentElement) {
+
+                    banner.style.animation =
+                        'slideOutRight 0.4s ease forwards';
+
+
+                    setTimeout(
+                        () => banner.remove(),
+                        400
+                    );
+
+                }
+
+            }, 8000);
+
+        }
+
+
+        /*
+         * ==========================================================
+         * PLATFORM STATS
+         *
+         * Reads existing Firebase stats if available.
+         * No fake values are generated here.
+         * ==========================================================
+         */
+
+        function loadPlatformStats() {
+
+            const withdrawalsEl =
+                document.getElementById('platform-total-withdrawals');
+
+            // Active Direct Users are synced from the logged-in user's
+            // realtime Firebase record (active_deposited_referrals).
+            updateActiveDirectUsersDisplay();
+
+            // Total withdrawals keeps the existing realtime platform stats source.
+            db.ref('platformStats/totalWithdrawals').on('value', snapshot => {
+                if (withdrawalsEl) {
+                    const value = snapshot.val();
+                    if (value === null || value === undefined) {
+                        withdrawalsEl.innerText = '—';
+                        return;
+                    }
+
+                    const amount = safeNumber(value);
+                    withdrawalsEl.innerText = currentCurrency === 'INR'
+                        ? '₹' + amount.toFixed(2)
+                        : (amount / USDT_RATE).toFixed(2) + ' USDT';
+                }
+            }, error => console.error('Realtime total withdrawals error:', error));
+        }
+
+        function updateActiveDirectUsersDisplay() {
+
+            const el = document.getElementById('platform-active-users');
+            if (!el) return;
+
+            const value = safeNumber(
+                currentUserData?.active_deposited_referrals ??
+                currentUserData?.activeDepositedReferrals ??
+                currentUserData?.active_deposited_referral_count ??
+                0
+            );
+
+            el.innerText = value.toLocaleString();
+        }
+
+        /*
+         * ==========================================================
+         * START FIREBASE
+         * ==========================================================
+         */
+
+        initFirebaseData();
+        initRealtimeSupportSettings();
+        loadPlatformStats();
+
+        fetchNotifications();
+
+        initUserNotifications();
+
+    </script>
+
+
+    <script>
+
+        let currentCurrency =
+            'INR';
+
+
+        /*
+         * ==========================================================
+         * NAVIGATION
+         * ==========================================================
+         */
+
+        function safeNavigate(url) {
+
+            if (isNavigating) {
+                return;
+            }
+
+
+            isNavigating =
+                true;
+
+
+            location.href =
+                url;
+
+        }
+
+
+        /*
+         * ==========================================================
+         * CURRENCY VIEW
+         * ==========================================================
+         */
+
+        function setCurrency(type) {
+
+            currentCurrency =
+                type;
+
+
+            document
+                .getElementById('btnInrView')
+                .classList.toggle(
+                    'active',
+                    type === 'INR'
+                );
+
+
+            document
+                .getElementById('btnUsdtView')
+                .classList.toggle(
+                    'active',
+                    type === 'USDT'
+                );
+
+
+            updateDisplay();
+
+            updateWithdrawalEligibilityUI();
+
+            loadPlatformStats();
+
+        }
+
+
+        /*
+         * ==========================================================
+         * DASHBOARD DISPLAY
+         * ==========================================================
+         */
+
+        function updateDisplay() {
+
+            const totalDepositEl =
+                document.getElementById(
+                    'total-deposit'
+                );
+
+
+            const totalBalanceEl =
+                document.getElementById(
+                    'total-balance'
+                );
+
+
+            const totalEarningEl =
+                document.getElementById(
+                    'total-earning'
+                );
+
+
+            const monthlyEarningEl =
+                document.getElementById(
+                    'monthly-earning'
+                );
+
+
+            const yesterdayEarningEl =
+                document.getElementById(
+                    'yesterday-earning'
+                );
+
+
+            const todayEarningEl =
+                document.getElementById(
+                    'today-earning'
+                );
+
+
+            if (
+                !totalDepositEl ||
+                !totalBalanceEl ||
+                !totalEarningEl ||
+                !monthlyEarningEl ||
+                !yesterdayEarningEl ||
+                !todayEarningEl
+            ) {
+
+                return;
+
+            }
+
+
+            if (currentCurrency === 'INR') {
+
+                totalDepositEl.innerText =
+                    '₹' +
+                    userBalances.totalDeposit
+                        .toFixed(2);
+
+
+                totalBalanceEl.innerText =
+                    '₹' +
+                    userBalances.balance
+                        .toFixed(2);
+
+
+                totalEarningEl.innerText =
+                    '₹' +
+                    userBalances.totalEarning
+                        .toFixed(2);
+
+
+                monthlyEarningEl.innerText =
+                    '₹' +
+                    userBalances.monthlyEarning
+                        .toFixed(2);
+
+
+                yesterdayEarningEl.innerText =
+                    '₹' +
+                    userBalances.yesterdayEarning
+                        .toFixed(2);
+
+
+                todayEarningEl.innerText =
+                    '₹' +
+                    userBalances.todayEarning
+                        .toFixed(2);
+
+            } else {
+
+                totalDepositEl.innerText =
+                    (
+                        userBalances.totalDeposit /
+                        USDT_RATE
+                    ).toFixed(2) +
+                    ' USDT';
+
+
+                totalBalanceEl.innerText =
+                    (
+                        userBalances.balance /
+                        USDT_RATE
+                    ).toFixed(2) +
+                    ' USDT';
+
+
+                totalEarningEl.innerText =
+                    (
+                        userBalances.totalEarning /
+                        USDT_RATE
+                    ).toFixed(2) +
+                    ' USDT';
+
+
+                monthlyEarningEl.innerText =
+                    (
+                        userBalances.monthlyEarning /
+                        USDT_RATE
+                    ).toFixed(2) +
+                    ' USDT';
+
+
+                yesterdayEarningEl.innerText =
+                    (
+                        userBalances.yesterdayEarning /
+                        USDT_RATE
+                    ).toFixed(2) +
+                    ' USDT';
+
+
+                todayEarningEl.innerText =
+                    (
+                        userBalances.todayEarning /
+                        USDT_RATE
+                    ).toFixed(2) +
+                    ' USDT';
+
+            }
+
+        }
+
+
+        /*
+         * ==========================================================
+         * COUNTRY TIME
+         * ==========================================================
+         */
+
+        function updateCountryTime() {
+
+            const timeZone =
+                Intl.DateTimeFormat()
+                    .resolvedOptions()
+                    .timeZone ||
+                "UTC";
+
+
+            const timeLabel =
+                document.getElementById(
+                    'userCountryLabel'
+                );
+
+
+            if (timeLabel) {
+
+                timeLabel.innerText =
+                    timeZone;
+
+            }
+
+
+            const now =
+                new Date();
+
+
+            const dateStr =
+                now.toLocaleDateString(
+                    undefined,
+                    {
+                        weekday: 'short',
+                        month: 'short',
+                        day: 'numeric',
+                        year: 'numeric'
+                    }
+                );
+
+
+            const timeStr =
+                now.toLocaleTimeString();
+
+
+            const dateElem =
+                document.getElementById(
+                    'userLocalDate'
+                );
+
+
+            const clockElem =
+                document.getElementById(
+                    'userLiveClock'
+                );
+
+
+            if (dateElem) {
+
+                dateElem.innerText =
+                    dateStr;
+
+            }
+
+
+            if (clockElem) {
+
+                clockElem.innerText =
+                    timeStr;
+
+            }
+
+        }
+
+
+        setInterval(
+            updateCountryTime,
+            1000
+        );
+
+
+        /*
+         * ==========================================================
+         * AGENT APPLY
+         * ==========================================================
+         */
+
+        function openAgentApplyModal() {
+
+            updateCountryTime();
+            updateAgentApplyButton(currentUserData);
+
+            document
+                .getElementById('agentApplyModal')
+                .style.display =
+                'flex';
+
+        }
+
+
+        function closeAgentApplyModal() {
+
+            document
+                .getElementById('agentApplyModal')
+                .style.display =
+                'none';
+
+        }
+
+
+        function updateAgentApplyButton(data) {
+
+            const button =
+                document.getElementById('agentApplyButton');
+
+            if (!button) {
+                return;
+            }
+
+            const status = String(
+                data?.agent_status ??
+                data?.agentStatus ??
+                ''
+            ).toLowerCase();
+
+            const approved =
+                status === 'approved' ||
+                data?.agent_approved === true ||
+                data?.agentApproved === true;
+
+            const pending =
+                status === 'pending' ||
+                status === 'applied';
+
+            const rejected =
+                status === 'rejected' ||
+                status === 'reject';
+
+            // Keep the button clickable in every state so the user can
+            // open Profile and see the live Agent status/application.
+            button.disabled = false;
+            button.onclick = goToAgentApply;
+
+            if (approved) {
+                button.innerText = 'AGENT APPROVED';
+            } else if (pending) {
+                button.innerText = 'APPLICATION PENDING';
+            } else if (rejected) {
+                button.innerText = 'APPLY AGAIN';
+            } else {
+                button.innerText = 'AGENT APPLY';
+            }
+        }
+
+
+        function goToAgentApply() {
+            safeNavigate('profile.html');
+        }
+
+
+        function openTaskStatusModal(
+            title,
+            message,
+            isSuccess = false
+        ) {
+
+            const iconBox =
+                document.getElementById(
+                    'statusPopupIcon'
+                );
+
+
+            iconBox.className =
+                `popup-icon-box ${
+                    isSuccess
+                        ? 'success'
+                        : 'warning'
+                }`;
+
+
+            iconBox.innerHTML =
+                isSuccess
+                    ? '<i class="fas fa-check-circle"></i>'
+                    : '<i class="fas fa-exclamation-circle"></i>';
+
+
+            document.getElementById(
+                'statusPopupTitle'
+            ).innerText =
+                title;
+
+
+            document.getElementById(
+                'statusPopupMessage'
+            ).innerText =
+                message;
+
+
+            document.getElementById(
+                'taskStatusModal'
+            ).style.display =
+                'flex';
+
+        }
+
+
+        function closeTaskStatusModal() {
+
+            document
+                .getElementById(
+                    'taskStatusModal'
+                )
+                .style.display =
+                'none';
+
+        }
+
+
+        /*
+         * ==========================================================
+         * WITHDRAWAL ELIGIBILITY
+         *
+         * Before 30 direct active depositors:
+         *
+         *   Total Balance - Total Deposit
+         *
+         * is the maximum amount treated as withdrawal-eligible.
+         *
+         * After 30:
+         *
+         *   full available balance
+         *
+         * is eligible.
+         * ==========================================================
+         */
+
+        function isPrincipalUnlocked() {
+
+            return (
+                userBalances.activeDepositedReferrals >=
+                REQUIRED_PRINCIPAL_UNLOCK_REFERRALS
+            );
+
+        }
+
+
+        function getAvailableWithdrawableInr() {
+
+            const balance =
+                Math.max(
+                    0,
+                    safeNumber(
+                        userBalances.balance
+                    )
+                );
+
+
+            if (isPrincipalUnlocked()) {
+
+                return balance;
+
+            }
+
+
+            const principal =
+                Math.max(
+                    0,
+                    safeNumber(
+                        userBalances.totalDeposit
+                    )
+                );
+
+
+            return Math.max(
+                0,
+                balance - principal
+            );
+
+        }
+
+
+        function updateWithdrawalEligibilityUI() {
+
+            const info =
+                document.getElementById(
+                    'withdrawEligibilityInfo'
+                );
+
+
+            if (!info) {
+                return;
+            }
+
+
+            const activeCount =
+                userBalances.activeDepositedReferrals;
+
+
+            const availableInr =
+                getAvailableWithdrawableInr();
+
+
+            const activationCurrency =
+                userBalances.activationCurrency;
+
+
+            let availableText;
+
+
+            if (currentCurrency === 'USDT') {
+
+                availableText =
+                    (
+                        availableInr /
+                        USDT_RATE
+                    ).toFixed(2) +
+                    ' USDT';
+
+            } else {
+
+                availableText =
+                    '₹' +
+                    availableInr.toFixed(2);
+
+            }
+
+
+            if (
+                activationCurrency ===
+                'USDT'
+            ) {
+
+                info.innerHTML = `
+
+                    <strong>USDT Activation:</strong>
+                    USDT withdrawal only.
+                    <br>
+                    <strong>Available:</strong>
+                    ${availableText}
+                    <br>
+                    <strong>Principal Unlock:</strong>
+                    ${Math.min(
+                        activeCount,
+                        REQUIRED_PRINCIPAL_UNLOCK_REFERRALS
+                    )}/${REQUIRED_PRINCIPAL_UNLOCK_REFERRALS}
+                    direct active depositors.
+
+                `;
+
+            } else {
+
+                info.innerHTML = `
+
+                    <strong>INR Activation:</strong>
+                    INR or USDT withdrawal allowed.
+                    <br>
+                    <strong>Available:</strong>
+                    ${availableText}
+                    <br>
+                    <strong>Principal Unlock:</strong>
+                    ${Math.min(
+                        activeCount,
+                        REQUIRED_PRINCIPAL_UNLOCK_REFERRALS
+                    )}/${REQUIRED_PRINCIPAL_UNLOCK_REFERRALS}
+                    direct active depositors.
+
+                `;
+
+            }
+
+
+            const usdtTab =
+                document.getElementById(
+                    'btnUsdtTab'
+                );
+
+
+            if (usdtTab) {
+
+                if (
+                    activationCurrency ===
+                    'USDT'
+                ) {
+
+                    usdtTab.style.display =
+                        'block';
+
+                } else {
+
+                    usdtTab.style.display =
+                        'block';
+
+                }
+
+            }
+
+        }
+
+
+        /*
+         * ==========================================================
+         * WITHDRAW MODAL
+         * ==========================================================
+         */
+
+        function openWithdrawModal() {
+
+            updateWithdrawalEligibilityUI();
+
+            switchTab(
+                userBalances.activationCurrency ===
+                'USDT'
+                    ? 'usdt'
+                    : 'upi'
+            );
+
+
+            document
+                .getElementById(
+                    'withdrawModal'
+                )
+                .style.display =
+                'flex';
+
+        }
+
+
+        function closeWithdrawModal() {
+
+            document
+                .getElementById(
+                    'withdrawModal'
+                )
+                .style.display =
+                'none';
+
+        }
+
+
+        /*
+         * ==========================================================
+         * SUPPORT / NOTIFICATIONS
+         * ==========================================================
+         */
+
+        function openSupportModal() {
+
+            document
+                .getElementById(
+                    'supportModal'
+                )
+                .style.display =
+                'flex';
+
+        }
+
+
+        function closeSupportModal() {
+
+            document
+                .getElementById(
+                    'supportModal'
+                )
+                .style.display =
+                'none';
+
+        }
+
+
+        function openNotificationModal() {
+
+            document
+                .getElementById(
+                    'notificationModal'
+                ).style.display =
+                'flex';
+
+
+            const badge =
+                document.getElementById(
+                    'notification-badge'
+                );
+
+
+            if (badge) {
+
+                badge.style.display =
+                    'none';
+
+            }
+
+        }
+
+
+        function closeNotificationModal() {
+
+            document
+                .getElementById(
+                    'notificationModal'
+                )
+                .style.display =
+                'none';
+
+        }
+
+
+        /*
+         * ==========================================================
+         * WITHDRAW TABS
+         * ==========================================================
+         */
+
+        function switchTab(type) {
+
+            const activationCurrency =
+                userBalances.activationCurrency;
+
+
+            /*
+             * USDT activation = USDT only.
+             */
+
+            if (
+                activationCurrency ===
+                'USDT' &&
+                (
+                    type === 'upi' ||
+                    type === 'bank'
+                )
+            ) {
+
+                openTaskStatusModal(
+                    "USDT Withdrawal Only",
+                    "USDT activation package wale users sirf USDT withdrawal kar sakte hain."
+                );
+
+                type = 'usdt';
+
+            }
+
+
+            document.getElementById(
+                'upiForm'
+            ).style.display =
+                type === 'upi'
+                    ? 'block'
+                    : 'none';
+
+
+            document.getElementById(
+                'bankForm'
+            ).style.display =
+                type === 'bank'
+                    ? 'block'
+                    : 'none';
+
+
+            document.getElementById(
+                'usdtForm'
+            ).style.display =
+                type === 'usdt'
+                    ? 'block'
+                    : 'none';
+
+
+            document.getElementById(
+                'btnUpiTab'
+            ).classList.toggle(
+                'active',
+                type === 'upi'
+            );
+
+
+            document.getElementById(
+                'btnBankTab'
+            ).classList.toggle(
+                'active',
+                type === 'bank'
+            );
+
+
+            document.getElementById(
+                'btnUsdtTab'
+            ).classList.toggle(
+                'active',
+                type === 'usdt'
+            );
+
+        }
+
+
+        /*
+         * ==========================================================
+         * COMMON WITHDRAW VALIDATION
+         * ==========================================================
+         */
+
+        function validateWithdrawAmount(
+            amount,
+            minimum,
+            maximum,
+            currencyLabel
+        ) {
+
+            if (!Number.isFinite(amount)) {
+
+                openTaskStatusModal(
+                    "Invalid Amount",
+                    "Please enter a valid withdrawal amount."
+                );
+
+                return false;
+
+            }
+
+
+            if (amount < minimum) {
+
+                openTaskStatusModal(
+
+                    "Minimum Withdrawal",
+
+                    `Minimum withdrawal ${minimum} ${currencyLabel} hai.`
+
+                );
+
+                return false;
+
+            }
+
+
+            if (amount > maximum) {
+
+                openTaskStatusModal(
+
+                    "Maximum Withdrawal",
+
+                    `Maximum withdrawal ${maximum} ${currencyLabel} hai.`
+
+                );
+
+                return false;
+
+            }
+
+
+            return true;
+
+        }
+
+
+        function canUseWithdrawalCurrency(
+            withdrawalCurrency
+        ) {
+
+            const activationCurrency =
+                userBalances.activationCurrency;
+
+
+            if (
+                activationCurrency ===
+                'USDT'
+            ) {
+
+                return (
+                    withdrawalCurrency ===
+                    'USDT'
+                );
+
+            }
+
+
+            /*
+             * INR activation:
+             * INR OR USDT.
+             */
+
+            return (
+                withdrawalCurrency ===
+                'INR' ||
+                withdrawalCurrency ===
+                'USDT'
+            );
+
+        }
+
+
+        /*
+         * ==========================================================
+         * CREATE WITHDRAWAL REQUEST
+         *
+         * This creates a pending request only.
+         * Actual approval/deduction must be performed by the
+         * trusted backend/Admin process.
+         * ==========================================================
+         */
+
+        async function createWithdrawalRequest(requestData) {
+
+            if (!currentFirebaseUser) {
+                openTaskStatusModal(
+                    "Login Required",
+                    "Please login again before submitting withdrawal."
+                );
+                return false;
+            }
+
+            if (!window.firebaseFunctionsInstance) {
+                openTaskStatusModal(
+                    "Service Unavailable",
+                    "Withdrawal service is not available right now. Please try again."
+                );
+                return false;
+            }
+
+            try {
+                const requestWithdrawal =
+                    window.firebaseFunctionsInstance.httpsCallable(
+                        'requestWithdrawal'
+                    );
+
+                const result = await requestWithdrawal({
+                    amount: requestData.amount,
+                    currency: requestData.currency,
+                    method: requestData.method,
+                    upiId: requestData.upiId || '',
+                    bankName: requestData.bankName || '',
+                    bankAccount: requestData.bankAccount || '',
+                    bankIfsc: requestData.bankIfsc || '',
+                    usdtWallet: requestData.usdtWallet || ''
+                });
+
+                const data = result.data || {};
+
+                if (!data.submitted) {
+                    openTaskStatusModal(
+                        "Withdrawal Failed",
+                        data.message ||
+                        "Withdrawal request submit nahi ho saki."
+                    );
+                    return false;
+                }
+
+                return true;
+
+            } catch (error) {
+                console.error("Withdrawal backend error:", error);
+
+                openTaskStatusModal(
+                    "Withdrawal Failed",
+                    error?.message ||
+                    "Withdrawal request submit nahi ho saki. Please try again."
+                );
+
+                return false;
+            }
+        }
+
+
+
+        /*
+         * ==========================================================
+         * UPI WITHDRAWAL
+         * ==========================================================
+         */
+
+        async function handleUpiWithdraw(e) {
+
+            e.preventDefault();
+
+
+            if (
+                !canUseWithdrawalCurrency(
+                    'INR'
+                )
+            ) {
+
+                openTaskStatusModal(
+                    "Withdrawal Not Allowed",
+                    "Aapke activation currency ke according INR withdrawal available nahi hai."
+                );
+
+                return;
+
+            }
+
+
+            const amount =
+                parseFloat(
+                    document.getElementById(
+                        'upiAmount'
+                    ).value
+                );
+
+
+            if (
+                !validateWithdrawAmount(
+                    amount,
+                    INR_MIN_WITHDRAW,
+                    INR_MAX_WITHDRAW,
+                    '₹'
+                )
+            ) {
+
+                return;
+
+            }
+
+
+            const withdrawableInr =
+                getAvailableWithdrawableInr();
+
+
+            if (
+                amount >
+                withdrawableInr
+            ) {
+
+                openTaskStatusModal(
+                    "Insufficient Available Balance",
+                    `Aapka maximum available withdrawal ₹${withdrawableInr.toFixed(2)} hai.`
+                );
+
+                return;
+
+            }
+
+
+            const upiId =
+                document.getElementById(
+                    'upiId'
+                ).value.trim();
+
+
+            const success =
+                await createWithdrawalRequest({
+
+                    amount:
+                        amount,
+
+                    currency:
+                        'INR',
+
+                    method:
+                        'UPI',
+
+                    upiId:
+                        upiId
+
+                });
+
+
+            if (!success) {
+                return;
+            }
+
+
+            document
+                .getElementById(
+                    'upiForm'
+                )
+                .reset();
+
+
+            closeWithdrawModal();
+
+
+            openTaskStatusModal(
+                "Withdrawal Submitted",
+                "UPI withdrawal request successfully submit ho gayi hai. Status admin/backend verification ke baad update hoga.",
+                true
+            );
+
+        }
+
+
+        /*
+         * ==========================================================
+         * BANK WITHDRAWAL
+         * ==========================================================
+         */
+
+        async function handleBankWithdraw(e) {
+
+            e.preventDefault();
+
+
+            if (
+                !canUseWithdrawalCurrency(
+                    'INR'
+                )
+            ) {
+
+                openTaskStatusModal(
+                    "Withdrawal Not Allowed",
+                    "Aapke activation currency ke according INR withdrawal available nahi hai."
+                );
+
+                return;
+
+            }
+
+
+            const amount =
+                parseFloat(
+                    document.getElementById(
+                        'bankAmount'
+                    ).value
+                );
+
+
+            if (
+                !validateWithdrawAmount(
+                    amount,
+                    INR_MIN_WITHDRAW,
+                    INR_MAX_WITHDRAW,
+                    '₹'
+                )
+            ) {
+
+                return;
+
+            }
+
+
+            const withdrawableInr =
+                getAvailableWithdrawableInr();
+
+
+            if (
+                amount >
+                withdrawableInr
+            ) {
+
+                openTaskStatusModal(
+                    "Insufficient Available Balance",
+                    `Aapka maximum available withdrawal ₹${withdrawableInr.toFixed(2)} hai.`
+                );
+
+                return;
+
+            }
+
+
+            const bankName =
+                document.getElementById(
+                    'bankName'
+                ).value.trim();
+
+
+            const bankAccount =
+                document.getElementById(
+                    'bankAccount'
+                ).value.trim();
+
+
+            const bankIfsc =
+                document.getElementById(
+                    'bankIfsc'
+                ).value.trim()
+                    .toUpperCase();
+
+
+            const success =
+                await createWithdrawalRequest({
+
+                    amount:
+                        amount,
+
+                    currency:
+                        'INR',
+
+                    method:
+                        'BANK',
+
+                    bankName:
+                        bankName,
+
+                    bankAccount:
+                        bankAccount,
+
+                    bankIfsc:
+                        bankIfsc
+
+                });
+
+
+            if (!success) {
+                return;
+            }
+
+
+            document
+                .getElementById(
+                    'bankForm'
+                )
+                .reset();
+
+
+            closeWithdrawModal();
+
+
+            openTaskStatusModal(
+                "Withdrawal Submitted",
+                "Bank withdrawal request successfully submit ho gayi hai. Status admin/backend verification ke baad update hoga.",
+                true
+            );
+
+        }
+
+
+        /*
+         * ==========================================================
+         * USDT WITHDRAWAL
+         * ==========================================================
+         */
+
+        async function handleUsdtWithdraw(e) {
+
+            e.preventDefault();
+
+
+            if (
+                !canUseWithdrawalCurrency(
+                    'USDT'
+                )
+            ) {
+
+                openTaskStatusModal(
+                    "Withdrawal Not Allowed",
+                    "Aapke activation currency ke according USDT withdrawal available nahi hai."
+                );
+
+                return;
+
+            }
+
+
+            const amount =
+                parseFloat(
+                    document.getElementById(
+                        'usdtAmount'
+                    ).value
+                );
+
+
+            if (
+                !validateWithdrawAmount(
+                    amount,
+                    USDT_MIN_WITHDRAW,
+                    USDT_MAX_WITHDRAW,
+                    'USDT'
+                )
+            ) {
+
+                return;
+
+            }
+
+
+            const withdrawableInr =
+                getAvailableWithdrawableInr();
+
+
+            const requestedInr =
+                amount *
+                USDT_RATE;
+
+
+            if (
+                requestedInr >
+                withdrawableInr
+            ) {
+
+                openTaskStatusModal(
+                    "Insufficient Available Balance",
+                    `Aapka maximum available withdrawal ${(withdrawableInr / USDT_RATE).toFixed(2)} USDT hai.`
+                );
+
+                return;
+
+            }
+
+
+            const wallet =
+                document.getElementById(
+                    'usdtWallet'
+                ).value.trim();
+
+
+            if (!wallet) {
+
+                openTaskStatusModal(
+                    "Wallet Required",
+                    "Please enter your TRC20 USDT wallet address."
+                );
+
+                return;
+
+            }
+
+
+            const success =
+                await createWithdrawalRequest({
+
+                    amount:
+                        amount,
+
+                    currency:
+                        'USDT',
+
+                    method:
+                        'USDT_TRC20',
+
+                    usdtWallet:
+                        wallet
+
+                });
+
+
+            if (!success) {
+                return;
+            }
+
+
+            document
+                .getElementById(
+                    'usdtForm'
+                )
+                .reset();
+
+
+            closeWithdrawModal();
+
+
+            openTaskStatusModal(
+                "Withdrawal Submitted",
+                "USDT TRC20 withdrawal request successfully submit ho gayi hai. Status admin/backend verification ke baad update hoga.",
+                true
+            );
+
+        }
+
+
+        /*
+         * ==========================================================
+         * LIVE WITHDRAWALS
+         *
+         * PRESERVED.
+         * ==========================================================
+         */
+
+        const indianPrefixes = [
+
+            '+91 98***',
+            '+91 87***',
+            '+91 70***',
+            '+91 91***',
+            '+91 94***',
+            '+91 88***'
+
+        ];
+
+
+        const intlPrefixes = [
+
+            '+1 202***',
+            '+44 79***',
+            '+971 50***',
+            '+65 91***',
+            '+61 41***',
+            '+81 90***'
+
+        ];
+
+
+        let liveWithdrawalsList = [
+
+            {
+                code: '+91 98***',
+                num: '1284',
+                amount: '₹1,500.00',
+                time: 'Just now',
+                isInr: true
+            },
+
+            {
+                code: '+1 202***',
+                num: '5920',
+                amount: '$45.00 USDT',
+                time: '1 sec ago',
+                isInr: false
+            },
+
+            {
+                code: '+91 87***',
+                num: '4410',
+                amount: '₹2,800.00',
+                time: '2 secs ago',
+                isInr: true
+            },
+
+            {
+                code: '+44 79***',
+                num: '8831',
+                amount: '$120.00 USDT',
+                time: '3 secs ago',
+                isInr: false
+            },
+
+            {
+                code: '+91 70***',
+                num: '9012',
+                amount: '₹500.00',
+                time: '4 secs ago',
+                isInr: true
+            },
+
+            {
+                code: '+971 50***',
+                num: '3319',
+                amount: '$75.00 USDT',
+                time: '5 secs ago',
+                isInr: false
+            }
+
+        ];
+
+
+        /*
+         * ==========================================================
+         * LIVE DEPOSITS
+         *
+         * PRESERVED.
+         * ==========================================================
+         */
+
+        let liveDepositsList = [
+
+            {
+                code: '+91 98***',
+                num: '4321',
+                amount: '₹100.00',
+                time: 'Just now',
+                isInr: true
+            },
+
+            {
+                code: '+1 202***',
+                num: '8812',
+                amount: '$10.00 USDT',
+                time: '2 secs ago',
+                isInr: false
+            },
+
+            {
+                code: '+91 87***',
+                num: '5543',
+                amount: '₹200.00',
+                time: '4 secs ago',
+                isInr: true
+            },
+
+            {
+                code: '+44 79***',
+                num: '1092',
+                amount: '$20.00 USDT',
+                time: '6 secs ago',
+                isInr: false
+            },
+
+            {
+                code: '+91 70***',
+                num: '7765',
+                amount: '₹100.00',
+                time: '8 secs ago',
+                isInr: true
+            }
+
+        ];
+
+
+        /*
+         * ==========================================================
+         * RENDER WITHDRAWALS
+         * ==========================================================
+         */
+
+        function renderWithdrawals() {
+
+            const container =
+                document.getElementById(
+                    'withdrawal-list'
+                );
+
+
+            if (!container) {
+                return;
+            }
+
+
+            container.innerHTML =
+                '';
+
+
+            liveWithdrawalsList.forEach(
+                item => {
+
+                    const html = `
+
+                        <div class="withdrawal-item">
+
+                            <div class="user-info">
+
+                                <div class="avatar">
+                                    ${item.code.substring(1, 3)}
+                                </div>
+
+                                <div class="user-details">
+
+                                    <div class="phone">
+                                        ${item.code}${item.num}
+                                    </div>
+
+                                    <div class="time">
+                                        ${item.time}
+                                    </div>
+
+                                </div>
+
+                            </div>
+
+                            <div class="amount">
+                                ${item.amount}
+                            </div>
+
+                        </div>
+
+                    `;
+
+
+                    container.innerHTML +=
+                        html;
+
+                }
+            );
+
+        }
+
+
+        /*
+         * ==========================================================
+         * RENDER DEPOSITS
+         * ==========================================================
+         */
+
+        function renderDeposits() {
+
+            const container =
+                document.getElementById(
+                    'deposit-list'
+                );
+
+
+            if (!container) {
+                return;
+            }
+
+
+            container.innerHTML =
+                '';
+
+
+            liveDepositsList.forEach(
+                item => {
+
+                    const html = `
+
+                        <div class="withdrawal-item">
+
+                            <div class="user-info">
+
+                                <div class="avatar">
+                                    ${item.code.substring(1, 3)}
+                                </div>
+
+                                <div class="user-details">
+
+                                    <div class="phone">
+                                        ${item.code}${item.num}
+                                    </div>
+
+                                    <div class="time">
+                                        ${item.time}
+                                    </div>
+
+                                </div>
+
+                            </div>
+
+                            <div class="amount">
+                                ${item.amount}
+                            </div>
+
+                        </div>
+
+                    `;
+
+
+                    container.innerHTML +=
+                        html;
+
+                }
+            );
+
+        }
+
+
+        /*
+         * ==========================================================
+         * DYNAMIC WITHDRAWALS
+         *
+         * PRESERVED.
+         * ==========================================================
+         */
+
+        function addDynamicWithdrawal() {
+
+            const isIndian =
+                Math.random() >
+                0.5;
+
+
+            let code;
+
+            let amount;
+
+
+            if (isIndian) {
+
+                code =
+                    indianPrefixes[
+                        Math.floor(
+                            Math.random() *
+                            indianPrefixes.length
+                        )
+                    ];
+
+
+                const randomINR =
+                    (
+                        Math.floor(
+                            Math.random() * 45
+                        ) + 5
+                    ) * 100;
+
+
+                amount =
+                    '₹' +
+                    randomINR.toFixed(2);
+
+            } else {
+
+                code =
+                    intlPrefixes[
+                        Math.floor(
+                            Math.random() *
+                            intlPrefixes.length
+                        )
+                    ];
+
+
+                const randomUSDT =
+                    Math.floor(
+                        Math.random() * 90
+                    ) + 10;
+
+
+                amount =
+                    '$' +
+                    randomUSDT.toFixed(2) +
+                    ' USDT';
+
+            }
+
+
+            const randomSuffix =
+                Math.floor(
+                    1000 +
+                    Math.random() * 9000
+                ).toString();
+
+
+            liveWithdrawalsList.unshift({
+
+                code:
+                    code,
+
+                num:
+                    randomSuffix,
+
+                amount:
+                    amount,
+
+                time:
+                    'Just now',
+
+                isInr:
+                    isIndian
+
+            });
+
+
+            if (
+                liveWithdrawalsList.length >
+                5
+            ) {
+
+                liveWithdrawalsList.pop();
+
+            }
+
+
+            renderWithdrawals();
+
+        }
+
+
+        /*
+         * ==========================================================
+         * DYNAMIC DEPOSITS
+         *
+         * PRESERVED.
+         * ==========================================================
+         */
+
+        function addDynamicDeposit() {
+
+            const isIndian =
+                Math.random() >
+                0.5;
+
+
+            let code;
+
+            let amount;
+
+
+            if (isIndian) {
+
+                code =
+                    indianPrefixes[
+                        Math.floor(
+                            Math.random() *
+                            indianPrefixes.length
+                        )
+                    ];
+
+
+                const randomINR =
+                    Math.random() >
+                    0.5
+                        ? 100
+                        : 200;
+
+
+                amount =
+                    '₹' +
+                    randomINR.toFixed(2);
+
+            } else {
+
+                code =
+                    intlPrefixes[
+                        Math.floor(
+                            Math.random() *
+                            intlPrefixes.length
+                        )
+                    ];
+
+
+                const randomUSDT =
+                    Math.random() >
+                    0.5
+                        ? 10
+                        : 20;
+
+
+                amount =
+                    '$' +
+                    randomUSDT.toFixed(2) +
+                    ' USDT';
+
+            }
+
+
+            const randomSuffix =
+                Math.floor(
+                    1000 +
+                    Math.random() * 9000
+                ).toString();
+
+
+            liveDepositsList.unshift({
+
+                code:
+                    code,
+
+                num:
+                    randomSuffix,
+
+                amount:
+                    amount,
+
+                time:
+                    'Just now',
+
+                isInr:
+                    isIndian
+
+            });
+
+
+            if (
+                liveDepositsList.length >
+                5
+            ) {
+
+                liveDepositsList.pop();
+
+            }
+
+
+            renderDeposits();
+
+        }
+
+
+        /*
+         * ==========================================================
+         * INITIAL RENDER
+         * ==========================================================
+         */
+
+        renderWithdrawals();
+
+        renderDeposits();
+
+        updateCountryTime();
+
+        updateDisplay();
+
+        updateWithdrawalEligibilityUI();
+
+        /*
+         * ==========================================================
+         * LIVE INTERVALS
+         *
+         * PRESERVED.
+         * ==========================================================
+         */
+
+        setInterval(
+            addDynamicWithdrawal,
+            5000
+        );
+
+
+        setInterval(
+            addDynamicDeposit,
+            8000
+        );
+
+    
+        function openSupportChooser() {
+            const overlay = document.getElementById('supportChooserOverlay');
+            if (!overlay) return;
+            overlay.classList.add('show');
+            document.body.style.overflow = 'hidden';
+        }
+
+        function closeSupportChooser() {
+            const overlay = document.getElementById('supportChooserOverlay');
+            if (!overlay) return;
+            overlay.classList.remove('show');
+            document.body.style.overflow = '';
+        }
+
+        document.addEventListener('keydown', function(event) {
+            if (event.key === 'Escape') closeSupportChooser();
+        });
+
+</script>
+
+
+    <div class="support-chooser-overlay" id="supportChooserOverlay"
+         onclick="if(event.target===this) closeSupportChooser()">
+        <div class="support-chooser" role="dialog" aria-modal="true" aria-labelledby="supportChooserTitle">
+            <div class="support-chooser-title" id="supportChooserTitle">24/7 Support</div>
+            <div class="support-chooser-subtitle">Choose your preferred support</div>
+
+            <a id="support-chooser-whatsapp" class="support-choice"
+               href="https://wa.me/819056050721"
+               target="_blank"
+               rel="noopener noreferrer">
+                <i class="fab fa-whatsapp"></i>
+                <span>WhatsApp Support</span>
+            </a>
+
+            <a id="support-chooser-telegram" class="support-choice"
+               href="https://t.me/EarningPayService1"
+               target="_blank"
+               rel="noopener noreferrer">
+                <i class="fab fa-telegram-plane"></i>
+                <span>Telegram Support</span>
+            </a>
+
+            <button type="button" class="support-chooser-close" onclick="closeSupportChooser()">Close</button>
+        </div>
+    </div>
+
+</body>
+</html>
