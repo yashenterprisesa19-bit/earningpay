@@ -695,6 +695,33 @@
             border: none;
         }
 
+        .qr-upload {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .qr-upload input {
+            width: 100%;
+            padding: 10px;
+            background: #121212;
+            border: 1px solid rgba(212, 175, 55, 0.3);
+            border-radius: 8px;
+            color: #FFF;
+            font-size: 12px;
+        }
+
+        .qr-preview {
+            display: none;
+            max-width: 150px;
+            max-height: 150px;
+            border: 1px solid rgba(212, 175, 55, 0.4);
+            border-radius: 8px;
+            object-fit: contain;
+            background: #fff;
+            padding: 5px;
+        }
+
         .form-group {
             margin-bottom: 14px;
         }
@@ -1361,7 +1388,7 @@
         }
 
 </style>
-<script>window.EP_API_BASE="http://localhost:3000";</script><script>(function(){
+<script>window.EP_API_BASE=window.EP_API_BASE||(/^https?:$/.test(location.protocol)?location.origin:"http://localhost:3000");</script><script>(function(){
 
   const API=(window.EP_API_BASE||'http://localhost:3000')+'/api/local';
   const ROOT_API=(window.EP_API_BASE||'http://localhost:3000')+'/api';
@@ -1398,11 +1425,24 @@
   class Ref{
     constructor(path){this.path=String(path||'').replace(/^\/+|\/+$/g,'');}
     child(p){return new Ref(pathJoin(this.path,p));}
-    once(event){return read(this.path).then(d=>new Snap(d.value,this.path.split('/').pop()||null));}
+    _limitValue(v){
+      if(!this._limit||!v||typeof v!=='object'||Array.isArray(v))return v;
+      const keys=Object.keys(v);
+      if(keys.length<=this._limit)return v;
+      const out={};
+      for(const k of keys.slice(-this._limit))out[k]=v[k];
+      return out;
+    }
+    limitToLast(n){this._limit=Number(n)||0;return this;}
+    once(event,cb){
+      const p=read(this.path).then(d=>new Snap(this._limitValue(d.value),this.path.split('/').pop()||null));
+      if(typeof cb==='function')p.then(cb).catch(e=>console.error(e));
+      return p;
+    }
     on(event,cb){
       if(event!=='value')return this;
       const id=this.path+'|'+Math.random();
-      const run=()=>read(this.path).then(d=>cb(new Snap(d.value,this.path.split('/').pop()||null))).catch(console.error);
+      const run=()=>read(this.path).then(d=>cb(new Snap(this._limitValue(d.value),this.path.split('/').pop()||null))).catch(console.error);
       listeners.set(id,{path:this.path,run});run();
       const timer=setInterval(run,2000);listeners.get(id).timer=timer;return this;
     }
@@ -1441,7 +1481,7 @@
   function notify(){authListeners.forEach(fn=>{try{fn(currentUser)}catch(e){console.error(e);}});}
   const auth={
     get currentUser(){return currentUser;},
-    onAuthStateChanged(fn){authListeners.push(fn);setTimeout(()=>fn(currentUser),0);return()=>{const i=authListeners.indexOf(fn);if(i>=0)authListeners.splice(i,1);};},
+    onAuthStateChanged(a,b){const fn=typeof a==='function'?a:(typeof b==='function'?b:null);if(!fn)return()=>{};authListeners.push(fn);setTimeout(()=>{try{fn(currentUser)}catch(e){console.error(e)}},0);return()=>{const i=authListeners.indexOf(fn);if(i>=0)authListeners.splice(i,1);};},
     authStateReady(){return Promise.resolve(currentUser);},
     setPersistence(){return Promise.resolve();},
     signOut(){currentUser=null;localStorage.removeItem(AUTH_KEY);notify();return Promise.resolve();}
@@ -1464,7 +1504,7 @@
   const browserLocalPersistence={};
   function initializeApp(c){return {config:c};}
   function getAuth(){return auth;}
-  function getDatabase(){return {__local:true};}
+  function getDatabase(){return {ref:(p)=>new Ref(p)};}
   function ref(db,path){return new Ref(path);}
   function get(r){return r.once('value');}
   function onValue(r,cb){return r.on('value',cb);}
@@ -1621,7 +1661,7 @@
         <div class="action-buttons">
 
             <button class="btn btn-deposit"
-                    onclick="safeNavigate('product.html')">
+                    onclick="safeNavigate('Product.html')">
                 Deposit
             </button>
 
@@ -1664,7 +1704,7 @@
 
 
             <div class="feature-item"
-                 onclick="safeNavigate('product.html')">
+                 onclick="safeNavigate('Product.html')">
 
                 <div class="feature-icon-box">
                     <i class="fas fa-bolt"></i>
@@ -1901,7 +1941,7 @@
 
                 <div class="country-grid">
 
-                    <a class="country-chip" href="team.html#japan-founder">
+                    <a class="country-chip" href="Team.html#japan-founder">
 
                         <i class="fas fa-map-marker-alt"></i>
 
@@ -1910,7 +1950,7 @@
                     </a>
 
 
-                    <a class="country-chip" href="team.html#uae-founder">
+                    <a class="country-chip" href="Team.html#uae-founder">
 
                         <i class="fas fa-map-marker-alt"></i>
 
@@ -1919,7 +1959,7 @@
                     </a>
 
 
-                    <a class="country-chip" href="team.html#india-founder">
+                    <a class="country-chip" href="Team.html#india-founder">
 
                         <i class="fas fa-map-marker-alt"></i>
 
@@ -1928,7 +1968,7 @@
                     </a>
 
 
-                    <a class="country-chip" href="team.html#hong-kong-founder">
+                    <a class="country-chip" href="Team.html#hong-kong-founder">
 
                         <i class="fas fa-map-marker-alt"></i>
 
@@ -1937,7 +1977,7 @@
                     </a>
 
 
-                    <a class="country-chip" href="team.html#nepal-founder">
+                    <a class="country-chip" href="Team.html#nepal-founder">
 
                         <i class="fas fa-map-marker-alt"></i>
 
@@ -1946,7 +1986,7 @@
                     </a>
 
 
-                    <a class="country-chip" href="team.html#bhutan-founder">
+                    <a class="country-chip" href="Team.html#bhutan-founder">
 
                         <i class="fas fa-map-marker-alt"></i>
 
@@ -2435,7 +2475,7 @@
         </a>
 
 
-        <a href="product.html"
+        <a href="Product.html"
            class="nav-item">
 
             <i class="fas fa-cubes"></i>
@@ -2447,7 +2487,7 @@
         </a>
 
 
-        <a href="team.html"
+        <a href="Team.html"
            class="nav-item">
 
             <i class="fas fa-users"></i>
@@ -2459,7 +2499,7 @@
         </a>
 
 
-        <a href="profile.html"
+        <a href="Profile.html"
            class="nav-item">
 
             <i class="fas fa-user-circle"></i>
@@ -2520,6 +2560,13 @@
             firebase.app().functions(
                 'asia-southeast1'
             );
+
+
+        // Expose the functions instance on window: createWithdrawalRequest()
+        // looks it up as window.firebaseFunctionsInstance, and a top-level
+        // const alone never creates a window property — without this every
+        // withdrawal submit failed with "Service Unavailable".
+        window.firebaseFunctionsInstance = firebaseFunctionsInstance;
 
 
         /*
@@ -2734,13 +2781,7 @@
                 data || null;
 
 
-            updateActiveDirectUsersDisplay();
-
-
             updateAgentStatusBadge(data);
-
-
-            updateHomeAgentBadge(data);
 
 
             updateAgentApplyButton(data);
@@ -2799,6 +2840,27 @@
                     0
 
                 );
+
+
+            /*
+             * USDT balance sync: when the row's USDT columns hold the real
+             * money (balance_usdt / usdt_balance) and the INR balance column
+             * is empty, show that authoritative USDT value instead of 0.00.
+             */
+
+            const usdtOnlyBalance =
+                safeNumber(
+                    data.balance_usdt ??
+                    data.balanceUsdt ??
+                    data.usdt_balance ??
+                    data.usdtBalance ??
+                    0
+                ) * USDT_RATE;
+
+
+            if (usdtOnlyBalance > userBalances.balance) {
+                userBalances.balance = usdtOnlyBalance;
+            }
 
 
             userBalances.totalEarning =
@@ -3533,12 +3595,30 @@
 
         function loadPlatformStats() {
 
+            // Register the realtime listeners exactly once. loadPlatformStats()
+            // is called from several places (user sync, currency toggle) and the
+            // ref polls the server continuously, so the displayed values always
+            // follow the latest database counters without stacking listeners.
+            if (loadPlatformStats._subscribed) return;
+            loadPlatformStats._subscribed = true;
+
             const withdrawalsEl =
                 document.getElementById('platform-total-withdrawals');
 
-            // Active Direct Users are synced from the logged-in user's
-            // realtime Firebase record (active_deposited_referrals).
-            updateActiveDirectUsersDisplay();
+            const activeUsersEl =
+                document.getElementById('platform-active-users');
+
+            // Active Users: real platform-wide count maintained by the backend
+            // from the existing active-user definition (deposited/activated).
+            db.ref('platformStats/activeUsers').on('value', snapshot => {
+                if (!activeUsersEl) return;
+                const value = snapshot.val();
+                if (value === null || value === undefined) {
+                    activeUsersEl.innerText = '—';
+                    return;
+                }
+                activeUsersEl.innerText = safeNumber(value).toLocaleString();
+            }, error => console.error('Realtime active users error:', error));
 
             // Total withdrawals keeps the existing realtime platform stats source.
             db.ref('platformStats/totalWithdrawals').on('value', snapshot => {
@@ -3557,21 +3637,6 @@
             }, error => console.error('Realtime total withdrawals error:', error));
         }
 
-        function updateActiveDirectUsersDisplay() {
-
-            const el = document.getElementById('platform-active-users');
-            if (!el) return;
-
-            const value = safeNumber(
-                currentUserData?.active_deposited_referrals ??
-                currentUserData?.activeDepositedReferrals ??
-                currentUserData?.active_deposited_referral_count ??
-                0
-            );
-
-            el.innerText = value.toLocaleString();
-        }
-
         /*
          * ==========================================================
          * START FIREBASE
@@ -3579,7 +3644,6 @@
          */
 
         initFirebaseData();
-        initRealtimeSupportSettings();
         loadPlatformStats();
 
         fetchNotifications();
@@ -3964,7 +4028,7 @@
 
 
         function goToAgentApply() {
-            safeNavigate('profile.html');
+            safeNavigate('Profile.html');
         }
 
 
@@ -4211,9 +4275,7 @@
          * ==========================================================
          * WITHDRAW MODAL
          * ==========================================================
-         */
-
-        function openWithdrawModal() {
+         */        function openWithdrawModal() {
 
             updateWithdrawalEligibilityUI();
 
@@ -4223,6 +4285,24 @@
                     ? 'usdt'
                     : 'upi'
             );
+
+            // Prefill the UPI ID saved in Profile → Add UPI Details so the
+            // withdrawal form always uses the user's own saved UPI details.
+            const upiInput =
+                document.getElementById('upiId');
+
+            if (upiInput) {
+                const savedUpi =
+                    (currentUserData &&
+                        (currentUserData.upi_id ||
+                            currentUserData.upiId)) ||
+                    localStorage.getItem('user_upi') ||
+                    '';
+
+                if (savedUpi) {
+                    upiInput.value = savedUpi;
+                }
+            }
 
 
             document
@@ -4322,32 +4402,12 @@
 
         function switchTab(type) {
 
-            const activationCurrency =
-                userBalances.activationCurrency;
-
-
             /*
-             * USDT activation = USDT only.
+             * The UPI / Bank / USDT method tabs are freely selectable so each
+             * click switches to that method's existing form. All methods are
+             * available to every user; per-currency amount limits are enforced
+             * at submit time in validateWithdrawAmount().
              */
-
-            if (
-                activationCurrency ===
-                'USDT' &&
-                (
-                    type === 'upi' ||
-                    type === 'bank'
-                )
-            ) {
-
-                openTaskStatusModal(
-                    "USDT Withdrawal Only",
-                    "USDT activation package wale users sirf USDT withdrawal kar sakte hain."
-                );
-
-                type = 'usdt';
-
-            }
-
 
             document.getElementById(
                 'upiForm'
@@ -4459,40 +4519,11 @@
         }
 
 
-        function canUseWithdrawalCurrency(
-            withdrawalCurrency
-        ) {
-
-            const activationCurrency =
-                userBalances.activationCurrency;
-
-
-            if (
-                activationCurrency ===
-                'USDT'
-            ) {
-
-                return (
-                    withdrawalCurrency ===
-                    'USDT'
-                );
-
-            }
-
-
-            /*
-             * INR activation:
-             * INR OR USDT.
-             */
-
-            return (
-                withdrawalCurrency ===
-                'INR' ||
-                withdrawalCurrency ===
-                'USDT'
-            );
-
-        }
+        /*
+         * Both INR and USDT users may use every withdrawal method
+         * (UPI / Bank / USDT); per-currency amount limits stay enforced
+         * in validateWithdrawAmount().
+         */
 
 
         /*
@@ -4523,6 +4554,10 @@
                 return false;
             }
 
+            // Guard against duplicate submit/click while a request is in flight.
+            if (createWithdrawalRequest._inflight) return false;
+            createWithdrawalRequest._inflight = true;
+
             try {
                 const requestWithdrawal =
                     window.firebaseFunctionsInstance.httpsCallable(
@@ -4537,7 +4572,8 @@
                     bankName: requestData.bankName || '',
                     bankAccount: requestData.bankAccount || '',
                     bankIfsc: requestData.bankIfsc || '',
-                    usdtWallet: requestData.usdtWallet || ''
+                    usdtWallet: requestData.usdtWallet || '',
+                    upiQr: requestData.upiQr || ''
                 });
 
                 const data = result.data || {};
@@ -4551,20 +4587,31 @@
                     return false;
                 }
 
-                return true;
-
-            } catch (error) {
+                return true;            } catch (error) {
                 console.error("Withdrawal backend error:", error);
 
                 openTaskStatusModal(
                     "Withdrawal Failed",
-                    error?.message ||
-                    "Withdrawal request submit nahi ho saki. Please try again."
+                    error?.message || "Withdrawal request submit nahi ho saki. Please try again."
                 );
 
                 return false;
+
+            } finally {
+                createWithdrawalRequest._inflight = false;
             }
         }
+
+
+        /*
+         * ==========================================================
+         * UPI QR CODE
+         *
+         * QR upload was removed from the withdrawal request form. The QR is
+         * stored only in Profile → "Add UPI Details" and is attached to the
+         * withdrawal by the backend from the signed-in user's saved record.
+         * ==========================================================
+         */
 
 
 
@@ -4579,21 +4626,10 @@
             e.preventDefault();
 
 
-            if (
-                !canUseWithdrawalCurrency(
-                    'INR'
-                )
-            ) {
-
-                openTaskStatusModal(
-                    "Withdrawal Not Allowed",
-                    "Aapke activation currency ke according INR withdrawal available nahi hai."
-                );
-
-                return;
-
-            }
-
+            /*
+             * All withdrawal methods (UPI / Bank / USDT) are available to
+             * every user regardless of activation currency.
+             */
 
             const amount =
                 parseFloat(
@@ -4633,26 +4669,29 @@
 
                 return;
 
-            }
-
-
-            const upiId =
+            }            const upiId =
                 document.getElementById(
                     'upiId'
                 ).value.trim();
 
 
+            if (!upiId) {
+                openTaskStatusModal(
+                    "UPI ID Required",
+                    "Please save your UPI ID in Profile → Add UPI Details, then try again."
+                );
+                return;
+            }
+
+
             const success =
                 await createWithdrawalRequest({
 
-                    amount:
-                        amount,
+                    amount: amount,
 
-                    currency:
-                        'INR',
+                    currency: 'INR',
 
-                    method:
-                        'UPI',
+                    method: 'UPI',
 
                     upiId:
                         upiId
@@ -4695,21 +4734,10 @@
             e.preventDefault();
 
 
-            if (
-                !canUseWithdrawalCurrency(
-                    'INR'
-                )
-            ) {
-
-                openTaskStatusModal(
-                    "Withdrawal Not Allowed",
-                    "Aapke activation currency ke according INR withdrawal available nahi hai."
-                );
-
-                return;
-
-            }
-
+            /*
+             * All withdrawal methods (UPI / Bank / USDT) are available to
+             * every user regardless of activation currency.
+             */
 
             const amount =
                 parseFloat(
@@ -4830,21 +4858,10 @@
             e.preventDefault();
 
 
-            if (
-                !canUseWithdrawalCurrency(
-                    'USDT'
-                )
-            ) {
-
-                openTaskStatusModal(
-                    "Withdrawal Not Allowed",
-                    "Aapke activation currency ke according USDT withdrawal available nahi hai."
-                );
-
-                return;
-
-            }
-
+            /*
+             * USDT withdrawals are available to every user regardless of
+             * activation currency.
+             */
 
             const amount =
                 parseFloat(

@@ -1,0 +1,3182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head> 
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EarningPay - Premium Admin Panel (Firebase)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Firebase App & Firestore CDN -->
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-functions-compat.js"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+        body { background-color: #060913; color: #f3f4f6; font-family: 'Plus Jakarta Sans', sans-serif; }
+        .glass-card { background: linear-gradient(135deg, rgba(17, 24, 39, 0.8) 0%, rgba(11, 15, 25, 0.9) 100%); backdrop-filter: blur(12px); border: 1px solid rgba(245, 158, 11, 0.2); box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.8); }
+        .text-gold { color: #f59e0b; }
+        .bg-gold { background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%); }
+        .bg-gold:hover { background: linear-gradient(135deg, #d97706 0%, #b45309 100%); }
+        .border-gold { border-color: rgba(245, 158, 11, 0.3); }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #060913; }
+        ::-webkit-scrollbar-thumb { background: #1f2937; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #d97706; }
+    
+        @media (max-width: 640px){
+            .glass-card{max-width:100%;}
+            table{white-space:nowrap;}
+            .overflow-x-auto,.overflow-auto{max-width:100%;}
+        }
+        select option { background-color: #111827 !important; color: #f9fafb !important; }
+        button { position: relative; z-index: 5; }
+''
+        /* EARNINGPAY LUXURY ADMIN THEME — visual only */
+        body {
+            background: radial-gradient(circle at 15% 10%, rgba(245,158,11,.10), transparent 28%), radial-gradient(circle at 85% 90%, rgba(34,211,238,.08), transparent 25%), #050505 !important;
+        }
+        .glass-card {
+            background: linear-gradient(145deg, rgba(24,24,27,.88), rgba(9,9,11,.78)) !important;
+            border: 1px solid rgba(245,158,11,.16) !important;
+            box-shadow: 0 18px 55px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.035) !important;
+        }
+        nav, aside {
+            background: linear-gradient(180deg, rgba(16,16,18,.98), rgba(7,7,8,.98)) !important;
+            border-color: rgba(245,158,11,.16) !important;
+        }
+        #login-modal > div {
+            background: linear-gradient(145deg, rgba(20,20,23,.98), rgba(7,7,9,.98)) !important;
+            border-color: rgba(245,158,11,.25) !important;
+            box-shadow: 0 28px 80px rgba(0,0,0,.65), 0 0 45px rgba(245,158,11,.08) !important;
+        }
+        @media (max-width: 768px) {
+            main { padding-bottom: 24px; }
+        }
+</style>
+<style>.admin-nav-dropdown summary::-webkit-details-marker,details>summary::-webkit-details-marker{display:none}.admin-nav-dropdown summary{list-style:none}#agent-approval-dropdown>summary:hover{background:rgba(255,255,255,.03)}</style>
+</head>
+
+<body class="bg-[#060913] text-white font-sans antialiased selection:bg-amber-500 selection:text-black">
+
+    <!-- Login Modal -->
+    <div id="login-modal" class="fixed inset-0 bg-[#060913]/95 flex items-center justify-center z-50 backdrop-blur-xl">
+        <div class="glass-card p-8 rounded-2xl shadow-2xl w-full max-w-md border border-amber-500/30 space-y-6 relative overflow-hidden">
+            <div class="absolute -top-24 -right-24 w-48 h-48 bg-amber-500/10 rounded-full blur-3xl pointer-events-none"></div>
+
+            <div class="text-center space-y-2">
+                <div class="inline-flex p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl text-gold mb-1">
+                    <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
+                    </svg>
+                </div>
+                <h2 class="text-2xl font-black tracking-wider text-gold">EARNINGPAY</h2>
+                <p class="text-xs text-gray-400 font-medium tracking-wide">SECURE LUXURY ADMIN ACCESS</p>
+            </div>
+
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-gray-400 text-xs font-semibold uppercase tracking-wider mb-2">Admin User ID</label>
+                    <input type="text" id="admin-user" class="w-full px-4 py-3 bg-gray-900/80 border border-gray-800 rounded-xl text-white text-sm focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition" placeholder="Enter User ID">
+                </div>
+
+                <div>
+                    <label class="block text-gray-400 text-xs font-semibold uppercase tracking-wider mb-2">Admin Password</label>
+                    <input type="password" id="admin-pass" class="w-full px-4 py-3 bg-gray-900/80 border border-gray-800 rounded-xl text-white text-sm focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition" placeholder="Enter Password">
+                </div>
+            </div>
+
+            <button onclick="handleLogin()" class="w-full bg-gold text-gray-950 font-extrabold py-3.5 rounded-xl transition shadow-lg shadow-amber-500/20 hover:shadow-amber-500/40 transform active:scale-[0.98]">
+                Access Panel
+            </button>
+        </div>
+    </div>
+
+    <!-- Withdrawal Details Pop-up Modal -->
+    <div id="withdrawal-modal" class="fixed inset-0 bg-black/80 flex items-center justify-center z-50 hidden backdrop-blur-md p-4">
+        <div class="glass-card p-6 rounded-2xl shadow-2xl w-full max-w-lg border border-amber-500/30 space-y-5">
+            <div class="flex justify-between items-center border-b border-gray-800 pb-3">
+                <h3 class="text-xl font-bold text-gold">Withdrawal Payment Details</h3>
+                <button onclick="closeWithdrawalModal()" class="text-gray-400 hover:text-white">&times;</button>
+            </div>
+
+            <div id="withdrawal-details-content" class="space-y-3 text-gray-300 text-sm bg-gray-900/60 p-4 rounded-xl border border-gray-800/80 break-all"></div>
+
+            <div id="withdrawal-actions" class="flex space-x-3 pt-2">
+                <button onclick="updateWithdrawalStatus('approved')" class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 rounded-xl text-sm transition shadow-lg shadow-emerald-600/20">
+                    Approve Request
+                </button>
+                <button onclick="updateWithdrawalStatus('rejected')" class="flex-1 bg-rose-600 hover:bg-rose-500 text-white font-bold py-3 rounded-xl text-sm transition shadow-lg shadow-rose-600/20">
+                    Reject Request
+                </button>
+            </div>
+
+            <button onclick="closeWithdrawalModal()" class="w-full bg-gray-800/80 hover:bg-gray-800 text-gray-300 font-bold py-2.5 rounded-xl transition text-sm">
+                Close Window
+            </button>
+        </div>
+    </div>
+
+    <!-- Referral Team Modal -->
+    <div id="referral-modal" class="fixed inset-0 bg-black/80 flex items-center justify-center z-50 hidden backdrop-blur-md p-4">
+        <div class="glass-card p-6 rounded-2xl shadow-2xl w-full max-w-2xl border border-amber-500/30 space-y-5">
+            <div class="flex justify-between items-center border-b border-gray-800 pb-3">
+                <h3 class="text-xl font-bold text-gold">Referred Team Members</h3>
+                <button onclick="closeReferralModal()" class="text-gray-400 hover:text-white">&times;</button>
+            </div>
+
+            <div id="referral-details-content" class="space-y-3 text-gray-300 text-sm bg-gray-900/60 p-4 rounded-xl border border-gray-800/80 max-h-[450px] overflow-y-auto"></div>
+
+            <button onclick="closeReferralModal()" class="w-full bg-gold text-gray-950 font-bold py-3 rounded-xl transition text-sm shadow-lg shadow-amber-500/20">
+                Close Window
+            </button>
+        </div>
+    </div>
+
+    <!-- Live User Details Modal -->
+    <div id="user-details-modal" class="fixed inset-0 bg-black/80 flex items-center justify-center z-50 hidden backdrop-blur-md p-4">
+        <div class="glass-card p-6 rounded-2xl shadow-2xl w-full max-w-4xl border border-amber-500/30 space-y-5 max-h-[90vh] overflow-hidden">
+            <div class="flex justify-between items-center border-b border-gray-800 pb-3">
+                <div>
+                    <h3 class="text-xl font-bold text-gold">Live User Data</h3>
+                    <p id="user-details-subtitle" class="text-[10px] text-gray-500 font-mono mt-1"></p>
+                </div>
+                <button onclick="closeUserDetailsModal()" class="text-gray-400 hover:text-white text-2xl leading-none">&times;</button>
+            </div>
+            <div id="user-details-content" class="space-y-3 text-gray-300 text-sm bg-gray-900/60 p-4 rounded-xl border border-gray-800/80 max-h-[65vh] overflow-y-auto"></div>
+            <button onclick="closeUserDetailsModal()" class="w-full bg-gray-800/80 hover:bg-gray-800 text-gray-300 font-bold py-2.5 rounded-xl transition text-sm">Close Window</button>
+        </div>
+    </div>
+
+    <!-- Direct User Balance Edit Modal -->
+    <div id="edit-balance-modal" class="fixed inset-0 bg-black/80 flex items-center justify-center z-50 hidden backdrop-blur-md p-4">
+        <div class="glass-card p-6 rounded-2xl shadow-2xl w-full max-w-md border border-amber-500/30 space-y-4">
+            <div class="flex justify-between items-center border-b border-gray-800 pb-3">
+                <h3 class="text-xl font-bold text-gold">Modify User Funds</h3>
+                <button onclick="closeEditBalanceModal()" class="text-gray-400 hover:text-white">&times;</button>
+            </div>
+
+            <p id="edit-user-info" class="text-xs text-amber-400/90 font-mono bg-amber-500/10 p-2.5 rounded-lg border border-amber-500/20"></p>
+            <input type="hidden" id="edit-target-id">
+
+            <div class="space-y-3 pt-1">
+                <div>
+                    <label class="block text-gray-300 text-xs mb-1.5 font-semibold">Select Field to Modify</label>
+                    <select id="edit-target-field" class="w-full px-3.5 py-2.5 bg-gray-900 border border-gray-800 rounded-xl text-white text-sm focus:outline-none focus:border-amber-500">
+                        <option value="balance">Total Balance</option>
+                        <option value="deposit">Total Deposit</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block text-gray-300 text-xs mb-1.5 font-semibold">Select Currency</label>
+                    <select id="edit-currency-type" class="w-full px-3.5 py-2.5 bg-gray-900 border border-gray-800 rounded-xl text-white text-sm focus:outline-none focus:border-amber-500">
+                        <option value="INR">INR (₹)</option>
+                        <option value="USDT">USDT ($)</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block text-gray-300 text-xs mb-1.5 font-semibold">Action Type</label>
+                    <select id="edit-action-type" class="w-full px-3.5 py-2.5 bg-gray-900 border border-gray-800 rounded-xl text-white text-sm focus:outline-none focus:border-amber-500">
+                        <option value="add">Add (+)</option>
+                        <option value="minus">Deduct / Minus (-)</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block text-gray-300 text-xs mb-1.5 font-semibold">Amount</label>
+                    <input type="number" step="any" id="edit-amount-val" class="w-full px-3.5 py-2.5 bg-gray-900 border border-gray-800 rounded-xl text-white text-sm focus:outline-none focus:border-amber-500" placeholder="Enter amount">
+                </div>
+            </div>
+
+            <div class="flex space-x-3 pt-4">
+                <button onclick="submitDirectBalanceEdit()" class="flex-1 bg-gold text-gray-950 font-bold py-3 rounded-xl text-sm transition shadow-lg shadow-amber-500/20">
+                    Confirm Update
+                </button>
+                <button onclick="closeEditBalanceModal()" class="flex-1 bg-gray-800 hover:bg-gray-700 text-gray-300 font-bold py-3 rounded-xl text-sm transition">
+                    Cancel
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Container -->
+    <div id="main-content" class="flex h-screen overflow-hidden">
+
+        <!-- Sidebar -->
+        <div class="w-72 glass-card border-r border-amber-500/20 p-6 flex flex-col justify-between z-10">
+            <div class="space-y-8">
+
+                <div class="flex items-center space-x-3 px-2">
+                    <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-amber-500 to-amber-300 flex items-center justify-center shadow-lg shadow-amber-500/30 text-gray-950 font-black text-lg">
+                        E
+                    </div>
+
+                    <div>
+                        <h1 class="text-lg font-black text-gold tracking-wider">Mannat & Admin <span id="backend-status" class="text-[9px] text-emerald-400 align-middle ml-1">● LIVE</span></h1>
+                        <p class="text-[10px] text-gray-400 uppercase tracking-widest">Node.js + MySQL Control Center</p>
+                    </div>
+                </div>
+
+                <ul class="space-y-1.5">
+                    <li>
+                        <a href="#" onclick="switchTab('dashboard')" class="flex items-center space-x-3 py-3 px-4 rounded-xl bg-gold text-gray-950 font-bold shadow-lg shadow-amber-500/20 transition" id="nav-dashboard">
+                            <span>📊 Dashboard</span>
+                        </a>
+                    </li>
+
+                    <li>
+                        <a href="#" onclick="switchTab('users')" class="flex items-center space-x-3 py-3 px-4 rounded-xl hover:bg-gray-800/60 text-gray-300 font-medium transition" id="nav-users">
+                            <span>👥 Users Management</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="#" onclick="switchTab('agent')" class="flex items-center space-x-3 py-3 px-4 rounded-xl hover:bg-gray-800/60 text-gray-300 font-medium transition" id="nav-agent">
+                            <span>🤝 Agent Approval & Salary</span>
+                        </a>
+                    </li>
+
+                    <li>
+                        <a href="#" onclick="switchTab('agent-history')" class="flex items-center space-x-3 py-3 px-4 rounded-xl hover:bg-gray-800/60 text-gray-300 font-medium transition" id="nav-agent-history">
+                            <span>📜 Agent Salary History</span>
+                        </a>
+                    </li>
+
+                    <li>
+                        <a href="#" onclick="switchTab('support')" class="flex items-center space-x-3 py-3 px-4 rounded-xl hover:bg-gray-800/60 text-gray-300 font-medium transition" id="nav-support">
+                            <span>🛟 Support Settings</span>
+                        </a>
+                    </li>
+<li>
+                        <a href="#" onclick="switchTab('deposits')" class="flex items-center space-x-3 py-3 px-4 rounded-xl hover:bg-gray-800/60 text-gray-300 font-medium transition" id="nav-deposits">
+                            <span>💳 Deposits History</span>
+                        </a>
+                    </li>
+
+                    <li>
+                        <a href="#" onclick="switchTab('withdrawals')" class="flex items-center space-x-3 py-3 px-4 rounded-xl hover:bg-gray-800/60 text-gray-300 font-medium transition" id="nav-withdrawals">
+                            <span>📥 Withdrawals Requests</span>
+                        </a>
+                    </li>
+
+                    <li>
+                        <a href="#" onclick="switchTab('commissions')" class="flex items-center space-x-3 py-3 px-4 rounded-xl hover:bg-gray-800/60 text-gray-300 font-medium transition" id="nav-commissions">
+                            <span>💰 Commissions</span>
+                        </a>
+                    </li>
+
+                    <li>
+                        <a href="#" onclick="switchTab('settings')" class="flex items-center space-x-3 py-3 px-4 rounded-xl hover:bg-gray-800/60 text-gray-300 font-medium transition" id="nav-settings">
+                            <span>⚙️ Panel Settings</span>
+                        </a>
+                    </li>
+                </ul>
+            </div>
+
+            <div>
+                <button onclick="handleLogout()" class="w-full bg-rose-600/10 hover:bg-rose-600 text-rose-400 hover:text-white border border-rose-500/20 py-3 rounded-xl font-semibold transition flex items-center justify-center space-x-2 text-sm">
+                    <span>Logout Session</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Content Area -->
+        <div class="flex-1 overflow-y-auto p-10 bg-gradient-to-br from-[#060913] via-[#0b0f19] to-[#0f172a]">
+
+            <!-- Dashboard Tab -->
+            <div id="tab-dashboard" class="space-y-8 max-w-7xl mx-auto">
+
+                <div class="flex justify-between items-center border-b border-gray-800/80 pb-5">
+                    <div>
+                        <h2 class="text-3xl font-black tracking-tight text-white">
+                            Dashboard <span class="text-gold">Overview</span>
+                        </h2>
+                        <p class="text-gray-400 text-xs mt-1 font-medium tracking-wide">
+                            Real-time Node.js + MySQL monitoring and balance controls
+                        </p>
+                    </div>
+
+                    <div class="px-4 py-2 bg-amber-500/10 border border-amber-500/20 rounded-xl flex items-center space-x-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                        <span class="text-xs text-amber-400 font-bold uppercase tracking-wider">Firebase Live</span>
+                    </div>
+                </div>
+
+                <!-- Stats Grid -->
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-6">
+
+                    <div class="glass-card p-6 rounded-2xl border border-amber-500/20 relative overflow-hidden group hover:border-amber-500/50 transition">
+                        <p class="text-gray-400 text-xs uppercase tracking-wider font-semibold">Total Users</p>
+                        <h3 class="text-3xl font-black text-white mt-3 tracking-tight" id="stat-users">0</h3>
+                    </div>
+
+                    <div class="glass-card p-6 rounded-2xl border border-amber-500/20 relative overflow-hidden group hover:border-amber-500/50 transition">
+                        <p class="text-gray-400 text-xs uppercase tracking-wider font-semibold">Registered (No Deposit)</p>
+                        <h3 class="text-3xl font-black text-amber-400 mt-3 tracking-tight" id="stat-no-deposit">0</h3>
+                    </div>
+
+                    <div class="glass-card p-6 rounded-2xl border border-amber-500/20 relative overflow-hidden group hover:border-amber-500/50 transition">
+                        <p class="text-gray-400 text-xs uppercase tracking-wider font-semibold">Total INR Deposit</p>
+                        <h3 class="text-3xl font-black text-emerald-400 mt-3 tracking-tight" id="stat-inr">₹0</h3>
+                    </div>
+
+                    <div class="glass-card p-6 rounded-2xl border border-amber-500/20 relative overflow-hidden group hover:border-amber-500/50 transition">
+                        <p class="text-gray-400 text-xs uppercase tracking-wider font-semibold">Total USDT Deposit</p>
+                        <h3 class="text-3xl font-black text-cyan-400 mt-3 tracking-tight" id="stat-usdt">$0</h3>
+                    </div>
+
+                    <div class="glass-card p-6 rounded-2xl border border-amber-500/20 relative overflow-hidden group hover:border-amber-500/50 transition">
+                        <p class="text-gray-400 text-xs uppercase tracking-wider font-semibold">Pending Withdrawals</p>
+                        <h3 class="text-3xl font-black text-amber-400 mt-3 tracking-tight" id="stat-withdrawals">0</h3>
+                    </div>
+                </div>
+
+                <!-- Agreed EarningPay Rules Monitor -->
+                <div class="glass-card p-6 rounded-2xl border border-amber-500/20">
+                    <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+                        <div>
+                            <h3 class="text-lg font-black text-gold">Commission & Team Rules</h3>
+                            <p class="text-xs text-gray-400 mt-1">Live monitoring of the agreed platform rules.</p>
+                        </div>
+                        <span class="text-xs text-emerald-400 font-bold">● RULES ACTIVE</span>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-5 text-xs">
+                        <div class="bg-gray-900/60 rounded-xl p-4 border border-gray-800"><b class="text-amber-400">INR</b><p class="mt-2">₹100 → 50%<br>₹200 → 60%</p></div>
+                        <div class="bg-gray-900/60 rounded-xl p-4 border border-gray-800"><b class="text-cyan-400">USDT</b><p class="mt-2">$10 → 50%<br>$20 → 60%</p></div>
+                        <div class="bg-gray-900/60 rounded-xl p-4 border border-gray-800"><b class="text-emerald-400">TEAM</b><p class="mt-2">Direct: <span id="rule-direct-active">0</span><br>Indirect commission: 0%</p></div>
+                        <div class="bg-gray-900/60 rounded-xl p-4 border border-gray-800"><b class="text-purple-300">MILESTONES</b><p class="mt-2">30 → Principal unlock</p></div>
+                    </div>
+                </div>
+
+                <!-- Top Referrer Banner -->
+                <div class="glass-card p-6 rounded-2xl border border-amber-500/30 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+
+                    <div class="flex items-center space-x-4">
+                        <div class="p-3 bg-amber-500/10 border border-amber-500/30 rounded-xl text-gold">
+                            <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"/>
+                            </svg>
+                        </div>
+
+                        <div>
+                            <span class="px-2 py-0.5 bg-amber-500/20 border border-amber-500/30 rounded text-[10px] uppercase font-extrabold text-amber-400 tracking-wider">
+                                🏆 Top Team Leader Ranking
+                            </span>
+
+                            <h4 id="top-referrer-name" class="text-xl font-black text-gold mt-1">
+                                Calculating top referrer...
+                            </h4>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center space-x-3">
+                        <div id="top-referrer-count" class="px-4 py-2.5 bg-amber-500/20 border border-amber-500/40 rounded-xl text-amber-300 font-black text-sm">
+                            0 Members
+                        </div>
+
+                        <button onclick="broadcastTopReferrerAlert()" class="px-4 py-2.5 bg-gold text-gray-950 font-extrabold rounded-xl text-xs shadow-lg shadow-amber-500/20 hover:bg-amber-400 transition">
+                            📢 Broadcast Live Notice
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Manual Deposit & Balance Controls -->
+                <div class="glass-card p-8 rounded-2xl border border-amber-500/20 space-y-6">
+
+                    <div class="border-b border-gray-800/80 pb-4">
+                        <h3 class="text-lg font-bold text-gold">
+                            Manual Fund Control (Add & Minus for Balance & Deposit)
+                        </h3>
+
+                        <p class="text-xs text-gray-400 mt-0.5">
+                            Direct wallet fund alterations across global accounts
+                        </p>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+
+                        <div>
+                            <label class="block text-gray-400 text-xs uppercase tracking-wider font-semibold mb-2">
+                                Select Target User (Global)
+                            </label>
+
+                            <select id="target-user" class="w-full px-4 py-3 bg-gray-900/90 border border-gray-800 rounded-xl text-white text-sm focus:outline-none focus:border-amber-500 transition">
+                                <option value="">Loading users from database...</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="block text-gray-400 text-xs uppercase tracking-wider font-semibold mb-2">
+                                Select Target Field
+                            </label>
+
+                            <select id="dashboard-target-field" class="w-full px-4 py-3 bg-gray-900/90 border border-gray-800 rounded-xl text-white text-sm focus:outline-none focus:border-amber-500 transition">
+                                <option value="balance">Total Balance</option>
+                                <option value="deposit">Total Deposit</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
+
+                        <div class="space-y-4 bg-gray-900/40 p-6 rounded-2xl border border-gray-800/80">
+
+                            <h4 class="font-bold text-gray-300 text-xs uppercase tracking-wider flex items-center space-x-2">
+                                <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                                <span>INR Control Panel</span>
+                            </h4>
+
+                            <div class="flex space-x-3">
+                                <button onclick="modifyBalanceDashboard('INR', 100, 'add')" class="flex-1 bg-emerald-600/20 hover:bg-emerald-600 text-emerald-400 hover:text-white border border-emerald-500/30 py-2.5 rounded-xl font-bold text-xs transition shadow-md">
+                                    + ₹100 Add
+                                </button>
+
+                                <button onclick="modifyBalanceDashboard('INR', 200, 'add')" class="flex-1 bg-emerald-600/20 hover:bg-emerald-600 text-emerald-400 hover:text-white border border-emerald-500/30 py-2.5 rounded-xl font-bold text-xs transition shadow-md">
+                                    + ₹200 Add
+                                </button>
+                            </div>
+
+                            <div class="flex space-x-3">
+                                <button onclick="modifyBalanceDashboard('INR', 100, 'minus')" class="flex-1 bg-rose-600/20 hover:bg-rose-600 text-rose-400 hover:text-white border border-rose-500/30 py-2.5 rounded-xl font-bold text-xs transition shadow-md">
+                                    - ₹100 Minus
+                                </button>
+
+                                <button onclick="modifyBalanceDashboard('INR', 200, 'minus')" class="flex-1 bg-rose-600/20 hover:bg-rose-600 text-rose-400 hover:text-white border border-rose-500/30 py-2.5 rounded-xl font-bold text-xs transition shadow-md">
+                                    - ₹200 Minus
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="space-y-4 bg-gray-900/40 p-6 rounded-2xl border border-gray-800/80">
+
+                            <h4 class="font-bold text-gray-300 text-xs uppercase tracking-wider flex items-center space-x-2">
+                                <span class="w-2 h-2 rounded-full bg-cyan-500"></span>
+                                <span>USDT Control Panel</span>
+                            </h4>
+
+                            <div class="flex space-x-3">
+                                <button onclick="modifyBalanceDashboard('USDT', 10, 'add')" class="flex-1 bg-cyan-600/20 hover:bg-cyan-600 text-cyan-400 hover:text-white border border-cyan-500/30 py-2.5 rounded-xl font-bold text-xs transition shadow-md">
+                                    + 10 USDT Add
+                                </button>
+
+                                <button onclick="modifyBalanceDashboard('USDT', 20, 'add')" class="flex-1 bg-cyan-600/20 hover:bg-cyan-600 text-cyan-400 hover:text-white border border-cyan-500/30 py-2.5 rounded-xl font-bold text-xs transition shadow-md">
+                                    + 20 USDT Add
+                                </button>
+                            </div>
+
+                            <div class="flex space-x-3">
+                                <button onclick="modifyBalanceDashboard('USDT', 10, 'minus')" class="flex-1 bg-rose-600/20 hover:bg-rose-600 text-rose-400 hover:text-white border border-cyan-500/30 py-2.5 rounded-xl font-bold text-xs transition shadow-md">
+                                    - 10 USDT Minus
+                                </button>
+
+                                <button onclick="modifyBalanceDashboard('USDT', 20, 'minus')" class="flex-1 bg-rose-600/20 hover:bg-rose-600 text-rose-400 hover:text-white border border-cyan-500/30 py-2.5 rounded-xl font-bold text-xs transition shadow-md">
+                                    - 20 USDT Minus
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Users Management Tab -->
+            <div id="tab-users" class="space-y-6 hidden max-w-6xl mx-auto">
+
+                <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-gray-800/80 pb-5">
+
+                    <div>
+                        <h2 class="text-3xl font-black tracking-tight text-white">
+                            Users <span class="text-gold">Management</span>
+                        </h2>
+                        <p class="text-gray-400 text-xs mt-1">
+                            Complete database user records and controls
+                        </p>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-3 w-full md:w-auto">
+
+                        <button onclick="toggleNoDepositFilter()" id="filter-no-deposit-btn" class="px-4 py-3 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 rounded-xl text-xs font-bold transition shadow-sm flex items-center space-x-2">
+                            <span>🔍 Show Only No-Deposit Users</span>
+                        </button>
+
+                        <button onclick="exportNoDepositContacts()" class="px-4 py-3 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 rounded-xl text-xs font-bold transition shadow-sm flex items-center space-x-2">
+                            <span>📥 Copy No-Deposit Emails & Phones</span>
+                        </button>
+
+                        <div class="w-full md:w-72">
+                            <input type="text" id="user-search-input" onkeyup="filterUsersTable()" class="w-full px-4 py-3 bg-gray-900/90 border border-gray-800 rounded-xl text-sm text-white focus:outline-none focus:border-amber-500 transition shadow-inner" placeholder="🔍 Search UID, Name, Phone...">
+                        </div>
+                    </div>
+                </div>
+<div class="glass-card rounded-2xl border border-amber-500/20 overflow-hidden shadow-2xl">
+
+                    <div class="overflow-x-auto">
+
+                        <table class="w-full text-left border-collapse min-w-[1000px]">
+
+                            <thead>
+                                <tr class="border-b border-gray-800 text-gold text-xs uppercase tracking-wider font-bold bg-gray-900/60">
+                                    <th class="p-4">ID</th>
+                                    <th class="p-4">Name</th>
+                                    <th class="p-4">Email</th>
+                                    <th class="p-4">Phone</th>
+                                    <th class="p-4">Deposits</th>
+                                    <th class="p-4">Withdrawals</th>
+                                    <th class="p-4">Referrals Team</th>
+                                    <th class="p-4">Balances</th>
+                                    <th class="p-4">Quick Action</th>
+                                    <th class="p-4">Delete</th>
+                                </tr>
+                            </thead>
+
+                            <tbody id="users-table-body" class="text-sm divide-y divide-gray-800/60">
+                                <tr>
+                                    <td colspan="10" class="p-8 text-center text-gray-500 font-medium">
+                                        No users found in Firebase database.
+                                    </td>
+                                </tr>
+                            </tbody>
+
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+
+            <!-- Agent Approval & Daily Salary Tab -->
+            <div id="tab-agent" class="space-y-6 hidden max-w-7xl mx-auto">
+                <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-gray-800/80 pb-5">
+                    <div>
+                        <h2 class="text-3xl font-black tracking-tight text-white">
+                            Agent Approval <span class="text-gold">& Daily Salary</span>
+                        </h2>
+                        <p class="text-gray-400 text-xs mt-1">Live Firebase agent requests, approval controls and today's salary verification.</p>
+                    </div>
+                    <button type="button" onclick="refreshAgentSalaryPanel()" class="px-4 py-2.5 bg-gray-800 hover:bg-gray-700 text-gray-200 rounded-xl text-xs font-bold">↻ Refresh</button>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div class="glass-card p-5 rounded-2xl border border-amber-500/20">
+                        <p class="text-xs text-gray-400 uppercase">Pending Requests</p>
+                        <b id="agent-pending-count" class="text-2xl text-amber-400 block mt-2">0</b>
+                    </div>
+                    <div class="glass-card p-5 rounded-2xl border border-amber-500/20">
+                        <p class="text-xs text-gray-400 uppercase">Approved Agents</p>
+                        <b id="agent-approved-count" class="text-2xl text-emerald-400 block mt-2">0</b>
+                    </div>
+                    <div class="glass-card p-5 rounded-2xl border border-amber-500/20">
+                        <p class="text-xs text-gray-400 uppercase">Live Agent Records</p>
+                        <b id="agent-total-count" class="text-2xl text-cyan-400 block mt-2">0</b>
+                    </div>
+                </div>
+
+                <div class="glass-card rounded-2xl border border-amber-500/20 overflow-hidden shadow-2xl">
+                    <div class="overflow-x-auto">
+                        <table class="w-full min-w-[1380px] text-left">
+                            <thead>
+                                <tr class="text-gold text-xs border-b border-gray-800">
+                                    <th class="p-3">User</th>
+                                    <th class="p-3">Package</th>
+                                    <th class="p-3">Daily Level</th>
+                                    <th class="p-3">Agent ID</th>
+                                    <th class="p-3">Status</th>
+                                    <th class="p-3">Today Members</th>
+                                    <th class="p-3">Team Deposit</th>
+                                    <th class="p-3">Salary</th>
+                                    <th class="p-3">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="agent-salary-body">
+                                <tr><td colspan="9" class="p-6 text-center text-gray-500">Loading agent data...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Agent Salary History Tab -->
+            <div id="tab-agent-history" class="space-y-6 hidden max-w-7xl mx-auto">
+                <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-gray-800/80 pb-5">
+                    <div>
+                        <h2 class="text-3xl font-black tracking-tight text-white">Agent Salary <span class="text-gold">History</span></h2>
+                        <p class="text-gray-400 text-xs mt-1">Separate permanent MySQL history for agent salary payments.</p>
+                    </div>
+                    <button type="button" onclick="refreshAgentSalaryHistory()" class="px-4 py-2.5 bg-gray-800 hover:bg-gray-700 text-gray-200 rounded-xl text-xs font-bold">↻ Refresh</button>
+                </div>
+                <div class="glass-card rounded-2xl border border-amber-500/20 overflow-hidden shadow-2xl">
+                    <div class="overflow-x-auto">
+                        <table class="w-full min-w-[1100px] text-left">
+                            <thead>
+                                <tr class="text-gold text-xs border-b border-gray-800">
+                                    <th class="p-4">Date</th><th class="p-4">Agent</th><th class="p-4">Agent ID</th><th class="p-4">Package</th><th class="p-4">Daily Level</th><th class="p-4">Members</th><th class="p-4">Deposit</th><th class="p-4">Salary</th><th class="p-4">Status</th>
+                                </tr>
+                            </thead>
+                            <tbody id="agent-salary-history-body">
+                                <tr><td colspan="9" class="p-8 text-center text-gray-500">Loading salary history from MySQL...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Deposits History Tab -->
+            <div id="tab-deposits" class="space-y-6 hidden max-w-7xl mx-auto">
+
+                <div class="border-b border-gray-800/80 pb-5">
+                    <h2 class="text-3xl font-black tracking-tight text-white">
+                        Deposits <span class="text-gold">History</span>
+                    </h2>
+
+                    <p class="text-gray-400 text-xs mt-1">
+                        Track all platform deposit transactions across all users
+                    </p>
+                </div>
+
+                <div class="glass-card rounded-2xl border border-amber-500/20 overflow-hidden shadow-2xl">
+
+                    <div class="overflow-x-auto">
+
+                        <table class="w-full text-left border-collapse min-w-[900px]">
+
+                            <thead>
+                                <tr class="border-b border-gray-800 text-gold text-xs uppercase tracking-wider font-bold bg-gray-900/60">
+                                    <th class="p-4">Deposit ID</th>
+                                    <th class="p-4">User</th>
+                                    <th class="p-4">Amount</th>
+                                    <th class="p-4">Currency</th>
+                                    <th class="p-4">Status</th>
+                                    <th class="p-4">Date</th>
+                                </tr>
+                            </thead>
+
+                            <tbody id="deposits-table-body" class="text-sm divide-y divide-gray-800/60">
+                                <tr>
+                                    <td colspan="4" class="p-8 text-center text-gray-500 font-medium">
+                                        No deposit transactions found.
+                                    </td>
+                                </tr>
+                            </tbody>
+
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Withdrawals Requests Tab -->
+            <div id="tab-withdrawals" class="space-y-6 hidden max-w-7xl mx-auto">
+
+                <div class="border-b border-gray-800/80 pb-5">
+                    <h2 class="text-3xl font-black tracking-tight text-white">
+                        Withdrawals <span class="text-gold">Requests</span>
+                    </h2>
+
+                    <p class="text-gray-400 text-xs mt-1">
+                        Pending user payout requests awaiting verification
+                    </p>
+                </div>
+
+                <div class="glass-card rounded-2xl border border-amber-500/20 overflow-hidden shadow-2xl">
+
+                    <div class="overflow-x-auto">
+
+                        <table class="w-full text-left border-collapse">
+
+                            <thead>
+                                <tr class="border-b border-gray-800 text-gold text-xs uppercase tracking-wider font-bold bg-gray-900/60">
+                                    <th class="p-4">Request ID</th>
+                                    <th class="p-4">User ID</th>
+                                    <th class="p-4">Amount</th>
+                                    <th class="p-4">Method Type</th>
+                                    <th class="p-4">Action</th>
+                                </tr>
+                            </thead>
+
+                            <tbody id="withdrawals-table-body" class="text-sm divide-y divide-gray-800/60">
+                                <tr>
+                                    <td colspan="5" class="p-8 text-center text-gray-500 font-medium">
+                                        No withdrawal requests found.
+                                    </td>
+                                </tr>
+                            </tbody>
+
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Commissions Tab -->
+            <div id="tab-commissions" class="space-y-6 hidden max-w-7xl mx-auto">
+                <div class="border-b border-gray-800/80 pb-5">
+                    <h2 class="text-3xl font-black tracking-tight text-white">Commissions</h2>
+                    <p class="text-gray-400 text-xs mt-1">Direct commission and permanent activation tier monitoring</p>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                    <div class="glass-card p-5 rounded-2xl"><p class="text-xs text-gray-400">Total Commission Records</p><b id="commission-count" class="text-2xl text-gold block mt-2">0</b></div>
+                    <div class="glass-card p-5 rounded-2xl"><p class="text-xs text-gray-400">30-Active Principal Unlock</p><b id="principal-unlock-count" class="text-2xl text-cyan-400 block mt-2">0</b></div>
+                    <div class="glass-card p-5 rounded-2xl"><p class="text-xs text-gray-400">VIP Admin</p><b class="text-2xl text-amber-400 block mt-2">UM0001 · 60%</b></div>
+                </div>
+                <div class="glass-card rounded-2xl overflow-auto">
+                    <table class="w-full min-w-[1050px] text-left"><thead><tr class="text-gold text-xs border-b border-gray-800"><th class="p-4">User</th><th class="p-4">Activation</th><th class="p-4">Permanent Rate</th><th class="p-4">Direct</th><th class="p-4">Active Direct</th><th class="p-4">Today</th><th class="p-4">Monthly</th><th class="p-4">Total Earning</th></tr></thead><tbody id="commission-users-body"></tbody></table>
+                </div>
+            </div>
+
+
+            <!-- Support Settings Tab -->
+            <div id="tab-support" class="space-y-6 hidden max-w-5xl mx-auto">
+                <div class="border-b border-gray-800/80 pb-5">
+                    <h2 class="text-3xl font-black tracking-tight text-white">
+                        Support <span class="text-gold">Settings</span>
+                    </h2>
+                    <p class="text-gray-400 text-xs mt-1">Edit the four existing support links without changing the website design.</p>
+                </div>
+
+                <div class="glass-card rounded-2xl border border-amber-500/20 overflow-hidden shadow-2xl">
+                    <div class="p-6">
+                        <div class="flex items-center justify-between gap-3 mb-5">
+                            <div>
+                                <h3 class="text-xl font-bold text-gold">Customer Support Links</h3>
+                                <p class="text-gray-400 text-xs mt-1">Existing values are preserved in the local MySQL database.</p>
+                            </div>
+                            <span id="support-settings-live" class="text-[10px] text-emerald-400 font-bold">● LIVE</span>
+                        </div>
+
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                            <div>
+                                <label class="block text-gray-400 text-xs uppercase tracking-wider font-semibold mb-2">WhatsApp Support</label>
+                                <div class="flex gap-2">
+                                    <select id="support-wa-country" class="w-32 px-3 py-3 bg-gray-900/90 border border-gray-800 rounded-xl text-white text-sm">
+                                        <option value="+91">+91 India</option>
+                                        <option value="+975">+975 Bhutan</option>
+                                        <option value="+977">+977 Nepal</option>
+                                        <option value="+971">+971 UAE</option>
+                                        <option value="+852">+852 Hong Kong</option>
+                                        <option value="+81">+81 Japan</option>
+                                    </select>
+                                    <input id="support-wa-number" type="text" class="flex-1 px-4 py-3 bg-gray-900/90 border border-gray-800 rounded-xl text-white text-sm" placeholder="Existing WhatsApp number">
+                                </div>
+                            </div>
+
+                            <div>
+                                <label class="block text-gray-400 text-xs uppercase tracking-wider font-semibold mb-2">WhatsApp Channel</label>
+                                <input id="support-wa-channel" type="url" class="w-full px-4 py-3 bg-gray-900/90 border border-gray-800 rounded-xl text-white text-sm" placeholder="Existing WhatsApp channel">
+                            </div>
+
+                            <div>
+                                <label class="block text-gray-400 text-xs uppercase tracking-wider font-semibold mb-2">Telegram Support</label>
+                                <input id="support-tg-support" type="url" class="w-full px-4 py-3 bg-gray-900/90 border border-gray-800 rounded-xl text-white text-sm" placeholder="Existing Telegram support">
+                            </div>
+
+                            <div>
+                                <label class="block text-gray-400 text-xs uppercase tracking-wider font-semibold mb-2">Telegram Channel</label>
+                                <input id="support-tg-channel" type="url" class="w-full px-4 py-3 bg-gray-900/90 border border-gray-800 rounded-xl text-white text-sm" placeholder="Existing Telegram channel">
+                            </div>
+                        </div>
+
+                        <div class="flex items-center justify-between gap-3 flex-wrap mt-5">
+                            <span id="support-settings-status" class="text-xs text-gray-500">Loading existing support settings…</span>
+                            <button type="button" onclick="saveSupportSettings()" class="bg-gold text-gray-950 px-6 py-3 rounded-xl font-extrabold text-sm">Save Support Settings</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Settings Tab -->
+            <div id="tab-settings" class="space-y-6 hidden max-w-4xl mx-auto">
+
+                <div class="border-b border-gray-800/80 pb-5">
+                    <h2 class="text-3xl font-black tracking-tight text-white">
+                        Panel <span class="text-gold">Settings</span>
+                    </h2>
+
+                    <p class="text-gray-400 text-xs mt-1">
+                        Broadcast system alerts and notifications
+                    </p>
+                </div>
+
+                <div class="space-y-6">
+
+                    <div class="glass-card p-8 rounded-2xl border border-amber-500/20 space-y-6 shadow-2xl">
+
+                        <h3 class="text-xl font-bold text-gold">
+                            Send Live Notification to Users
+                        </h3>
+
+                        <div class="space-y-4">
+
+                            <div>
+                                <label class="block text-gray-400 text-xs uppercase tracking-wider font-semibold mb-2">
+                                    Notification Message
+                                </label>
+
+                                <textarea id="admin-notification-text" rows="4" class="w-full px-4 py-3 bg-gray-900/90 border border-gray-800 rounded-xl text-white text-sm focus:outline-none focus:border-amber-500 transition" placeholder="Enter update message for website users..."></textarea>
+                            </div>
+
+                            <button onclick="publishNotification()" class="bg-gold text-gray-950 px-8 py-3 rounded-xl font-extrabold text-sm shadow-lg shadow-amber-500/20 transition hover:shadow-amber-500/40 transform active:scale-[0.98]">
+                                Publish Notification
+                            </button>
+
+                        </div>
+                    </div>
+<div class="glass-card p-6 rounded-2xl border border-gray-800/80 space-y-4">
+                        <div class="flex items-center justify-between gap-3">
+                            <h3 class="text-lg font-bold text-gold">Notification History</h3>
+                            <button type="button" onclick="loadNotificationHistory()" class="px-3 py-2 bg-gray-800 hover:bg-gray-700 text-gray-200 rounded-lg text-xs font-bold">↻ Refresh</button>
+                        </div>
+                        <div id="notification-history" class="space-y-2 max-h-[360px] overflow-y-auto">
+                            <p class="text-gray-500 text-xs">No notifications loaded yet.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- Firebase Integration Script -->
+    <script>
+
+        /*
+         * ============================================================
+         * FIREBASE CONFIGURATION
+         * ============================================================
+         */
+        const firebaseConfig = {
+            apiKey: "AIzaSyC105dpiLC8utU0PRGZI_DjxcK9nnXtcuY",
+            authDomain: "earningpay-7ebe9.firebaseapp.com",
+            databaseURL: "https://earningpay-7ebe9-default-rtdb.asia-southeast1.firebasedatabase.app",
+            projectId: "earningpay-7ebe9",
+            storageBucket: "earningpay-7ebe9.firebasestorage.app",
+            messagingSenderId: "1048096209522",
+            appId: "1:1048096209522:web:8022ca9493840d26d820eb",
+            measurementId: "G-MZFNFB7PDZ"
+        };
+
+        let db = null;
+        let functions = null;
+        let auth = null;
+        let backendConnected = false;
+
+        /*
+         * ============================================================
+         * NODE.JS + MYSQL API HELPERS
+         * The panel talks to the same-origin backend with the signed-in
+         * admin website session (earningpay_local_auth token). Every admin
+         * API verifies the session against the database — the panel's own
+         * login gate alone can never authorize a backend action.
+         * ============================================================
+         */
+        window.EP_API_BASE = window.EP_API_BASE || (/^https?:$/.test(location.protocol) ? location.origin : 'http://localhost:3000');
+        const EP_API = String(window.EP_API_BASE).replace(/\/+$/, '');
+        function epSessionToken() {
+            try {
+                const panelToken = String(localStorage.getItem('earningpay_admin_token') || '');
+                if (panelToken) return panelToken;
+                const s = JSON.parse(localStorage.getItem('earningpay_local_auth') || 'null');
+                return (s && s.token) ? String(s.token) : '';
+            } catch (e) { return ''; }
+        }
+        function epHasSession() { return !!epSessionToken(); }
+        async function epFetch(url, options) {
+            const opts = Object.assign({}, options || {});
+            const headers = Object.assign({}, opts.headers || {});
+            const token = epSessionToken();
+            if (token) headers.Authorization = 'Bearer ' + token;
+            if (opts.body && !headers['Content-Type'] && !headers['content-type']) headers['Content-Type'] = 'application/json';
+            opts.headers = headers;
+            const res = await fetch(/^https?:/.test(url) ? url : (EP_API + url), opts);
+            if (res.status === 401 || res.status === 403) {
+                const err = new Error('Admin session required: sign in to EarningPay as the Admin (UM0001) first, then reopen this panel.');
+                err.status = res.status;
+                throw err;
+            }
+            if (!res.ok) {
+                let msg = 'API HTTP ' + res.status;
+                try { const j = await res.json(); if (j && j.error) msg = j.error; } catch (e) {}
+                throw new Error(msg);
+            }
+            return res.json();
+        }
+
+/* Exact Firebase Auth UID of the admin account. Firebase UIDs are case-sensitive. */
+const ADMIN_AUTH_UID = 'j7E5y8stfGgt2iOoY6zSZnxEBF53';
+
+        try {
+            if (typeof firebase !== 'undefined') {
+
+                if (!firebase.apps.length) {
+                    firebase.initializeApp(firebaseConfig);
+                }
+
+                auth = firebase.auth();
+                db = firebase.database();
+                functions = firebase.app().functions("asia-southeast1");
+                backendConnected = true;
+                const statusEl = document.getElementById('backend-status');
+                if (statusEl) statusEl.textContent = '● LIVE';
+
+                console.log("Firebase Realtime Database initialized successfully.");
+
+            } else {
+                console.error("Firebase SDK not loaded.");
+            }
+
+        } catch (e) {
+            console.error("Firebase initialization error:", e);
+        }
+
+
+        /*
+         * ============================================================
+         * GLOBAL DATA CACHE
+         * ============================================================
+         */
+
+        let globalUsersCache = [];
+        let globalDepositsCache = [];
+        let globalWithdrawalsCache = [];
+        let globalAgentRecordsCache = [];
+
+        let currentSelectedWithdrawalId = null;
+        let cachedTopReferrerText = "";
+        let showOnlyNoDepositActive = false;
+
+        let usersUnsubscribe = null;
+        let depositsUnsubscribe = null;
+        let withdrawalsUnsubscribe = null;
+        let agentRequestsUnsubscribe = null;
+        let globalCommissionRecordCount = 0;
+
+
+        /*
+         * ============================================================
+         * SAFE VALUE HELPER
+         * ============================================================
+         */
+
+        function cleanValue(value, fallback = '') {
+
+            if (value === undefined || value === null) {
+                return fallback;
+            }
+
+            return String(value).trim() || fallback;
+        }
+
+
+        /*
+         * ============================================================
+         * GET CUSTOM USER UID
+         *
+         * Priority:
+         * 1. uid
+         * 2. user_id
+         * 3. custom_uid
+         * 4. userid
+         * 5. document ID
+         *
+         * This DOES NOT replace existing UID values.
+         * ============================================================
+         */
+
+        function getCustomUID(user) {
+
+            if (!user) return '';
+
+            return cleanValue(
+                user.custom_uid ||
+                user.customUID ||
+                user.user_id ||
+                user.userid ||
+                user.userId ||
+                user.uid ||
+                user.id,
+                'N/A'
+            );
+        }
+
+
+        /*
+         * ============================================================
+         * GET USER NAME
+         * ============================================================
+         */
+
+        function getUserName(user) {
+
+            if (!user) return 'Unnamed User';
+
+            if (user.name) {
+                return cleanValue(user.name, 'Unnamed User');
+            }
+
+            if (user.full_name) {
+                return cleanValue(user.full_name, 'Unnamed User');
+            }
+
+            if (user.fullName) {
+                return cleanValue(user.fullName, 'Unnamed User');
+            }
+
+            if (user.username) {
+                return cleanValue(user.username, 'Unnamed User');
+            }
+
+            const firstName = cleanValue(
+                user.firstName ||
+                user.first_name ||
+                ''
+            );
+
+            const lastName = cleanValue(
+                user.lastName ||
+                user.last_name ||
+                ''
+            );
+
+            const combinedName = `${firstName} ${lastName}`.trim();
+
+            return combinedName || 'Unnamed User';
+        }
+
+
+        /*
+         * ============================================================
+         * GET PHONE
+         * ============================================================
+         */
+
+        function getUserPhone(user) {
+
+            if (!user) return 'No Phone';
+
+            return cleanValue(
+                user.phone ||
+                user.mobile ||
+                user.mobile_number ||
+                user.phone_number ||
+                user.contact ||
+                user.contact_number,
+                'No Phone'
+            );
+        }
+
+
+        /*
+         * ============================================================
+         * GET EMAIL
+         * ============================================================
+         */
+
+        function getUserEmail(user) {
+
+            if (!user) return 'No Email';
+
+            return cleanValue(
+                user.email ||
+                user.email_address,
+                'No Email'
+            );
+        }
+
+
+        /*
+         * ============================================================
+         * GET USER DEPOSIT
+         * ============================================================
+         */
+
+        function getINRDeposit(user) {
+
+            return Number(
+                user.totaldeposit ??
+                user.total_deposit ??
+                user.deposit ??
+                user.inr_deposit ??
+                user.totalDeposit ??
+                user.deposit_amount ??
+                0
+            ) || 0;
+        }
+
+
+        function getUSDTDeposit(user) {
+
+            return Number(
+                user.total_usdt_deposit ??
+                user.usdt_deposit ??
+                user.totalUsdtDeposit ??
+                user.usdtDeposit ??
+                0
+            ) || 0;
+        }
+
+
+        /*
+         * ============================================================
+         * GET BALANCES
+         * ============================================================
+         */
+
+        function getINRBalance(user) {
+
+            return Number(
+                user.balance_inr ??
+                user.inr ??
+                user.inr_balance ??
+                user.balance ??
+                0
+            ) || 0;
+        }
+
+
+        function getUSDTBalance(user) {
+
+            return Number(
+                user.balance_usdt ??
+                user.usdt ??
+                user.usdt_balance ??
+                0
+            ) || 0;
+        }
+
+
+        /*
+         * ============================================================
+         * GET WITHDRAWAL
+         * ============================================================
+         */
+
+        function getWithdrawalAmount(user) {
+
+            return Number(
+                user.total_withdrawal ??
+                user.withdrawal ??
+                user.totalWithdrawal ??
+                0
+            ) || 0;
+        }
+
+
+        /*
+         * ============================================================
+         * REFERRAL IDENTIFIERS
+         *
+         * This reads the existing user's UID/referral fields without
+         * changing any stored data.
+         * ============================================================
+         */
+
+        function getUserReferralIdentifiers(user) {
+
+            if (!user) return [];
+
+            const values = [
+
+                user.id,
+
+                user.uid,
+                user.user_id,
+                user.custom_uid,
+                user.customUID,
+
+                user.ref_code,
+                user.referral_code,
+                user.referralCode,
+
+                user.referred_by_user_id,
+                user.referredByUserId,
+                user.referrer_uid,
+                user.referrerUid,
+
+                user.invite_code,
+                user.inviteCode,
+
+                user.username,
+
+                user.phone,
+                user.mobile
+
+            ];
+
+            return values
+                .filter(value => value !== undefined && value !== null)
+                .map(value => String(value).trim())
+                .filter(Boolean);
+        }
+
+
+        /*
+         * ============================================================
+         * FIND REFFERED TEAM MEMBERS
+         *
+         * Supports common referral/upline field names:
+         *
+         * referred_by
+         * referral_by
+         * referral_code
+         * referredBy
+         * invited_by
+         * invite_code
+         * upline
+         * sponsor
+         * parent_id
+         * ref_by
+         * referrer
+         * inviter
+         * join_code
+         * ============================================================
+         */
+
+        function getReferredTeamMembers(user, allUsers) {
+
+            if (!user || !Array.isArray(allUsers)) {
+                return [];
+            }
+
+            const targetIdentifiers = new Set(
+                getUserReferralIdentifiers(user)
+            );
+
+            if (targetIdentifiers.size === 0) {
+                return [];
+            }
+
+            const referredList = [];
+
+            allUsers.forEach(member => {
+
+                if (!member || String(member.id) === String(user.id)) {
+                    return;
+                }
+
+                const possibleReferralValues = [
+
+                    member.referred_by,
+                    member.referredBy,
+
+                    member.referred_by_user_id,
+                    member.referredByUserId,
+                    member.referrer_uid,
+                    member.referrerUid,
+
+                    member.referral_by,
+                    member.referralBy,
+
+                    member.referral_code,
+                    member.referralCode,
+
+                    member.invited_by,
+                    member.invitedBy,
+
+                    member.invite_code,
+                    member.inviteCode,
+
+                    member.upline,
+
+                    member.sponsor,
+
+                    member.parent_id,
+                    member.parentId,
+
+                    member.ref_by,
+                    member.refBy,
+
+                    member.referrer,
+
+                    member.inviter,
+
+                    member.join_code,
+                    member.joinCode,
+
+                    member.refer_by,
+                    member.referBy,
+
+                    member.sponsor_code,
+                    member.sponsorCode
+
+                ];
+
+                const isConnected = possibleReferralValues.some(value => {
+
+                    if (
+                        value === undefined ||
+                        value === null ||
+                        String(value).trim() === ''
+                    ) {
+                        return false;
+                    }
+
+                    return targetIdentifiers.has(
+                        String(value).trim()
+                    );
+                });
+
+                if (isConnected) {
+                    referredList.push(member);
+                }
+
+            });
+
+            return referredList;
+        }
+
+
+        /*
+         * ============================================================
+         * FETCH ALL FIREBASE DATA
+         * ============================================================
+         */
+
+        async function fetchAllData() {
+            try {
+                if (!epHasSession()) throw new Error('No admin website session found. Please login to EarningPay as the Admin (UM0001) on the website first, then reload this panel.');
+                const payload = await epFetch('/api/admin/all-data', { cache: 'no-store' });
+                if (!payload.success) throw new Error(payload.error || 'API returned an error.');
+                const data = payload.data || {};
+
+                // USERS
+                globalUsersCache = Array.isArray(data.users)
+                    ? data.users.map((u, i) => ({ id: String(u.id ?? u.uid ?? i), ...u }))
+                    : [];
+                renderUsersTable(globalUsersCache);
+
+                // DEPOSITS / PAYMENTS / PROCESSED PAYMENTS
+                const depositRows = [];
+                const seenDeposits = new Set();
+                for (const table of ['deposits','payments','processed_payments']) {
+                    for (const row of (Array.isArray(data[table]) ? data[table] : [])) {
+                        const rec = { ...row };
+                        const id = String(rec.payment_id ?? rec.paymentId ?? rec.transaction_id ?? rec.transactionId ?? rec.id ?? '');
+                        const key = `${table}|${id}|${rec.user_id ?? rec.uid ?? ''}`;
+                        if (!seenDeposits.has(key)) {
+                            seenDeposits.add(key);
+                            depositRows.push(rec);
+                        }
+                    }
+                }
+                globalDepositsCache = depositRows.sort((a,b) => Number(b.processed_at ?? b.processedAt ?? b.created_at ?? b.createdAt ?? b.timestamp ?? 0) - Number(a.processed_at ?? a.processedAt ?? a.created_at ?? a.createdAt ?? a.timestamp ?? 0));
+                renderDepositsHistory(globalDepositsCache);
+                updateDashboardDepositTotals();
+
+                // WITHDRAWALS: MySQL table is already flat.
+                globalWithdrawalsCache = Array.isArray(data.withdrawals)
+                    ? data.withdrawals.map(r => ({ id: String(r.id ?? r.withdrawal_id ?? ''), ...r }))
+                    : [];
+                globalWithdrawalsCache.sort((a,b) => Number(b.created_at ?? b.createdAt ?? b.timestamp ?? 0) - Number(a.created_at ?? a.createdAt ?? a.timestamp ?? 0));
+                renderWithdrawals(globalWithdrawalsCache);
+
+                // AGENT DATA
+                const agentMap = new Map();
+                for (const table of ['agent_applications','agent_requests']) {
+                    for (const rec of (Array.isArray(data[table]) ? data[table] : [])) {
+                        const uid = String(rec.user_id ?? rec.uid ?? rec.userUid ?? rec.userId ?? rec.id ?? '');
+                        if (uid) agentMap.set(uid, { ...(agentMap.get(uid) || {}), ...rec, id: uid, user_id: uid });
+                    }
+                }
+                globalAgentRecordsCache = Array.from(agentMap.values());
+
+                // Today's agent stats.
+                window.__agentDailyStatsToday = {};
+                for (const rec of (Array.isArray(data.agent_daily_stats) ? data.agent_daily_stats : [])) {
+                    const uid = String(rec.user_id ?? rec.uid ?? rec.userUid ?? rec.userId ?? '');
+                    if (uid) window.__agentDailyStatsToday[uid] = rec;
+                }
+
+                // Permanent salary history.
+                window.__agentSalaryHistoryCache = Array.isArray(data.agent_salary_history)
+                    ? data.agent_salary_history.map(r => ({ ...r, uid: String(r.user_id ?? r.uid ?? '') }))
+                    : [];
+                renderAgentSalaryPanel();
+                renderAgentSalaryHistory();
+
+                // Commission records.
+                globalCommissionRecordCount = Array.isArray(data.referral_commissions)
+                    ? data.referral_commissions.length
+                    : 0;
+                const commissionCountEl = document.getElementById('commission-count');
+                if (commissionCountEl) commissionCountEl.textContent = String(globalCommissionRecordCount);
+                renderAgreement();
+
+                const statusEl = document.getElementById('backend-status');
+                if (statusEl) {
+                    statusEl.textContent = '● MYSQL LIVE';
+                    statusEl.className = 'text-[9px] text-emerald-400 align-middle ml-1';
+                }
+                console.log('Admin data loaded from Node.js/MySQL:', {
+                    users: globalUsersCache.length,
+                    deposits: globalDepositsCache.length,
+                    withdrawals: globalWithdrawalsCache.length,
+                    commissions: globalCommissionRecordCount
+                });
+                return true;
+            } catch (error) {
+                console.error('Node/MySQL admin data error:', error);
+                const statusEl = document.getElementById('backend-status');
+                if (statusEl) statusEl.textContent = '● API ERROR';
+                alert('Node.js/MySQL API connection failed: ' + (error?.message || error));
+                return false;
+            }
+        }
+
+
+        // Refresh the currently loaded user table without breaking the live RTDB listener.
+        window.loadUsers = async function() {
+            renderUsersTable(globalUsersCache || []);
+            renderAgentSalaryPanel();
+        };
+
+        function updateDashboardDepositTotals() {
+            const statInr=document.getElementById('stat-inr'), statUsdt=document.getElementById('stat-usdt'); if(!statInr||!statUsdt)return;
+            const inr=globalDepositsCache.reduce((s,d)=>s+(String(d.currency||'').toUpperCase()==='USDT'?0:Number(d.amount||0)),0);
+            const usdt=globalDepositsCache.reduce((s,d)=>s+(String(d.currency||'').toUpperCase()==='USDT'?Number(d.amount||0):0),0);
+            if(globalDepositsCache.length){statInr.textContent='₹'+inr;statUsdt.textContent='$'+usdt;}
+        }
+
+        function renderUsersTable(usersData) {
+
+            const usersTableBody =
+                document.getElementById('users-table-body');
+
+            const targetUserSelect =
+                document.getElementById('target-user');
+
+            const statUsers =
+                document.getElementById('stat-users');
+
+            const statNoDeposit =
+                document.getElementById('stat-no-deposit');
+
+            const statInr =
+                document.getElementById('stat-inr');
+
+            const statUsdt =
+                document.getElementById('stat-usdt');
+
+
+            usersTableBody.innerHTML = '';
+            targetUserSelect.innerHTML = '';
+
+
+            if (!Array.isArray(usersData)) {
+                usersData = [];
+            }
+
+
+            statUsers.innerText =
+                usersData.length;
+
+
+            let totalInrDep = 0;
+            let totalUsdtDep = 0;
+            let noDepositCount = 0;
+
+            let topReferrerName = 'No Leader Yet';
+            let maxReferralCount = 0;
+
+
+            /*
+             * Calculate referral count for EVERY user first.
+             * This prevents filtering/rendering from affecting
+             * leaderboard calculations.
+             */
+
+            const referralCounts = new Map();
+
+
+            usersData.forEach(user => {
+
+                const teamMembers =
+                    getReferredTeamMembers(
+                        user,
+                        usersData
+                    );
+
+                referralCounts.set(
+                    String(user.id),
+                    teamMembers.length
+                );
+
+            });
+
+
+            /*
+             * Render each user
+             */
+
+            usersData.forEach(user => {
+
+                const userId =
+                    cleanValue(user.id, '');
+
+                const actualUid =
+                    getCustomUID(user);
+
+                const name =
+                    getUserName(user);
+
+                const email =
+                    getUserEmail(user);
+
+                const phone =
+                    getUserPhone(user);
+
+
+                const totalDeposit =
+                    getINRDeposit(user);
+
+                const totalUsdtDepositVal =
+                    getUSDTDeposit(user);
+
+                const totalWithdrawal =
+                    getWithdrawalAmount(user);
+
+
+                const isNoDeposit =
+                    totalDeposit <= 0 &&
+                    totalUsdtDepositVal <= 0;
+
+
+                if (isNoDeposit) {
+                    noDepositCount++;
+                }
+
+
+                /*
+                 * Top referrer calculation
+                 */
+
+                const totalTeamCount =
+                    referralCounts.get(
+                        String(user.id)
+                    ) || 0;
+
+
+                if (totalTeamCount > maxReferralCount) {
+
+                    maxReferralCount =
+                        totalTeamCount;
+
+                    topReferrerName =
+                        `${name} (${phone !== 'No Phone' ? phone : actualUid})`;
+                }
+
+
+                /*
+                 * Deposit totals are calculated globally,
+                 * even when no-deposit filter is active.
+                 */
+
+                totalInrDep += totalDeposit;
+                totalUsdtDep += totalUsdtDepositVal;
+
+
+                /*
+                 * Skip visible row if filter active
+                 */
+
+                if (
+                    showOnlyNoDepositActive &&
+                    !isNoDeposit
+                ) {
+                    return;
+                }
+
+
+                const balanceInr =
+                    getINRBalance(user);
+
+                const balanceUsdt =
+                    getUSDTBalance(user);
+
+
+                /*
+                 * Search text
+                 */
+
+                const searchText = [
+                    actualUid,
+                    name,
+                    phone,
+                    email,
+                    userId
+                ]
+                .join(' ')
+                .toLowerCase()
+                .replace(/"/g, '&quot;');
+
+
+                /*
+                 * Escape values used in HTML attributes.
+                 */
+
+                const safeUserId =
+                    String(userId)
+                    .replace(/'/g, "\\'");
+
+                const safeName =
+                    String(name)
+                    .replace(/'/g, "\\'");
+
+
+                usersTableBody.innerHTML += `
+
+                    <tr
+                        class="hover:bg-gray-800/30 user-row transition"
+                        data-search="${searchText}"
+                    >
+
+                        <td class="p-4 font-mono text-xs text-amber-400 font-bold">
+                            ${actualUid}
+                        </td>
+
+
+                        <td class="p-3 font-bold text-white whitespace-nowrap">
+                            <button type="button" onclick="openUserDetailsModal('${safeUserId}')" class="text-left hover:text-amber-300 transition">${name}</button>
+                        </td>
+
+
+                        <td class="p-4 text-gray-300 text-xs">
+                            ${email}
+                        </td>
+
+
+                        <td class="p-4 text-gray-300">
+                            ${phone}
+                        </td>
+
+
+                        <td class="p-4 text-xs space-y-0.5">
+
+                            <div class="text-emerald-400">
+                                INR:
+                                <span class="font-bold">
+                                    ₹${totalDeposit}
+                                </span>
+                            </div>
+
+                            <div class="text-cyan-400">
+                                USDT:
+                                <span class="font-bold">
+                                    $${totalUsdtDepositVal}
+                                </span>
+                            </div>
+
+                        </td>
+
+
+                        <td class="p-4 font-semibold text-rose-400">
+                            ₹${totalWithdrawal}
+                        </td>
+
+
+                        <td class="p-4">
+
+                            <button
+                                onclick="viewTeam('${safeUserId}')"
+                                class="px-3 py-1.5 bg-amber-500/15 hover:bg-amber-500/25 text-amber-400 border border-amber-500/40 rounded-lg text-xs font-bold transition shadow-sm"
+                            >
+                                👥 ${totalTeamCount} Members
+                            </button>
+
+                        </td>
+
+
+                        <td class="p-4 text-xs space-y-0.5">
+
+                            <div class="text-gray-200">
+                                INR:
+                                <span class="font-bold">
+                                    ₹${balanceInr}
+                                </span>
+                            </div>
+
+                            <div class="text-cyan-400">
+                                USDT:
+                                <span class="font-bold">
+                                    $${balanceUsdt}
+                                </span>
+                            </div>
+
+                        </td>
+
+
+                        <td class="p-4">
+
+                            <button
+                                onclick="openEditBalanceModal('${safeUserId}', '${safeName}')"
+                                class="px-3 py-2 bg-gold hover:bg-amber-600 text-gray-950 rounded-xl text-xs font-extrabold transition shadow-md"
+                            >
+                                Edit Balance
+                            </button>
+
+                        </td>
+
+
+                        <td class="p-4">
+
+                            <button
+                                onclick="deleteUserRecord('${safeUserId}', '${safeName}')"
+                                class="px-3 py-2 bg-rose-600/20 hover:bg-rose-600 text-rose-400 hover:text-white border border-rose-500/30 rounded-xl text-xs font-bold transition shadow-sm"
+                            >
+                                Delete
+                            </button>
+
+                        </td>
+
+                    </tr>
+                `;
+
+
+                targetUserSelect.innerHTML += `
+
+                    <option value="${userId}">
+                        ${actualUid} - ${name} (${phone})
+                    </option>
+
+                `;
+
+            });
+
+
+            /*
+             * Update statistics
+             */
+
+            statInr.innerText =
+                '₹' + totalInrDep;
+
+            statUsdt.innerText =
+                '$' + totalUsdtDep;
+
+            statNoDeposit.innerText =
+                noDepositCount;
+
+
+            cachedTopReferrerText =
+                maxReferralCount > 0
+                    ? `${topReferrerName} with ${maxReferralCount} referral team members!`
+                    : `No active referrers yet.`;
+
+
+            document.getElementById(
+                'top-referrer-name'
+            ).innerText =
+                topReferrerName;
+
+
+            document.getElementById(
+                'top-referrer-count'
+            ).innerText =
+                `${maxReferralCount} Team Members`;
+
+
+            /*
+             * If there are no visible users after filter
+             */
+
+            if (
+                usersTableBody.innerHTML.trim() === ''
+            ) {
+
+                usersTableBody.innerHTML = `
+                    <tr>
+                        <td colspan="10" class="p-8 text-center text-gray-500 font-medium">
+                            No users match the selected filter.
+                        </td>
+                    </tr>
+                `;
+
+            }
+
+        }
+
+
+        /*
+         * ============================================================
+         * DEPOSIT HISTORY
+         * ============================================================
+         */
+
+        function renderDepositsHistory(depositsData) {
+            const body=document.getElementById('deposits-table-body'); if(!body)return; body.innerHTML='';
+            if(!depositsData||!depositsData.length){body.innerHTML='<tr><td colspan="6" class="p-8 text-center text-gray-500 font-medium">No deposit transactions found in the available Firebase payment records.</td></tr>';return;}
+            depositsData.forEach(dep=>{const currency=String(dep.currency||dep.currency_type||'INR').toUpperCase();const amount=Number(dep.amount||dep.total||dep.depositAmount||dep.deposit_amount||0);const uid=dep.user_id||dep.uid||dep.userUid||'N/A';const user=(globalUsersCache||[]).find(u=>String(u.id)===String(uid)||String(u.uid||'')===String(uid)||String(getCustomUID(u))===String(uid));const name=user?getUserName(user):'Unknown User';const time=dep.processedAt||dep.processed_at||dep.timestamp||dep.createdAt||dep.created_at;const date=time?new Date(Number(time)).toLocaleString():'—';const status=String(dep.status||dep.paymentStatus||dep.payment_status||'Successful');body.innerHTML+=`<tr class="hover:bg-gray-800/35 transition"><td class="p-4 font-mono text-xs text-amber-400 font-bold">${escapeHtmlValue(dep.id)}</td><td class="p-4"><div class="font-bold text-white">${escapeHtmlValue(name)}</div><div class="text-gray-500 font-mono text-[10px]">${escapeHtmlValue(uid)}</div></td><td class="p-4 font-bold ${currency==='USDT'?'text-cyan-400':'text-emerald-400'}">${currency==='USDT'?'$':'₹'}${amount}</td><td class="p-4 text-xs text-gray-300 uppercase font-semibold">${escapeHtmlValue(currency)}</td><td class="p-4 text-xs text-gray-300">${escapeHtmlValue(status)}</td><td class="p-4 text-xs text-gray-500">${escapeHtmlValue(date)}</td></tr>`;});
+        }
+
+
+        /*
+         * ============================================================
+         * WITHDRAWALS
+         * ============================================================
+         */
+
+        function renderWithdrawals(withdrawalsData) {
+
+            const withdrawalsTableBody =
+                document.getElementById(
+                    'withdrawals-table-body'
+                );
+
+            const statWithdrawals =
+                document.getElementById(
+                    'stat-withdrawals'
+                );
+
+
+            withdrawalsTableBody.innerHTML = '';
+
+
+            if (
+                withdrawalsData &&
+                withdrawalsData.length > 0
+            ) {
+
+                statWithdrawals.innerText =
+                    withdrawalsData.length;
+
+
+                withdrawalsData.forEach(req => {
+
+                    withdrawalsTableBody.innerHTML += `
+
+                        <tr class="hover:bg-gray-800/30 transition">
+
+                            <td class="p-4 font-mono text-xs text-amber-400 font-bold">
+                                ${req.id}
+                            </td>
+
+                            <td class="p-4 text-gray-300 font-mono text-xs">
+                                ${req.user_id || req.uid || 'N/A'}
+                            </td>
+
+                            <td class="p-4 font-bold text-amber-400">
+                                ${String(req.currency || req.currency_type || 'INR').toUpperCase() === 'USDT' ? '$' : '₹'}${req.amount || 0}
+                            </td>
+
+                            <td class="p-4 uppercase text-xs text-gray-300 font-semibold tracking-wider">
+                                ${req.currency || req.currency_type || 'INR'} · ${req.method || req.method_type || 'UPI / Bank'}
+                            </td>
+
+                            <td class="p-4">
+
+                                <button
+                                    onclick='viewWithdrawalDetails(${JSON.stringify(req).replace(/'/g, "&#39;")})'
+                                    class="px-3.5 py-2 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-xl text-xs font-bold transition shadow-sm"
+                                >
+                                    View Details
+                                </button>
+
+                            </td>
+
+                        </tr>
+                    `;
+
+                });
+
+            } else {
+
+                statWithdrawals.innerText = '0';
+
+                withdrawalsTableBody.innerHTML = `
+                    <tr>
+                        <td colspan="5" class="p-8 text-center text-gray-500 font-medium">
+                            No withdrawal requests found.
+                        </td>
+                    </tr>
+                `;
+
+            }
+
+        }
+
+
+        /*
+         * ============================================================
+         * NO-DEPOSIT FILTER
+         * ============================================================
+         */
+
+        window.toggleNoDepositFilter = function() {
+
+            showOnlyNoDepositActive =
+                !showOnlyNoDepositActive;
+
+
+            const btn =
+                document.getElementById(
+                    'filter-no-deposit-btn'
+                );
+
+
+            if (showOnlyNoDepositActive) {
+
+                btn.className =
+                    "px-4 py-3 bg-amber-500 text-gray-950 rounded-xl text-xs font-black transition shadow-md flex items-center space-x-2";
+
+                btn.innerHTML =
+                    "<span>✅ Showing Only No-Deposit Users</span>";
+
+            } else {
+
+                btn.className =
+                    "px-4 py-3 bg-amber-500/25 hover:bg-amber-500/35 text-amber-300 border border-amber-500/40 rounded-xl text-xs font-bold transition shadow-sm flex items-center space-x-2";
+
+                btn.innerHTML =
+                    "<span>🔍 Show Only No-Deposit Users</span>";
+
+            }
+
+
+            renderUsersTable(
+                globalUsersCache
+            );
+
+        };
+
+
+        /*
+         * ============================================================
+         * EXPORT NO-DEPOSIT CONTACTS
+         * ============================================================
+         */
+
+        window.exportNoDepositContacts = function() {
+
+            if (!globalUsersCache) return;
+
+
+            let contactList =
+                "EMAIL\tPHONE\n";
+
+            let count = 0;
+
+
+            globalUsersCache.forEach(u => {
+
+                const totalDeposit =
+                    getINRDeposit(u);
+
+                const totalUsdtDep =
+                    getUSDTDeposit(u);
+
+
+                if (
+                    totalDeposit <= 0 &&
+                    totalUsdtDep <= 0
+                ) {
+
+                    const email =
+                        getUserEmail(u);
+
+                    const phone =
+                        getUserPhone(u);
+
+
+                    contactList +=
+                        `${email}\t${phone}\n`;
+
+                    count++;
+
+                }
+
+            });
+
+
+            if (count === 0) {
+
+                alert(
+                    "No users found without deposits!"
+                );
+
+                return;
+            }
+
+
+            navigator.clipboard
+                .writeText(contactList)
+                .then(() => {
+
+                    alert(
+                        `Successfully copied ${count} no-deposit user contacts to clipboard!`
+                    );
+
+                })
+                .catch(error => {
+
+                    console.error(
+                        "Clipboard error:",
+                        error
+                    );
+
+                    alert(
+                        "Unable to copy contacts automatically."
+                    );
+
+                });
+
+        };
+
+
+        let userDetailsUnsubscribe = null;
+
+        function formatUserDetailValue(value) {
+            if (value === null || value === undefined) return '—';
+            if (typeof value === 'object') return JSON.stringify(value, null, 2);
+            return String(value);
+        }
+
+        window.openUserDetailsModal = async function(userId) {
+            if (!userId) return;
+            const modal = document.getElementById('user-details-modal');
+            const content = document.getElementById('user-details-content');
+            const subtitle = document.getElementById('user-details-subtitle');
+            if (!modal || !content) return;
+            if (userDetailsUnsubscribe) { userDetailsUnsubscribe(); userDetailsUnsubscribe = null; }
+            content.innerHTML = '<div class="text-center text-gray-500 py-8">Loading live user data...</div>';
+            modal.classList.remove('hidden');
+            try {
+                const payload = await epFetch('/api/local/node?path=' + encodeURIComponent('users/' + String(userId)), { cache: 'no-store' });
+                const data = payload && payload.value ? payload.value : null;
+                if (!data || typeof data !== 'object') {
+                    content.innerHTML = '<div class="text-center text-rose-400 py-8">User record not found in the database.</div>';
+                    return;
+                }
+                if (subtitle) subtitle.textContent = String(userId);
+                const rows = Object.keys(data).sort().map(key => {
+                    const raw = formatUserDetailValue(data[key]);
+                    return `<div class="p-3 rounded-xl bg-gray-900/80 border border-gray-800"><div class="text-[10px] uppercase tracking-wider text-amber-400 font-bold mb-1">${escapeHtmlValue(key)}</div><pre class="whitespace-pre-wrap break-all text-xs text-gray-200 m-0">${escapeHtmlValue(raw)}</pre></div>`;
+                }).join('');
+                content.innerHTML = rows || '<div class="text-center text-gray-500 py-8">No user fields found.</div>';
+            } catch (error) {
+                content.innerHTML = `<div class="text-center text-rose-400 py-8">Database error: ${escapeHtmlValue(error?.message || error)}</div>`;
+            }
+        };
+
+        window.closeUserDetailsModal = function() {
+            if (userDetailsUnsubscribe) { userDetailsUnsubscribe(); userDetailsUnsubscribe = null; }
+            const modal = document.getElementById('user-details-modal');
+            if (modal) modal.classList.add('hidden');
+        };
+
+        /*
+         * ============================================================
+         * DELETE USER
+         * ============================================================
+         */
+
+        window.deleteUserRecord = async function(
+            userId,
+            userName
+        ) {
+
+
+            if (
+                confirm(
+                    `Do you want to delete user "${userName}" (${userId}) from Firebase?`
+                )
+            ) {
+
+                try {
+
+                    await epFetch('/api/local/node?path=' + encodeURIComponent(`users/${userId}`), { method: 'DELETE' });
+                    await fetchAllData();
+
+                    alert(
+                        'User successfully deleted.'
+                    );
+
+                } catch (error) {
+
+                    alert(
+                        'Error deleting user: ' +
+                        error.message
+                    );
+
+                }
+
+            }
+
+        };
+
+
+        /*
+         * ============================================================
+         * SEARCH USERS
+         * ============================================================
+         */
+
+        window.filterUsersTable = function() {
+
+            const query =
+                document
+                    .getElementById(
+                        'user-search-input'
+                    )
+                    .value
+                    .toLowerCase();
+
+
+            document
+                .querySelectorAll('.user-row')
+                .forEach(row => {
+
+                    const searchData =
+                        row.getAttribute(
+                            'data-search'
+                        ) || '';
+
+
+                    row.style.display =
+                        searchData.includes(query)
+                            ? ''
+                            : 'none';
+
+                });
+
+        };
+
+
+        /*
+         * ============================================================
+         * EDIT BALANCE MODAL
+         * ============================================================
+         */
+
+        window.openEditBalanceModal = function(
+            userId,
+            userName
+        ) {
+
+            document.getElementById(
+                'edit-target-id'
+            ).value = userId;
+
+
+            document.getElementById(
+                'edit-user-info'
+            ).innerText =
+                `User: ${userName} (${userId})`;
+
+
+            document.getElementById(
+                'edit-amount-val'
+            ).value = '';
+
+
+            document.getElementById(
+                'edit-balance-modal'
+            ).classList.remove(
+                'hidden'
+            );
+
+        };
+
+
+        window.closeEditBalanceModal = function() {
+
+            document.getElementById(
+                'edit-balance-modal'
+            ).classList.add(
+                'hidden'
+            );
+
+        };
+
+
+        /*
+         * ============================================================
+         * DIRECT BALANCE EDIT
+         * ============================================================
+         */
+
+        window.submitDirectBalanceEdit = async function() {
+
+            const userId = document.getElementById('edit-target-id').value;
+            const targetField = document.getElementById('edit-target-field').value;
+            const currencyType = document.getElementById('edit-currency-type').value;
+            const action = document.getElementById('edit-action-type').value;
+            const amount = Number(document.getElementById('edit-amount-val').value);
+
+            if (!userId) { alert('User not selected.'); return; }
+            if (!Number.isFinite(amount) || amount <= 0) { alert('Please enter a valid amount!'); return; }
+
+            const user = globalUsersCache.find(u => String(u.id) === String(userId));
+            if (!user) { alert('User record not found in the live database.'); return; }
+
+            const updates = {};
+            const isAdd = action === 'add';
+            const roundUsdt = v => Number(Number(v).toFixed(4));
+
+            if (currencyType === 'INR') {
+                if (targetField === 'balance') {
+                    const current = getINRBalance(user);
+                    const next = isAdd ? current + amount : Math.max(0, current - amount);
+                    updates.balance = next;
+                    updates.balance_inr = next;
+                } else {
+                    const current = getINRDeposit(user);
+                    const next = isAdd ? current + amount : Math.max(0, current - amount);
+                    updates.totaldeposit = next;
+                    updates.total_deposit = next;
+                }
+            } else {
+                if (targetField === 'balance') {
+                    const current = getUSDTBalance(user);
+                    const next = roundUsdt(isAdd ? current + amount : Math.max(0, current - amount));
+                    updates.balance_usdt = next;
+                } else {
+                    const current = getUSDTDeposit(user);
+                    const next = roundUsdt(isAdd ? current + amount : Math.max(0, current - amount));
+                    updates.total_usdt_deposit = next;
+                }
+            }
+
+            try {
+                await epFetch('/api/admin/adjust-funds', {
+                    method: 'POST',
+                    body: JSON.stringify({ uid: String(userId), field: targetField, currency: currencyType, action, amount })
+                });
+                alert('Successfully updated user funds!');
+                closeEditBalanceModal();
+                await fetchAllData();
+            } catch (error) {
+                console.error('Direct balance edit error:', error);
+                alert('Error updating funds: ' + (error?.message || error));
+            }
+        };
+
+        /*
+         * ============================================================
+         * PUBLISH NOTIFICATION
+         * ============================================================
+         */
+
+        window.publishNotification = async function() {
+            const input = document.getElementById('admin-notification-text');
+            const message = String(input?.value || '').trim();
+            if (!message) { alert('Please enter a notification message!'); return; }
+
+            try {
+                await epFetch('/api/admin/notifications', {
+                    method: 'POST',
+                    body: JSON.stringify({ message })
+                });
+                input.value = '';
+                await loadNotificationHistory();
+                alert('Notification published successfully!');
+            } catch (error) {
+                console.error('Error publishing notification:', error);
+                alert('Error publishing notification: ' + (error?.message || error));
+            }
+        };
+
+        window.loadNotificationHistory = async function() {
+            const box = document.getElementById('notification-history');
+            if (!box) return;
+            try {
+                const payload = await epFetch('/api/admin/notifications', { cache: 'no-store' });
+                const rows = (Array.isArray(payload.data) ? payload.data : [])
+                    .sort((a,b) => Number(b.timestamp || 0) - Number(a.timestamp || 0));
+                if (!rows.length) { box.innerHTML = '<p class="text-gray-500 text-xs">No notifications found.</p>'; return; }
+                box.innerHTML = rows.map(n => {
+                    const text = String(n.message || '');
+                    const safeId = String(n.id).replace(/'/g, "\\'");
+                    const safeText = text.replace(/</g,'&lt;').replace(/>/g,'&gt;');
+                    const time = n.timestamp ? new Date(Number(n.timestamp)).toLocaleString() : '—';
+                    return `<div class="p-3 bg-gray-900/70 rounded-xl border border-gray-800 flex items-start justify-between gap-3">
+                        <div class="min-w-0"><p class="text-white text-sm break-words">${safeText}</p><p class="text-gray-500 text-[10px] mt-1">${time}</p></div>
+                        <button type="button" onclick="deleteNotification('${safeId}')" class="shrink-0 px-3 py-1.5 bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white rounded-lg text-xs font-bold">Delete</button>
+                    </div>`;
+                }).join('');
+            } catch (error) {
+                console.error('Notification history error:', error);
+                box.innerHTML = `<p class="text-rose-400 text-xs">Unable to load notifications: ${String(error?.message || error)}</p>`;
+            }
+        };
+
+        window.deleteNotification = async function(notificationId) {
+            if (!notificationId) return;
+            if (!confirm('Delete this notification?')) return;
+            try {
+                await epFetch('/api/admin/notifications/' + encodeURIComponent(notificationId), { method: 'DELETE' });
+                await loadNotificationHistory();
+                alert('Notification deleted successfully.');
+            } catch (error) {
+                console.error('Notification delete error:', error);
+                alert('Error deleting notification: ' + (error?.message || error));
+            }
+        };
+
+
+        /*
+         * ============================================================
+         * BROADCAST TOP REFERRER
+         * ============================================================
+         */
+
+        window.broadcastTopReferrerAlert =
+            async function() {
+
+                if (!db) return;
+
+
+                if (
+                    !cachedTopReferrerText ||
+                    cachedTopReferrerText.includes(
+                        'No active'
+                    )
+                ) {
+
+                    alert(
+                        'No top referrer found to broadcast yet!'
+                    );
+
+                    return;
+                }
+
+
+                const message =
+                    `🌟 Star Performer: ${cachedTopReferrerText} Keep up the great work!`;
+
+
+                try {
+
+                    await epFetch('/api/admin/notifications', {
+                        method: 'POST',
+                        body: JSON.stringify({ message })
+                    });
+
+
+                    alert(
+                        'Top Referrer broadcasted successfully!'
+                    );
+
+
+                } catch (error) {
+
+                    alert(
+                        'Error broadcasting: ' +
+                        error.message
+                    );
+
+                }
+
+            };
+
+
+        /*
+         * ============================================================
+         * ADMIN LOGIN
+         *
+         * USER ID AND PASSWORD UNCHANGED
+         * ============================================================
+         */
+
+        window.handleLogin = async function() {
+            const userId = document.getElementById('admin-user').value.trim();
+            const password = document.getElementById('admin-pass').value.trim();
+            if (userId !== 'Mannat44' || password !== 'Saini') {
+                alert('Galat User ID ya Password!');
+                return;
+            }
+            try {
+                // Establish the real backend admin session for the platform
+                // admin (UM0001), then load the live MySQL data with it.
+                const session = await fetch(EP_API + '/api/admin/panel-login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ userId, password })
+                }).then(async r => ({ status: r.status, data: await r.json().catch(() => ({})) }));
+                if (session.status !== 200 || !session.data.token) {
+                    alert('Admin session failed: ' + (session.data.error || ('HTTP ' + session.status)));
+                    return;
+                }
+                try { localStorage.setItem('earningpay_admin_token', String(session.data.token)); } catch (e) {}
+                const ok = await fetchAllData();
+                if (!ok) return;
+                document.getElementById('login-modal').style.display = 'none';
+                if (typeof window.loadSupportSettings === 'function') window.loadSupportSettings();
+                if (typeof window.loadNotificationHistory === 'function') window.loadNotificationHistory();
+            } catch (error) {
+                console.error('Admin API login error:', error);
+                alert('Admin panel API connection failed: ' + (error?.message || error));
+            }
+        };
+
+        /*
+         * ============================================================
+         * LOGOUT
+         * ============================================================
+         */
+
+        window.handleLogout = function() {
+
+            try { localStorage.removeItem('earningpay_admin_token'); } catch (e) {}
+
+            if (auth) {
+                auth.signOut().catch(error => console.warn('Firebase sign-out error:', error));
+            }
+
+            document
+                .getElementById(
+                    'login-modal'
+                )
+                .style.display =
+                'flex';
+
+
+            document
+                .getElementById(
+                    'admin-user'
+                )
+                .value = '';
+
+
+            document
+                .getElementById(
+                    'admin-pass'
+                )
+                .value = '';
+
+        };
+
+
+        /*
+         * ============================================================
+         * TAB SWITCHING
+         * ============================================================
+         */
+
+        window.switchTab = function(tabName) {
+
+            [
+                'dashboard',
+                'users',
+                'agent',
+                'agent-history',
+                'support',
+                'deposits',
+                'withdrawals',
+                'commissions',
+                'settings'
+            ].forEach(t => {
+
+                document
+                    .getElementById(
+                        'tab-' + t
+                    )
+                    .classList.add(
+                        'hidden'
+                    );
+
+
+                document
+                    .getElementById(
+                        'nav-' + t
+                    )
+                    .classList.remove(
+                        'bg-gold',
+                        'text-gray-950',
+                        'font-bold',
+                        'shadow-lg',
+                        'shadow-amber-500/20'
+                    );
+
+
+                document
+                    .getElementById(
+                        'nav-' + t
+                    )
+                    .classList.add(
+                        'hover:bg-gray-800/60',
+                        'text-gray-300',
+                        'font-medium'
+                    );
+
+            });
+
+
+            document
+                .getElementById(
+                    'tab-' + tabName
+                )
+                .classList.remove(
+                    'hidden'
+                );
+
+
+            document
+                .getElementById(
+                    'nav-' + tabName
+                )
+                .classList.add(
+                    'bg-gold',
+                    'text-gray-950',
+                    'font-bold',
+                    'shadow-lg',
+                    'shadow-amber-500/20'
+                );
+
+
+            document
+                .getElementById(
+                    'nav-' + tabName
+                )
+                .classList.remove(
+                    'hover:bg-gray-800/60',
+                    'text-gray-300',
+                    'font-medium'
+                );
+
+            if (tabName === 'agent' && typeof window.renderAgentSalaryPanel === 'function') {
+                window.renderAgentSalaryPanel();
+            }
+            if (tabName === 'agent-history' && typeof window.refreshAgentSalaryHistory === 'function') {
+                window.refreshAgentSalaryHistory();
+            }
+            if (tabName === 'support' && typeof window.loadSupportSettings === 'function') {
+                window.loadSupportSettings();
+            }
+
+        };
+
+
+        /*
+         * ============================================================
+         * VIEW TEAM
+         * ============================================================
+         */
+
+        window.viewTeam = function(userId) {
+
+            const contentDiv =
+                document.getElementById(
+                    'referral-details-content'
+                );
+
+
+            contentDiv.innerHTML = '';
+
+
+            const user =
+                globalUsersCache.find(
+                    u =>
+                        String(u.id) ===
+                        String(userId)
+                );
+
+
+            if (!user) {
+
+                contentDiv.innerHTML = `
+                    <p class="text-rose-400 text-xs text-center py-6">
+                        User record not found.
+                    </p>
+                `;
+
+                document
+                    .getElementById(
+                        'referral-modal'
+                    )
+                    .classList.remove(
+                        'hidden'
+                    );
+
+                return;
+            }
+
+
+            const teamMembers =
+                getReferredTeamMembers(
+                    user,
+                    globalUsersCache
+                );
+
+
+            let htmlContent =
+                `<div class="space-y-3">`;
+
+
+            if (
+                teamMembers.length > 0
+            ) {
+
+                teamMembers.forEach(u => {
+
+                    const memberName =
+                        getUserName(u);
+
+                    const memberPhone =
+                        getUserPhone(u);
+
+                    const memberEmail =
+                        getUserEmail(u);
+
+                    const memberUid =
+                        getCustomUID(u);
+
+                    const memberDeposit =
+                        getINRDeposit(u);
+
+                    const memberUsdtDep =
+                        getUSDTDeposit(u);
+
+
+                    htmlContent += `
+
+                        <div class="p-3 bg-gray-900/90 rounded-xl border border-gray-800 flex justify-between items-center text-xs">
+
+                            <div>
+
+                                <p class="font-bold text-white text-sm">
+
+                                    ${memberName}
+
+                                    <span class="text-amber-400 font-mono font-normal">
+                                        (${memberUid})
+                                    </span>
+
+                                </p>
+
+                                <p class="text-gray-400 mt-0.5">
+                                    Phone: ${memberPhone}
+                                    |
+                                    Email: ${memberEmail}
+                                </p>
+
+                            </div>
+
+
+                            <div class="text-right space-y-0.5">
+
+                                <span class="text-emerald-400 font-bold block">
+                                    INR: ₹${memberDeposit}
+                                </span>
+
+                                <span class="text-cyan-400 font-bold block">
+                                    USDT: $${memberUsdtDep}
+                                </span>
+
+                            </div>
+
+                        </div>
+
+                    `;
+
+                });
+
+            } else {
+
+                htmlContent += `
+
+                    <p class="text-gray-500 text-xs italic text-center py-6">
+                        No users referred yet under this member.
+                    </p>
+
+                `;
+
+            }
+
+
+            htmlContent += `</div>`;
+
+
+            contentDiv.innerHTML =
+                htmlContent;
+
+
+            document
+                .getElementById(
+                    'referral-modal'
+                )
+                .classList.remove(
+                    'hidden'
+                );
+
+        };
+
+
+        window.closeReferralModal = function() {
+
+            document
+                .getElementById(
+                    'referral-modal'
+                )
+                .classList.add(
+                    'hidden'
+                );
+
+        };
+
+
+        /*
+         * ============================================================
+         * WITHDRAWAL DETAILS
+         * ============================================================
+         */
+
+        window.viewWithdrawalDetails =
+            function(req) {
+
+                currentSelectedWithdrawalId =
+                    req.id;
+
+
+                document
+                    .getElementById(
+                        'withdrawal-details-content'
+                    )
+                    .innerHTML = `
+
+                        <p>
+                            <strong>User ID:</strong>
+                            <span class="font-mono text-amber-400">
+                                ${req.user_id || req.uid || 'N/A'}
+                            </span>
+                        </p>
+
+                        <p>
+                            <strong>Amount:</strong>
+                            <span class="text-emerald-400 font-bold">
+                                ${String(req.currency || req.currency_type || 'INR').toUpperCase() === 'USDT' ? '$' : '₹'}${req.amount || 0} ${String(req.currency || req.currency_type || 'INR').toUpperCase()}
+                            </span>
+                        </p>
+
+                        <p><strong>Status:</strong> <span class="text-amber-400 font-bold uppercase">${req.status || 'pending'}</span></p>
+
+                        <p>
+                            <strong>Method:</strong>
+                            <span class="uppercase">
+                                ${req.method || req.method_type || 'N/A'}
+                            </span>
+                        </p>
+
+                        <p>
+                            <strong>UPI ID / Account Info:</strong>
+                            <span class="text-amber-400 font-mono">
+                                ${req.upi_id || req.account_number || req.usdt_address || 'Not Provided'}
+                            </span>
+                        </p>
+
+                        <p>
+                            <strong>IFSC / Bank Name:</strong>
+                            ${req.ifsc || req.bank_name || 'N/A'}
+                        </p>
+
+                        <p>
+                            <strong>Account Holder:</strong>
+                            ${req.account_holder || req.name || 'N/A'}
+                        </p>
+
+                    `;
+
+
+                document
+                    .getElementById(
+                        'withdrawal-modal'
+                    )
+                    .classList.remove(
+                        'hidden'
+                    );
+
+            };
+
+
+        window.closeWithdrawalModal =
+            function() {
+
+                currentSelectedWithdrawalId =
+                    null;
+
+
+                document
+                    .getElementById(
+                        'withdrawal-modal'
+                    )
+                    .classList.add(
+                        'hidden'
+                    );
+
+            };
+
+
+        /*
+         * ============================================================
+         * UPDATE WITHDRAWAL STATUS
+         * ============================================================
+         */
+
+        window.updateWithdrawalStatus =
+            async function(status) {
+
+                if (!currentSelectedWithdrawalId) return;
+
+                try {
+                    const req = globalWithdrawalsCache.find(r => String(r.id) === String(currentSelectedWithdrawalId));
+                    if (!req) throw new Error('Withdrawal request not found.');
+
+                    const currentStatus = String(req.status || 'pending').toLowerCase();
+                    if (currentStatus === 'approved' || currentStatus === 'rejected') {
+                        alert(`This withdrawal is already ${currentStatus}.`);
+                        return;
+                    }
+
+                    const uid = req.uid || req.user_id;
+                    if (!uid) throw new Error('Withdrawal user ID not found.');
+                    // Backend transition: updates the withdrawals row, refunds a
+                    // rejected/cancelled deduction once, notifies the user and
+                    // refreshes the platform counters — all in the real database.
+                    await epFetch('/api/admin/withdrawal-status', {
+                        method: 'POST',
+                        body: JSON.stringify({ id: String(currentSelectedWithdrawalId), status })
+                    });
+
+                    alert(`Withdrawal request successfully ${status}!`);
+                    closeWithdrawalModal();
+                    await fetchAllData();
+                } catch (error) {
+                    alert('Error updating withdrawal: ' + error.message);
+                }
+
+            };
+
+
+        /* ============================================================
+         * SUPPORT SETTINGS — four existing frontend links
+         * ============================================================ */
+        function splitWhatsAppValue(value){const raw=String(value||'').trim().replace(/\s+/g,'').replace(/^https?:\/\/wa\.me\//,'').replace(/^\+/,'');const known=['975','977','971','852','91','81'];const code=known.find(c=>raw.startsWith(c))||'91';return {code:'+'+code,number:raw.startsWith(code)?raw.slice(code.length):raw};}
+        window.loadSupportSettings=function(){if(!db)return;db.ref('appSettings/support').on('value',async snap=>{let v=snap.val()||{};if(!snap.exists()&&auth?.currentUser){v={whatsappNumber:'819056050721',whatsappSupport:'819056050721',whatsappChannel:'https://whatsapp.com/channel/0029Vb83jtg42Dch8OMtEi2z',telegramSupport:'https://t.me/EarningPayService1',telegramChannel:'https://t.me/EarningPay20'};try{await db.ref('appSettings/support').update({...v,updatedAt:firebase.database.ServerValue.TIMESTAMP,updatedBy:'Mannat44'});}catch(e){console.warn('Support defaults could not be migrated:',e);}}const wa=splitWhatsAppValue(v.whatsappSupport||v.whatsappNumber||'819056050721');const c=document.getElementById('support-wa-country'),n=document.getElementById('support-wa-number');if(c)c.value=wa.code;if(n)n.value=wa.number;const set=(id,val)=>{const el=document.getElementById(id);if(el)el.value=val||'';};set('support-wa-channel',v.whatsappChannel||'https://whatsapp.com/channel/0029Vb83jtg42Dch8OMtEi2z');set('support-tg-support',v.telegramSupport||'https://t.me/EarningPayService1');set('support-tg-channel',v.telegramChannel||'https://t.me/EarningPay20');const st=document.getElementById('support-settings-status');if(st)st.textContent='Saved settings loaded from Firebase';},error=>{const st=document.getElementById('support-settings-status');if(st)st.textContent='Could not read support settings: '+error.message;});};
+        window.saveSupportSettings=async function(){if(!db||!auth?.currentUser){alert('Please login to Admin again.');return;}const code=document.getElementById('support-wa-country')?.value||'+91';const number=String(document.getElementById('support-wa-number')?.value||'').replace(/\D/g,'');const waChannel=document.getElementById('support-wa-channel')?.value.trim()||'',tgSupport=document.getElementById('support-tg-support')?.value.trim()||'',tgChannel=document.getElementById('support-tg-channel')?.value.trim()||'';if(!number||!waChannel||!tgSupport||!tgChannel){alert('Please fill all four support links.');return;}try{const full=code.replace(/^\+/,'')+number;await db.ref('appSettings/support').update({whatsappNumber:full,whatsappSupport:full,whatsappChannel:waChannel,telegramSupport:tgSupport,telegramChannel:tgChannel,updatedAt:firebase.database.ServerValue.TIMESTAMP,updatedBy:'Mannat44'});const st=document.getElementById('support-settings-status');if(st)st.textContent='✓ Support settings saved';alert('Support settings saved successfully.');}catch(e){alert('Support settings save failed: '+e.message);}};
+
+        /* ============================================================
+         * AGENT APPROVAL + DAILY SALARY
+         * Admin selects the approved daily capacity at approval time.
+         * The UI reads today's progress from RTDB; payout/check stays server-side.
+         * ============================================================ */
+        const ADMIN_AGENT_DAILY_LEVELS = [10,25,40,60,80,100,150,200,500];
+        const ADMIN_AGENT_SALARY_TABLE = {
+            "INR:100": [[10,1000,250],[25,2500,600],[40,4000,1000],[60,6000,1500],[80,8000,2000],[100,10000,2500],[150,15000,3750],[200,20000,5000],[500,50000,12500]],
+            "INR:200": [[10,2000,500],[25,5000,1250],[40,8000,2000],[60,12000,3000],[80,16000,4000],[100,20000,5000],[150,30000,7500],[200,40000,10000],[500,100000,25000]],
+            "USDT:10": [[10,100,25],[25,250,60],[40,400,100],[60,600,150],[80,800,200],[100,1000,250],[150,1500,375],[200,2000,500],[500,5000,1250]],
+            "USDT:20": [[10,200,50],[25,500,125],[40,800,200],[60,1200,300],[80,1600,400],[100,2000,500],[150,3000,750],[200,4000,1000],[500,10000,2500]]
+        };
+
+        function agentPackageLabel(user) {
+            const c = String(user?.agent_currency || user?.agentCurrency || user?.activationCurrency || user?.activation_currency || user?.packageCurrency || user?.package_currency || '').toUpperCase();
+            const v = Number(user?.agent_package ?? user?.agentPackage ?? user?.activationPackageValue ?? user?.activation_package_value ?? user?.packageAmount ?? user?.package_amount ?? user?.activationPackage ?? user?.activation_package ?? 0) || 0;
+            return c && v ? `${c} ${v}` : '—';
+        }
+        function getAgentIdValue(user) { return String(user?.agent_id || user?.agentId || '').trim(); }
+        function getAgentApprovedLevel(user) {
+            const n = Number(user?.agent_daily_capacity ?? user?.agentDailyCapacity ?? user?.agent_salary_level ?? user?.agentSalaryLevel ?? 10);
+            return ADMIN_AGENT_DAILY_LEVELS.includes(n) ? n : 10;
+        }
+        function getAgentLevelSelect(user) {
+            const current = getAgentApprovedLevel(user);
+            return `<select id="agent-level-${escapeHtmlValue(user.id)}" class="px-2 py-1.5 bg-gray-900 border border-gray-700 rounded-lg text-[10px] text-white font-bold focus:outline-none focus:border-amber-500">${ADMIN_AGENT_DAILY_LEVELS.map(v => `<option value="${v}" ${v===current?'selected':''}>${v} / Day</option>`).join('')}</select>`;
+        }
+        function getAgentProgress(user) {
+            const uid = String(user?.id || '');
+            const stats = (window.__agentDailyStatsToday || {})[uid] || {};
+            return {
+                members: Number(stats.members ?? stats.member_count ?? stats.members_count ?? 0) || 0,
+                deposit: Number(stats.team_deposit ?? stats.teamDeposit ?? stats.deposit ?? stats.deposit_amount ?? 0) || 0
+            };
+        }
+        function getAgentCurrencyPackage(user) {
+            const currency = String(user?.agent_currency || user?.agentCurrency || user?.activation_currency || user?.activationCurrency || 'INR').toUpperCase();
+            const pkg = Number(user?.agent_package ?? user?.agentPackage ?? user?.activation_package ?? user?.activationPackage ?? 0) || 0;
+            return {currency, pkg};
+        }
+        function getLocalAgentSalaryStatus(user) {
+            const {currency,pkg} = getAgentCurrencyPackage(user);
+            const level = getAgentApprovedLevel(user);
+            const row = (ADMIN_AGENT_SALARY_TABLE[`${currency}:${pkg}`] || []).find(x => x[0] === level);
+            const progress = getAgentProgress(user);
+            if (!row) return {currency,pkg,level,members:progress.members,deposit:progress.deposit,targetMembers:level,targetDeposit:0,salary:0,eligible:false};
+            return {currency,pkg,level,members:progress.members,deposit:progress.deposit,targetMembers:row[0],targetDeposit:row[1],salary:row[2],eligible:progress.members >= row[0] && progress.deposit >= row[1]};
+        }
+        window.copyAdminAgentId = async function(agentId, button) {
+            const id = String(agentId || '').trim(); if (!id) return;
+            try { await navigator.clipboard.writeText(id); } catch (e) { const ta=document.createElement('textarea'); ta.value=id; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
+            if (button) { const old=button.innerHTML; button.innerHTML='✓'; setTimeout(()=>button.innerHTML=old,900); }
+        };
+        function agentApproved(user) { return user?.agent_approved === true || user?.agentApproved === true || String(user?.agent_status || user?.agentStatus || '').toLowerCase() === 'approved'; }
+        function agentStatus(user) { const raw=String(user?.agent_status || user?.agentStatus || (agentApproved(user)?'approved':'pending')).toLowerCase(); return raw==='approved'||raw==='rejected'||raw==='pending'?raw:'pending'; }
+        function todayDateKey() { const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+        function escapeHtmlValue(v) { return String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
+        async function callAdminFunction(name,data) { if(!functions) throw new Error('Firebase Functions connection failed.'); return (await functions.httpsCallable(name)(data)).data; }
+
+        window.setAgentStatus = async function(userId,status) {
+            try {
+                let dailyCapacity = null;
+                if (status === 'approved') {
+                    const select = document.getElementById('agent-level-' + String(userId));
+                    dailyCapacity = Number(select?.value || 10);
+                    if (!ADMIN_AGENT_DAILY_LEVELS.includes(dailyCapacity)) { alert('Please select a valid daily capacity.'); return; }
+                }
+                await epFetch('/api/agent/approve', {
+                    method: 'POST',
+                    body: JSON.stringify({ uid: String(userId), action: status === 'approved' ? 'approve' : 'reject', ...(status==='approved'?{ dailyCapacity }: {}) })
+                });
+                const user=globalUsersCache.find(u=>String(u.id)===String(userId));
+                if(user){ user.agent_status=status; user.agentStatus=status; user.agent_approved=status==='approved'; user.agentApproved=status==='approved'; if(status==='approved'){ user.agent_daily_capacity=dailyCapacity; user.agentDailyCapacity=dailyCapacity; user.agent_salary_level=dailyCapacity; user.agentSalaryLevel=dailyCapacity; } }
+                renderUsersTable(globalUsersCache); await renderAgentSalaryPanel();
+                alert(status==='approved'?'Agent approved successfully.':status==='rejected'?'Agent rejected successfully.':'Agent status updated.');
+            } catch(error){ console.error('Agent status error:',error); alert('Agent status update failed: '+(error?.message||error)); }
+        };
+
+        window.previewAgentSalary = async function(userId) {
+            try {
+                const r=(await epFetch('/api/admin/agent-salary/check',{method:'POST',body:JSON.stringify({uid:String(userId)})})).data||{};
+                const prefix=r.currency==='USDT'?'$':'₹';
+                alert(`Today\nApproved Level: ${r.approvedLevel || 0}\nMembers: ${r.members || 0} / ${r.targetMembers || 0}\nTeam Deposit: ${prefix}${r.teamDeposit || 0} / ${prefix}${r.targetDeposit || 0}\nSalary: ${prefix}${r.salary || 0}\nEligible: ${r.eligible?'YES':'NO'}\nAlready Paid: ${r.alreadyPaid?'YES':'NO'}`);
+                await renderAgentSalaryPanel();
+            } catch(error){ alert('Salary check failed: '+(error?.message||error)); }
+        };
+        window.payAgentSalary = async function(userId) {
+            if(!confirm('Pay today salary for this approved agent?')) return;
+            try {                const r=(await epFetch('/api/admin/agent-salary/pay',{method:'POST',body:JSON.stringify({uid:String(userId)})})).data||{};
+ alert(`Salary paid successfully: ${r.currency==='USDT'?'$':'₹'}${r.salary||0}`); await renderAgentSalaryPanel(); }
+            catch(error){ alert('Salary payment failed: '+(error?.message||error)); }
+        };
+
+        window.renderAgentSalaryPanel = async function() {
+            const body=document.getElementById('agent-salary-body'); if(!body)return;
+            const byId=new Map();
+            for(const u of (globalUsersCache||[])) if(u && String(u.id||'')!==ADMIN_AUTH_UID) byId.set(String(u.id),{...u});
+            for(const rec of (globalAgentRecordsCache||[])){ const uid=String(rec.user_id||rec.uid||rec.userUid||rec.userId||rec.id||''); if(!uid||uid===ADMIN_AUTH_UID)continue; const existing=byId.get(uid)||{id:uid}; byId.set(uid,{...existing,...rec,id:uid}); }
+            const candidates=Array.from(byId.values()).filter(u=>{
+                const role=String(u.role||u.userRole||u.user_type||u.userType||u.account_type||u.accountType||'').toLowerCase();
+                return u.agent_status!=null||u.agentStatus!=null||u.agent_approved===true||u.agentApproved===true||u.is_agent===true||u.isAgent===true||u.agent_package!=null||u.agentPackage!=null||u.agent_request!=null||u.agentRequest!=null||u.agent_application!=null||u.agentApplication!=null||role==='agent';
+            });
+            const pendingCount=candidates.filter(u=>agentStatus(u)==='pending').length, approvedCount=candidates.filter(u=>agentApproved(u)).length;
+            const pc=document.getElementById('agent-pending-count'),ac=document.getElementById('agent-approved-count'),tc=document.getElementById('agent-total-count');
+            if(pc)pc.textContent=String(pendingCount); if(ac)ac.textContent=String(approvedCount); if(tc)tc.textContent=String(candidates.length);
+            if(!candidates.length){body.innerHTML='<tr><td colspan="9" class="p-8 text-center text-gray-500">No agent request records found in the live Firebase database.</td></tr>';return;}
+            body.innerHTML=candidates.map(u=>{
+                const uid=escapeHtmlValue(u.id),name=escapeHtmlValue(getUserName(u)),pkg=escapeHtmlValue(agentPackageLabel(u)),st=agentStatus(u),stClass=st==='approved'?'text-emerald-400':st==='rejected'?'text-rose-400':'text-amber-400';
+                const local=getLocalAgentSalaryStatus(u), prefix=local.currency==='USDT'?'$':'₹';
+                const levelCell=`<div class="space-y-1">${getAgentLevelSelect(u)}<div class="text-[9px] text-gray-500">Target: ${local.targetMembers} / ${prefix}${local.targetDeposit}</div></div>`;
+                const membersCell=agentApproved(u)?`${local.members} / ${local.targetMembers}`:'—';
+                const depositCell=agentApproved(u)?`${prefix}${local.deposit} / ${prefix}${local.targetDeposit}`:'—';
+                const salaryCell=agentApproved(u)?`${prefix}${local.salary}<div class="text-[9px] ${local.eligible?'text-emerald-400':'text-gray-500'}">${local.eligible?'ELIGIBLE':'NOT ELIGIBLE'}</div>`:'—';
+                let actions='';
+                if(st==='approved') actions=`<button type="button" onclick="setAgentStatus('${uid}','approved')" class="px-2.5 py-1.5 bg-gold text-gray-950 rounded-lg text-[10px] font-bold">Save Level</button><button type="button" onclick="setAgentStatus('${uid}','rejected')" class="px-2.5 py-1.5 bg-rose-600/20 text-rose-300 rounded-lg text-[10px] font-bold">Reject</button><button type="button" onclick="previewAgentSalary('${uid}')" class="px-2.5 py-1.5 bg-cyan-600/20 text-cyan-300 rounded-lg text-[10px] font-bold">Check Salary</button><button type="button" id="pay-agent-${uid}" onclick="payAgentSalary('${uid}')" ${(!local.eligible)?'disabled':''} class="px-2.5 py-1.5 ${local.eligible?'bg-gold text-gray-950':'bg-gray-700 text-gray-400 opacity-50'} rounded-lg text-[10px] font-bold">Pay Salary</button><button type="button" onclick="deleteAgentRequest('${uid}')" class="px-2.5 py-1.5 bg-gray-800 text-gray-300 rounded-lg text-[10px] font-bold">Delete</button>`;
+                else if(st==='rejected') actions=`<button type="button" onclick="setAgentStatus('${uid}','approved')" class="px-2.5 py-1.5 bg-emerald-600/20 text-emerald-300 rounded-lg text-[10px] font-bold">Approve</button><button type="button" onclick="deleteAgentRequest('${uid}')" class="px-2.5 py-1.5 bg-gray-800 text-gray-300 rounded-lg text-[10px] font-bold">Delete</button>`;
+                else actions=`<button type="button" onclick="setAgentStatus('${uid}','approved')" class="px-2.5 py-1.5 bg-emerald-600/20 text-emerald-300 rounded-lg text-[10px] font-bold">Approve</button><button type="button" onclick="setAgentStatus('${uid}','rejected')" class="px-2.5 py-1.5 bg-rose-600/20 text-rose-300 rounded-lg text-[10px] font-bold">Reject</button><button type="button" onclick="deleteAgentRequest('${uid}')" class="px-2.5 py-1.5 bg-gray-800 text-gray-300 rounded-lg text-[10px] font-bold">Delete</button>`;
+                return `<tr class="border-t border-gray-800/70"><td class="p-3"><b>${name}</b><div class="text-[10px] text-gray-500 font-mono">${uid}</div></td><td class="p-3 text-cyan-300">${pkg}</td><td class="p-3">${levelCell}</td><td class="p-3"><div class="flex items-center gap-2"><span class="font-mono text-gold text-[11px]">${escapeHtmlValue(getAgentIdValue(u)||'—')}</span>${getAgentIdValue(u)?`<button type="button" onclick="copyAdminAgentId('${escapeHtmlValue(getAgentIdValue(u))}',this)" class="px-2 py-1 bg-gray-800 text-gray-300 rounded-lg text-[10px] font-bold" title="Copy Agent ID">Copy</button>`:''}</div></td><td class="p-3 ${stClass} font-bold uppercase">${st}</td><td class="p-3">${membersCell}</td><td class="p-3">${depositCell}</td><td class="p-3 text-gold font-bold">${salaryCell}</td><td class="p-3"><div class="flex flex-wrap gap-2">${actions}</div></td></tr>`;
+            }).join('');
+        };
+
+        window.deleteAgentRequest=async function(userId){if(!confirm('Delete this agent request/status? User account will not be deleted.'))return;try{await epFetch('/api/local/node?path='+encodeURIComponent('users/'+userId),{method:'PATCH',body:JSON.stringify({value:{agent_status:null,agentStatus:null,agent_approved:null,agentApproved:null,is_agent:null,isAgent:null,agent_package:null,agentPackage:null,agent_currency:null,agentCurrency:null,agent_daily_capacity:null,agentDailyCapacity:null,agent_salary_level:null,agentSalaryLevel:null}})});alert('Agent request/status deleted.');await fetchAllData();await renderAgentSalaryPanel();}catch(e){alert('Delete failed: '+(e?.message||e));}};
+        window.refreshAgentSalaryPanel=async function(){await renderAgentSalaryPanel();};
+
+        window.renderAgentSalaryHistory=function(){
+            const body=document.getElementById('agent-salary-history-body'); if(!body)return;
+            const rows=window.__agentSalaryHistoryCache||[];
+            if(!rows.length){body.innerHTML='<tr><td colspan="9" class="p-8 text-center text-gray-500">No salary history records found in Firebase yet.</td></tr>';return;}
+            body.innerHTML=rows.map(r=>{
+                const user=(globalUsersCache||[]).find(u=>String(u.id)===String(r.uid)),name=user?getUserName(user):(r.agentName||r.name||'Agent'),agentId=r.agentId||r.agent_id||(user&&getAgentIdValue(user))||'—',currency=String(r.currency||r.agent_currency||'INR').toUpperCase(),prefix=currency==='USDT'?'$':'₹',salary=Number(r.salary||r.amount||0),members=Number(r.members||r.member_count||0),deposit=Number(r.teamDeposit||r.team_deposit||r.deposit||0),level=Number(r.approvedLevel||r.agent_daily_capacity||r.agentDailyCapacity||r.agent_salary_level||r.agentSalaryLevel||0)||'—',status=r.paid===true||String(r.status||'').toLowerCase()==='paid'?'PAID':String(r.status||'RECORDED').toUpperCase();
+                return `<tr class="border-t border-gray-800/70"><td class="p-4 text-xs text-gray-300">${escapeHtmlValue(r.date||'—')}</td><td class="p-4"><b>${escapeHtmlValue(name)}</b><div class="text-[10px] text-gray-500 font-mono">${escapeHtmlValue(r.uid||'')}</div></td><td class="p-4 text-gold font-mono text-xs">${escapeHtmlValue(agentId)}</td><td class="p-4 text-cyan-300 text-xs">${escapeHtmlValue(String(r.package||r.agent_package||'—'))}</td><td class="p-4 text-amber-300 font-bold">${escapeHtmlValue(level)}</td><td class="p-4">${members}</td><td class="p-4">${prefix}${deposit}</td><td class="p-4 text-gold font-bold">${prefix}${salary}</td><td class="p-4 ${status==='PAID'?'text-emerald-400':'text-gray-300'} font-bold text-xs">${escapeHtmlValue(status)}</td></tr>`;
+            }).join('');
+        };
+        window.refreshAgentSalaryHistory=async function(){if(typeof window.renderAgentSalaryHistory==='function')window.renderAgentSalaryHistory();};
+
+        /*
+         * ============================================================
+         * DASHBOARD BALANCE CONTROL
+         * ============================================================
+         */
+
+        window.modifyBalanceDashboard = async function(currencyType, amount, action) {
+
+            const selectedUserId = document.getElementById('target-user').value;
+            const targetField = document.getElementById('dashboard-target-field').value;
+            if (!selectedUserId) { alert('Please select a valid target user!'); return; }
+
+            const user = globalUsersCache.find(u => String(u.id) === String(selectedUserId));
+            if (!user) { alert('Selected user was not found in the live database.'); return; }
+
+            const updates = {};
+            const isAdd = action === 'add';
+            const roundUsdt = v => Number(Number(v).toFixed(4));
+
+            if (currencyType === 'INR') {
+                if (targetField === 'balance') {
+                    const current = getINRBalance(user);
+                    const next = isAdd ? current + Number(amount) : Math.max(0, current - Number(amount));
+                    // Write both supported field names so every existing page stays compatible.
+                    updates.balance = next;
+                    updates.balance_inr = next;
+                } else {
+                    const current = getINRDeposit(user);
+                    const next = isAdd ? current + Number(amount) : Math.max(0, current - Number(amount));
+                    updates.totaldeposit = next;
+                    updates.total_deposit = next;
+                }
+            } else {
+                if (targetField === 'balance') {
+                    const current = getUSDTBalance(user);
+                    const next = roundUsdt(isAdd ? current + Number(amount) : Math.max(0, current - Number(amount)));
+                    updates.balance_usdt = next;
+                } else {
+                    const current = getUSDTDeposit(user);
+                    const next = roundUsdt(isAdd ? current + Number(amount) : Math.max(0, current - Number(amount)));
+                    updates.total_usdt_deposit = next;
+                }
+            }
+
+            try {
+                await epFetch('/api/admin/adjust-funds', {
+                    method: 'POST',
+                    body: JSON.stringify({ uid: String(selectedUserId), field: targetField, currency: currencyType, action, amount: Number(amount) })
+                });
+                alert('Successfully updated funds for user!');
+                await fetchAllData();
+            } catch (error) {
+                console.error('Manual fund update error:', error);
+                alert('Error updating user funds: ' + (error?.message || error));
+            }
+        };
+
+        /* ============================================================
+         * AGREED EARNINGPAY ADMIN ENHANCEMENTS
+         * Live RTDB display only; no visual/layout changes.
+         * ============================================================ */
+        (function(){
+            const VIP_CUSTOM_UID = 'UM0001';
+            const VIP_AUTH_UID = 'j7E5y8stfGgt2iOoY6zSZnxEBF53';
+            const REWARD_MILESTONE = 15;
+            const PRINCIPAL_MILESTONE = 30;
+            const num = v => Number(v) || 0;
+            const txt = v => v == null ? '' : String(v).trim();
+            const customUidOf = u => txt(u?.custom_uid || u?.customUID || u?.user_id || u?.userid);
+            const authUidOf = u => txt(u?.auth_id || u?.authUid || u?.firebase_uid || u?.id);
+            const codeOf = u => txt(u?.referral_code || u?.referralCode || u?.ref_code || u?.refCode || u?.invite_code || u?.inviteCode);
+            const inrDep = u => num(u?.total_deposit ?? u?.totaldeposit ?? u?.totalDeposit ?? u?.deposit ?? u?.inr_deposit);
+            const usdtDep = u => num(u?.total_usdt_deposit ?? u?.totalUsdtDeposit ?? u?.usdt_deposit ?? u?.usdtDeposit);
+            const activationCurrency = u => txt(u?.activation_currency || u?.activationCurrency || u?.package_currency || u?.packageCurrency || u?.currency).toUpperCase();
+            const activationValue = u => num(
+                u?.activation_package ??
+                u?.activationPackage ??
+                u?.activationPackageValue ??
+                u?.activation_package_value ??
+                u?.packageAmount ??
+                u?.package_amount ??
+                u?.activation_amount
+            );
+
+            function rate(u){
+                // VIP founder/admin is permanently 60%.
+                if (customUidOf(u) === VIP_CUSTOM_UID || authUidOf(u) === VIP_AUTH_UID) return 0.60;
+
+                // No activation/package = 0%, regardless of any default/stale commission field.
+                const c = activationCurrency(u), v = activationValue(u);
+                if (v <= 0 || !c) return 0;
+
+                // For an activated account, a saved permanent rate has priority.
+                const storedRaw = u?.permanentCommissionRate ?? u?.permanent_commission_rate;
+                if (storedRaw !== undefined && storedRaw !== null && storedRaw !== '') {
+                    const stored = num(storedRaw);
+                    if (stored > 0) return stored > 1 ? stored / 100 : stored;
+                }
+
+                // Package rate fallback.
+                if (c === 'INR') return v === 100 ? 0.50 : v === 200 ? 0.60 : 0;
+                if (c === 'USDT') return v === 10 ? 0.50 : v === 20 ? 0.60 : 0;
+                return 0;
+            }
+
+            function direct(u){
+                const members = getReferredTeamMembers(u, globalUsersCache || []);
+                return Array.isArray(members) ? members : [];
+            }
+            function activeDirect(u){ return direct(u).filter(x => inrDep(x) > 0 || usdtDep(x) > 0); }
+            function earning(u,names){ for(const k of names) if(u?.[k] !== undefined) return num(u[k]); return 0; }
+
+            function renderAgreement(){
+                const U = globalUsersCache || [];
+                let active = 0, unlocked = 0;
+                U.forEach(u => {
+                    const a = activeDirect(u).length;
+                    active += a;
+                    if (a >= PRINCIPAL_MILESTONE) unlocked++;
+                });
+
+                const e = document.getElementById('rule-direct-active'); if(e) e.textContent = active;
+                const r = document.getElementById('principal-unlock-count'); if(r) r.textContent = unlocked;
+
+                const cb = document.getElementById('commission-users-body');
+                if(!cb) return;
+                cb.innerHTML = U.map(u => {
+                    const d = direct(u), a = activeDirect(u), rr = rate(u);
+                    const c = activationCurrency(u), v = activationValue(u);
+                    const name = txt(u.name || u.full_name || u.username) || 'Unnamed';
+                    const displayUid = customUidOf(u) || txt(u.custom_uid || u.uid || u.id);
+                    return `<tr class="border-t border-gray-800/70"><td class="p-4"><b>${name}</b><div class="text-xs text-gray-500 font-mono">${displayUid}</div></td><td class="p-4 text-xs font-bold ${c ? (c === 'USDT' ? 'text-cyan-300' : 'text-emerald-300') : 'text-gray-500'}">${c && v > 0 ? c + ' · ' + v : '—'}</td><td class="p-4 text-amber-400 font-bold">${Math.round(rr*100)}%</td><td class="p-4">${d.length}</td><td class="p-4 text-emerald-400 font-bold">${a.length}/${PRINCIPAL_MILESTONE}</td><td class="p-4">₹${earning(u,['todayearning','todayEarning','today_earning']).toFixed(2)}</td><td class="p-4">₹${earning(u,['monthlyearning','monthlyEarning','monthly_earning']).toFixed(2)}</td><td class="p-4 text-gold">₹${earning(u,['totalearning','totalEarning','total_earning']).toFixed(2)}</td></tr>`;
+                }).join('');
+
+                // Commission record count is the live RTDB commission count, not a guessed user field sum.
+                const cc = document.getElementById('commission-count');
+                if (cc && typeof globalCommissionRecordCount === 'number') cc.textContent = globalCommissionRecordCount;
+            }
+
+            window.renderAgreement = renderAgreement;
+            const oldRender = window.renderUsersTable;
+            window.renderUsersTable = function(data){ oldRender(data); renderAgreement(); };
+            window.addEventListener('load', () => setTimeout(renderAgreement, 300));        })();
+
+        /*
+         * ============================================================
+         * SUPPORT SETTINGS — Node.js + MySQL backend
+         * (loaded on admin login; reads/writes the real support_settings row)
+         * ============================================================ */
+        window.loadSupportSettings = async function() {
+            const st = document.getElementById('support-settings-status');
+            try {
+                const payload = await epFetch('/api/admin/support-settings', { cache: 'no-store' });
+                const v = (payload && payload.data) || {};
+                const wa = splitWhatsAppValue(v.whatsappSupport || v.whatsappNumber || '819056050721');
+                const c = document.getElementById('support-wa-country');
+                const n = document.getElementById('support-wa-number');
+                if (c) c.value = wa.code;
+                if (n) n.value = wa.number;
+                const set = (id, val) => { const el = document.getElementById(id); if (el) el.value = val || ''; };
+                set('support-wa-channel', v.whatsappChannel || 'https://whatsapp.com/channel/0029Vb83jtg42Dch8OMtEi2z');
+                set('support-tg-support', v.telegramSupport || 'https://t.me/EarningPayService1');
+                set('support-tg-channel', v.telegramChannel || 'https://t.me/EarningPay20');
+                if (st) st.textContent = 'Saved settings loaded from MySQL';
+            } catch (error) {
+                if (st) st.textContent = 'Could not read support settings: ' + (error?.message || error);
+            }
+        };
+        window.saveSupportSettings = async function() {
+            const st = document.getElementById('support-settings-status');
+            try {
+                const code = document.getElementById('support-wa-country')?.value || '+91';
+                const number = String(document.getElementById('support-wa-number')?.value || '').replace(/\D/g, '');
+                const waChannel = String(document.getElementById('support-wa-channel')?.value || '').trim();
+                const tgSupport = String(document.getElementById('support-tg-support')?.value || '').trim();
+                const tgChannel = String(document.getElementById('support-tg-channel')?.value || '').trim();
+                if (!number || !waChannel || !tgSupport || !tgChannel) {
+                    alert('Please fill all four support links.');
+                    return;
+                }
+                const full = code.replace(/^\+/, '') + number;
+                await epFetch('/api/admin/support-settings', {
+                    method: 'PUT',
+                    body: JSON.stringify({ whatsapp: full, telegram: tgSupport, whatsappChannel: waChannel, telegramChannel: tgChannel })
+                });
+                if (st) st.textContent = '✓ Support settings saved';
+                alert('Support settings saved successfully.');
+            } catch (error) {
+                alert('Support settings save failed: ' + (error?.message || error));
+            }
+        };
+
+    </script>
+
+</body>
+</html>

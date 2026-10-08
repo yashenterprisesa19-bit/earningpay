@@ -540,10 +540,106 @@
     </style>
 
     <!-- Firebase JS SDK -->
-    <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
-</head>
+    <script>window.EP_API_BASE=window.EP_API_BASE||(/^https?:$/.test(location.protocol)?location.origin:"http://localhost:3000");</script><script>(function(){
+
+  // Local Node/MySQL adapter (same shim as Home/Profile/Login/Product/index):
+  // the Team page reads the signed-in user's real database record and the
+  // server-computed team statistics instead of the remote Firebase project.
+  const API=(window.EP_API_BASE||'http://localhost:3000')+'/api/local';
+  const ROOT_API=(window.EP_API_BASE||'http://localhost:3000')+'/api';
+  const AUTH_KEY='earningpay_local_auth';
+  const listeners=new Map();
+
+  function jsonFetch(url,opt){
+    const options=Object.assign({headers:{'Content-Type':'application/json'}},opt||{});
+    options.headers=Object.assign({},options.headers||{});
+    try{
+      const saved=JSON.parse(localStorage.getItem(AUTH_KEY)||'null');
+      if(saved&&saved.token&&!options.headers.Authorization) options.headers.Authorization='Bearer '+saved.token;
+    }catch(e){}
+    return fetch(url,options).then(async r=>{
+      const d=await r.json().catch(()=>({}));
+      if(!r.ok){ const err=new Error(d.error||d.message||('HTTP '+r.status)); if(d.code) err.code=d.code; throw err; }
+      return d;
+    });
+  }
+  function enc(s){return encodeURIComponent(String(s||'').replace(/^\/+|\/+$/g,''));}
+  function pathJoin(a,b){return [a,b].filter(Boolean).join('/').replace(/\/+/g,'/');}
+  class Snap{
+    constructor(value,key){this._v=value;this.key=key||null;}
+    exists(){return this._v!==undefined&&this._v!==null;}
+    val(){return this._v===undefined?null:this._v;}
+    forEach(cb){if(!this._v||typeof this._v!=='object')return false;for(const k of Object.keys(this._v)){if(cb(new Snap(this._v[k],k))===true)break;}return false;}
+  }
+  async function read(path,opts){return jsonFetch(API+'/node?path='+enc(path)+(opts?'&'+opts:''));}
+  async function write(path,method,value){return jsonFetch(API+'/node?path='+enc(path),{method,body:JSON.stringify({value})});}
+  class Ref{
+    constructor(path){this.path=String(path||'').replace(/^\/+|\/+$/g,'');}
+    child(p){return new Ref(pathJoin(this.path,p));}
+    once(event){return read(this.path).then(d=>new Snap(d.value,this.path.split('/').pop()||null));}
+    on(event,cb){
+      if(event!=='value')return this;
+      const id=this.path+'|'+Math.random();
+      const run=()=>read(this.path).then(d=>cb(new Snap(d.value,this.path.split('/').pop()||null))).catch(console.error);
+      listeners.set(id,{path:this.path,run});run();
+      const timer=setInterval(run,2000);listeners.get(id).timer=timer;return this;
+    }
+    off(){for(const [id,x] of listeners){if(x.path===this.path){clearInterval(x.timer);listeners.delete(id);}}}
+    update(v){return write(this.path,'PATCH',v);}
+    set(v){return write(this.path,'PUT',v);}
+    remove(){return write(this.path,'DELETE',null);}
+    push(v){
+      const key='-local-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8);
+      const r=this.child(key);
+      return v===undefined?Promise.resolve(r):r.set(v).then(()=>r);
+    }
+  }
+  function query(refObj,...constraints){
+    const r=new Ref(refObj.path);r._query=constraints;
+    r.once=(event)=>{
+      const q=constraints.map(c=>c&&c.__q).filter(Boolean);let qs='';
+      for(const c of q){if(c.type==='orderByChild')qs+='&orderByChild='+enc(c.key);if(c.type==='equalTo')qs+='&equalTo='+enc(c.value);}
+      return read(r.path,qs.slice(1)).then(d=>new Snap(d.value,r.path.split('/').pop()||null));
+    };
+    return r;
+  }
+  const orderByChild=key=>({__q:{type:'orderByChild',key}});
+  const equalTo=value=>({__q:{type:'equalTo',value}});
+
+  async function authRegister(email,password){return jsonFetch(ROOT_API+'/auth/register',{method:'POST',body:JSON.stringify({email,password})});}
+  async function authLogin(email,password){return jsonFetch(ROOT_API+'/auth/login',{method:'POST',body:JSON.stringify({email,password})});}
+  function userFrom(d){return d&&d.uid?Object.assign({email:d.email||'',emailVerified:true},d):null;}
+  let currentUser=null;
+  try{const s=localStorage.getItem(AUTH_KEY);if(s)currentUser=userFrom(JSON.parse(s));}catch(e){}
+  const authListeners=[];
+  function notify(){authListeners.forEach(fn=>{try{fn(currentUser)}catch(e){console.error(e);}});}
+  const auth={
+    get currentUser(){return currentUser;},
+    onAuthStateChanged(a,b){const fn=typeof a==='function'?a:(typeof b==='function'?b:null);if(!fn)return()=>{};authListeners.push(fn);setTimeout(()=>{try{fn(currentUser)}catch(e){console.error(e)}},0);return()=>{const i=authListeners.indexOf(fn);if(i>=0)authListeners.splice(i,1);};},
+    authStateReady(){return Promise.resolve(currentUser);},
+    setPersistence(){return Promise.resolve();},
+    signOut(){currentUser=null;localStorage.removeItem(AUTH_KEY);notify();return Promise.resolve();}
+  };
+  async function createUserWithEmailAndPassword(a,email,password){const d=await authRegister(email,password);currentUser=userFrom(d);localStorage.setItem(AUTH_KEY,JSON.stringify(currentUser));notify();return {user:currentUser};}
+  async function signInWithEmailAndPassword(a,email,password){const d=await authLogin(email,password);currentUser=userFrom(d);localStorage.setItem(AUTH_KEY,JSON.stringify(currentUser));notify();return {user:currentUser};}
+  function initializeApp(c){return {config:c};}
+  function getAuth(){return auth;}
+  function getDatabase(){return {ref:(p)=>new Ref(p)};}
+  async function runTransaction(r,updateFn){
+    const snap=await r.once('value');const next=updateFn(snap.val());
+    await r.set(next);return {committed:true,snapshot:new Snap(next,r.path.split('/').pop()||null)};
+  }
+  window.EP={initializeApp,getAuth,getDatabase,ref:(db,p)=>new Ref(p),get:(r)=>r.once('value'),onValue:(r,cb)=>r.on('value',cb),set:(r,v)=>r.set(v),update:(r,v)=>r.update(v),push:(r,v)=>r.push(v),remove:(r)=>r.remove(),query,orderByChild,equalTo,setPersistence(){return Promise.resolve();},browserLocalPersistence:{},onAuthStateChanged:auth.onAuthStateChanged.bind(auth),createUserWithEmailAndPassword,signInWithEmailAndPassword,signOut:auth.signOut.bind(auth),runTransaction};
+  window.EP_LOCAL_API=ROOT_API;
+  window.jsonFetch=jsonFetch;
+  window.ROOT_API=ROOT_API;
+  function firebaseAuth(){return auth;}
+  firebaseAuth.Auth={Persistence:{LOCAL:'local',SESSION:'session',NONE:'none'}};
+  window.firebase={apps:[],initializeApp(c){this.apps.length?this.apps[0]:this.apps.push(initializeApp(c));return this.apps[0]},
+    auth:firebaseAuth,database(){return getDatabase()},
+    app(){return {functions:()=>({httpsCallable:(n)=>null})}}};
+
+})();</script></head>
 
 <body>
 
@@ -598,7 +694,7 @@
 
         <div class="referral-section">
 
-            <div class="referral-title">Your Referral Link</div>
+            <div class="referral-title" style="margin-top:14px;">Your Referral Link</div>
 
             <div class="link-box">
                 <div class="link-text" id="refLink">Loading...</div>
@@ -780,7 +876,7 @@
 
         </a>
 
-        <a href="product.html"
+        <a href="Product.html"
            class="nav-item">
 
             <i class="fas fa-cubes"></i>
@@ -791,7 +887,7 @@
 
         </a>
 
-        <a href="team.html"
+        <a href="Team.html"
            class="nav-item active">
 
             <i class="fas fa-users"></i>
@@ -802,7 +898,7 @@
 
         </a>
 
-        <a href="profile.html"
+        <a href="Profile.html"
            class="nav-item">
 
             <i class="fas fa-user-circle"></i>
@@ -837,7 +933,12 @@
 
         const BIP_ADMIN_UID = 'j7E5y8stFGgt2iOoY6zSZnxEBF53';
         const BIP_ADMIN_CODE = 'UM0001';
-        const REFERRAL_LINK_BASE = 'https://earninh-pay.netlify.app/?ref=';
+        const REFERRAL_LINK_BASE = (/^https?:$/.test(location.protocol) ? location.origin : (window.EP_API_BASE || 'http://localhost:3000')) + '/?ref=';
+        // Canonical production referral link (Section 4): the link STORED on the
+        // user's record always points at the production domain. The displayed /
+        // copied link above stays origin-based so preview & testing URLs keep
+        // working exactly as before; on production both are identical.
+        const PRODUCTION_REFERRAL_BASE = 'https://earningpay.in/?ref=';
 
         let usersListenerRef = null;
         let referralUserListenerRef = null;
@@ -1047,7 +1148,7 @@
                     referral_locked: true,
                     referral_verified: true,
                     referral_status: 'verified',
-                    referral_link: REFERRAL_LINK_BASE + encodeURIComponent(code)
+                    referral_link: PRODUCTION_REFERRAL_BASE + encodeURIComponent(code)
                 });
 
                 await db.ref('referralCodeIndex/' + code).set({
@@ -1065,11 +1166,75 @@
         function renderReferralLink(refCode) {
             const safeCode = String(refCode || '').trim().toUpperCase();
             const el = document.getElementById('refLink');
-            if (safeCode && (safeCode === BIP_ADMIN_CODE || /^MU\d{5}[A-Z]$/.test(safeCode))) {
+            const codeEl = document.getElementById('refCode');
+            const valid = !!(safeCode && (safeCode === BIP_ADMIN_CODE || /^MU\d{5}[A-Z]$/.test(safeCode)));
+            if (codeEl) codeEl.innerText = valid ? safeCode : '—';
+            if (valid) {
                 el.innerText = REFERRAL_LINK_BASE + encodeURIComponent(safeCode);
             } else {
                 // Do not leave the UI permanently stuck on Loading...
                 el.innerText = 'Referral code unavailable';
+            }
+        }
+
+        // ============================================================
+        // LIVE TEAM STATISTICS (database-backed via /api/team/:uid)
+        // The server recomputes Direct / Indirect / Active / Total from the
+        // referral relationships, so the page never shows static counters.
+        // ============================================================
+
+        function getLocalToken() {
+            try {
+                const saved = JSON.parse(localStorage.getItem('earningpay_local_auth') || 'null');
+                return (saved && saved.token) ? String(saved.token) : '';
+            } catch (e) {
+                return '';
+            }
+        }
+
+        function apiBase() {
+            return window.EP_API_BASE || (/^https?:$/.test(location.protocol) ? location.origin : 'http://localhost:3000');
+        }
+
+        async function loadLiveTeamStats(uid) {
+            if (!uid) return;
+            try {
+                const token = getLocalToken();
+                const res = await fetch(apiBase() + '/api/team/' + encodeURIComponent(uid), {
+                    headers: token ? { Authorization: 'Bearer ' + token } : {}
+                });
+                if (!res.ok) return;
+                const data = await res.json();
+                if (data && data.success !== false) {
+                    updateTeamUI(numeric(data.directTotal), numeric(data.indirectTotal), numeric(data.teamTotal), numeric(data.directActive));
+                }
+            } catch (e) {
+                console.warn('Live team stats:', e);
+            }
+        }
+
+        let teamStatsEventSource = null;
+        function setupTeamStatsRealtime(uid) {
+            loadLiveTeamStats(uid);
+            if (teamStatsEventSource) return;
+            const token = getLocalToken();
+            if (!token) return;
+            try {
+                // The SSE stream accepts the session token via ?token= and
+                // pushes registration / settlement / team change events.
+                teamStatsEventSource = new EventSource(apiBase() + '/api/realtime/stream?token=' + encodeURIComponent(token));
+                teamStatsEventSource.onmessage = function (event) {
+                    try {
+                        const data = JSON.parse(event.data);
+                        if (!data || !data.type) return;
+                        if (data.type === 'settlement.completed' || data.type === 'user.created' ||
+                            data.type === 'data.changed' || String(data.type).indexOf('agent.') === 0) {
+                            loadLiveTeamStats(uid);
+                        }
+                    } catch (e) {}
+                };
+            } catch (e) {
+                console.warn('Team SSE:', e);
             }
         }
 
@@ -1403,6 +1568,7 @@
                 initReferralSystem();
                 setupTeamRealtime();
                 setupNotifications(user.uid);
+                setupTeamStatsRealtime(user.uid);
             } else {
                 fallbackLocalReferral();
             }

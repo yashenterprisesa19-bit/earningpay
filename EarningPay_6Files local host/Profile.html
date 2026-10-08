@@ -22,7 +22,7 @@ setPersistence(auth,browserLocalPersistence).catch(console.warn);
 function setText(id,value){const el=document.getElementById(id);if(el&&value!==undefined&&value!==null)el.innerText=String(value)}
 function cleanPhone(d){return d.phone||d.mobile||d.mobileNumber||d.phoneNumber||''}
 function cleanName(d){return d.name||`${d.firstName||d.first_name||''} ${d.lastName||d.last_name||''}`.trim()||'Member User'}
-function cleanNickname(d){return d.nickname||d.user_nickname||'@member'}
+function cleanNickname(d){if(d.nickname||d.user_nickname)return d.nickname||d.user_nickname;const h=String(d.email||'').split('@')[0].toLowerCase().replace(/[^a-z0-9._-]/g,'');return h?'@'+h:'@member'}
 
 async function ensureCustomUid(authUid,current){
   if(authUid===ADMIN_UID) return ADMIN_CUSTOM_UID;
@@ -47,6 +47,8 @@ function populateSavedData(d){
   if(document.getElementById('bankAccount')) document.getElementById('bankAccount').value=bank.account||'';
   if(document.getElementById('bankIfsc')) document.getElementById('bankIfsc').value=bank.ifsc||'';
   if(document.getElementById('bankUpi')) document.getElementById('bankUpi').value=d.upiId||d.upi_id||'';
+  const uqr=d.upi_qr||d.upiQr||'';
+  if(uqr){const q=document.getElementById('upiQrPreview');if(q){q.src=uqr;q.style.display='block'}}
   if(document.getElementById('usdtAddress')) document.getElementById('usdtAddress').value=d.usdtAddress||d.usdt_address||'';
   const qr=d.usdtQrCode||d.usdt_qr_code||'';
   if(qr){const q=document.getElementById('usdtQrPreview');if(q){q.src=qr;q.style.display='block'}}
@@ -140,6 +142,9 @@ window.requestAgentApplication=async function(){
       agentApplicationAt:now
     };
     await update(ref(db,'users/'+auth.currentUser.uid),agentUpdates);
+    // Also register the application on the server so the admin can review it.
+    try{ await jsonFetch(ROOT_API+'/agent/apply',{method:'POST',body:JSON.stringify({})}); }
+    catch(e){ console.warn('Agent application record:',e.message||e); }
     window.closeAgentCapacityModal();
     if(b)b.textContent='Application Pending';
     alert('Agent application submitted successfully.');
@@ -182,22 +187,20 @@ async function loadCurrentProfile(user){
     updateRankCard(referralCount,starCount,storedLevel);
   }catch(err){
     console.error('Profile load:',err);
-    // Keep cached profile visible if the API is temporarily unavailable.
+    // Surface the failure instead of silently leaving loading placeholders.
     const cachedUid=localStorage.getItem('user_uid');
-    if(!document.getElementById('userName')?.innerText || document.getElementById('userName')?.innerText==='Loading...'){
-      setText('userName',localStorage.getItem('user_name')||'Member User');
-    }
-    if(!document.getElementById('userPhone')?.innerText || document.getElementById('userPhone')?.innerText==='+91 ---------'){
-      setText('userPhone',localStorage.getItem('user_phone')||'');
-    }
+    setText('userName',localStorage.getItem('user_name')||'Unable to load profile');
+    setText('userPhone',localStorage.getItem('user_phone')||'Unable to load phone number');
     setText('userNickname',localStorage.getItem('user_nickname')||'@member');
-    if(cachedUid) setText('userUid',cachedUid);
+    setText('userUid',cachedUid||'Unavailable');
+    const errEl=document.getElementById('profileLoadError');
+    if(errEl){errEl.style.display='block';errEl.textContent='Could not load profile data: '+(err&&err.message?err.message:'Unknown error');}
   }
 }
 
 onAuthStateChanged(auth,user=>{
   if(!user){
-    window.location.href='login.html';
+    window.location.href='Login.html';
     return;
   }
   loadCurrentProfile(user);
@@ -225,7 +228,7 @@ onAuthStateChanged(auth,user=>{
 nav{position:fixed;bottom:25px;left:50%;transform:translateX(-50%);width:min(90%,410px);max-width:410px;background:rgba(20,20,20,.8);backdrop-filter:blur(20px);border-radius:20px;padding:12px 24px;display:flex;justify-content:space-around;align-items:center;border:1px solid rgba(212,175,55,.2);box-shadow:0 15px 30px rgba(0,0,0,.5);z-index:10;box-sizing:border-box}.nav-item{text-align:center;color:#8C8C8C;transition:color .3s;cursor:pointer;text-decoration:none}.nav-item.active,.nav-item:hover{color:#D4AF37}.nav-item i{font-size:20px;margin-bottom:6px;display:block}.nav-label{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:1px}
  @media(max-width:380px){.container{padding:20px 16px}.logo{font-size:24px;letter-spacing:2px}.header-icons{gap:14px}.header-icons .icon{font-size:19px}.profile-card{padding:16px}.nav-label{font-size:10px}.nav-item i{font-size:20px}nav{width:90%;padding:12px 18px;bottom:25px}}
 </style>
-<script>window.EP_API_BASE="http://localhost:3000";</script><script>(function(){
+<script>window.EP_API_BASE=window.EP_API_BASE||(/^https?:$/.test(location.protocol)?location.origin:"http://localhost:3000");</script><script>(function(){
 
   const API=(window.EP_API_BASE||'http://localhost:3000')+'/api/local';
   const ROOT_API=(window.EP_API_BASE||'http://localhost:3000')+'/api';
@@ -325,7 +328,7 @@ nav{position:fixed;bottom:25px;left:50%;transform:translateX(-50%);width:min(90%
   function notify(){authListeners.forEach(fn=>{try{fn(currentUser)}catch(e){console.error(e);}});}
   const auth={
     get currentUser(){return currentUser;},
-    onAuthStateChanged(fn){authListeners.push(fn);setTimeout(()=>fn(currentUser),0);return()=>{const i=authListeners.indexOf(fn);if(i>=0)authListeners.splice(i,1);};},
+    onAuthStateChanged(a,b){const fn=typeof a==='function'?a:(typeof b==='function'?b:null);if(!fn)return()=>{};authListeners.push(fn);setTimeout(()=>{try{fn(currentUser)}catch(e){console.error(e)}},0);return()=>{const i=authListeners.indexOf(fn);if(i>=0)authListeners.splice(i,1);};},
     authStateReady(){return Promise.resolve(currentUser);},
     setPersistence(){return Promise.resolve();},
     signOut(){currentUser=null;localStorage.removeItem(AUTH_KEY);notify();return Promise.resolve();}
@@ -360,6 +363,11 @@ nav{position:fixed;bottom:25px;left:50%;transform:translateX(-50%);width:min(90%
     const snap=await r.once('value');const next=updateFn(snap.val());
     await r.set(next);return {committed:true,snapshot:new Snap(next,r.path.split('/').pop()||null)};
   }
+  async function changePassword(uid,password,oldPassword){
+    return jsonFetch(ROOT_API+'/auth/change-password',{
+      method:'POST',body:JSON.stringify({uid,password,oldPassword})
+    });
+  }
   function getFunctions(){return {__local:true};}
   function httpsCallable(functions,name){
     return async data=>{
@@ -377,6 +385,10 @@ nav{position:fixed;bottom:25px;left:50%;transform:translateX(-50%);width:min(90%
     resetPassword,changePassword};
   window.EP=EP;
   window.EP_LOCAL_API=ROOT_API;
+  // The profile module script runs in its own scope: expose the API helpers so
+  // loadCurrentProfile can fetch the real database record via /api/auth/me.
+  window.jsonFetch=jsonFetch;
+  window.ROOT_API=ROOT_API;
   window.firebase={apps:[],initializeApp(c){this.apps.length?this.apps[0]:this.apps.push(initializeApp(c));return this.apps[0]},
     auth(){return auth},database(){return getDatabase()},
     app(){return {functions:()=>({httpsCallable:(n)=>httpsCallable(null,n)})}}};
@@ -386,8 +398,8 @@ nav{position:fixed;bottom:25px;left:50%;transform:translateX(-50%);width:min(90%
 <div class="ambient-bubble bubble-1"></div><div class="ambient-bubble bubble-2"></div>
 <div class="container">
 <header><div class="logo">EarningPay</div><div class="header-icons"><i class="fas fa-headset icon" onclick="openModal('supportModal')" title="Support"></i><i class="fas fa-bell icon" onclick="openModal('notificationModal')" title="Notifications"></i></div></header>
-<div class="section-title">My Profile</div>
-<div class="profile-card"><div class="profile-avatar-wrapper"><div class="profile-avatar" id="avatarContainer"><i class="fas fa-user" id="defaultUserIcon"></i><img id="userPhoto" src="" alt="Profile Photo" style="display:none"></div><label for="imageUpload" class="avatar-upload-btn" title="Upload Photo"><i class="fas fa-camera"></i></label><input type="file" id="imageUpload" accept="image/*" style="display:none" onchange="uploadProfilePhoto(event)"></div><div class="profile-info"><h3 id="userName">Loading...</h3><div class="profile-nickname" id="userNickname">@nickname</div><p><span>UID: <strong id="userUid"></strong></span><button class="copy-btn" onclick="copyUid()" title="Copy UID"><i class="fas fa-copy"></i></button></p><span id="userPhone">+91 ---------</span></div></div>
+<div class="section-title">My Profile</div>  <div id="profileLoadError" style="display:none;font-size:11px;color:#f87171;margin:-16px 0 16px;"> </div>
+  <div class="profile-card"><div class="profile-avatar-wrapper"><div class="profile-avatar" id="avatarContainer"><i class="fas fa-user" id="defaultUserIcon"></i><img id="userPhoto" src="" alt="Profile Photo" style="display:none"></div><label for="imageUpload" class="avatar-upload-btn" title="Upload Photo"><i class="fas fa-camera"></i></label><input type="file" id="imageUpload" accept="image/*" style="display:none" onchange="uploadProfilePhoto(event)"></div><div class="profile-info"><h3 id="userName">Loading...</h3><div class="profile-nickname" id="userNickname">@nickname</div><p><span>UID: <strong id="userUid"></strong></span><button class="copy-btn" onclick="copyUid()" title="Copy UID"><i class="fas fa-copy"></i></button></p><span id="userPhone">+91 ---------</span></div></div>
 
 <div class="agent-profile-card" style="margin:14px 0 18px;padding:16px;border:1px solid rgba(212,175,55,.28);border-radius:16px;background:linear-gradient(135deg,rgba(212,175,55,.10),rgba(255,255,255,.025));box-shadow:0 8px 24px rgba(0,0,0,.18);">
   <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
@@ -442,12 +454,12 @@ nav{position:fixed;bottom:25px;left:50%;transform:translateX(-50%);width:min(90%
 <div class="menu-item" onclick="openModal('withdrawHistoryModal')"><div class="menu-left"><i class="fas fa-file-invoice-dollar"></i><span>Withdrawal History</span></div><i class="fas fa-chevron-right"></i></div>
 <div class="menu-item" onclick="openModal('passwordModal')"><div class="menu-left"><i class="fas fa-key"></i><span>Change Password</span></div><i class="fas fa-chevron-right"></i></div>
 </div><button class="btn-logout" onclick="handleLogout()">Logout</button></div>
-<nav><a href="home.html" class="nav-item"><i class="fas fa-home"></i><div class="nav-label">Home</div></a><a href="product.html" class="nav-item"><i class="fas fa-cubes"></i><div class="nav-label">Product</div></a><a href="team.html" class="nav-item"><i class="fas fa-users"></i><div class="nav-label">Team</div></a><a href="profile.html" class="nav-item active"><i class="fas fa-user-circle"></i><div class="nav-label">Profile</div></a></nav>
+<nav><a href="Home.html" class="nav-item"><i class="fas fa-home"></i><div class="nav-label">Home</div></a><a href="Product.html" class="nav-item"><i class="fas fa-cubes"></i><div class="nav-label">Product</div></a><a href="Team.html" class="nav-item"><i class="fas fa-users"></i><div class="nav-label">Team</div></a><a href="Profile.html" class="nav-item active"><i class="fas fa-user-circle"></i><div class="nav-label">Profile</div></a></nav>
 <div id="supportModal" class="modal"><div class="modal-content"><i class="fas fa-times close-modal" onclick="closeModal('supportModal')"></i><div class="modal-title">Customer Support</div><div class="support-list"><a href="https://wa.me/819056050721" target="_blank" class="support-item"><i class="fab fa-whatsapp"></i><div><b>WhatsApp Support</b><div style="font-size:10px;color:#888">Contact Support</div></div></a><a href="https://t.me/EarningPayService_bot" target="_blank" class="support-item"><i class="fab fa-telegram-plane"></i><div><b>Telegram Support</b><div style="font-size:10px;color:#888">Contact Support</div></div></a></div></div></div>
 <div id="notificationModal" class="modal"><div class="modal-content"><i class="fas fa-times close-modal" onclick="closeModal('notificationModal')"></i><div class="modal-title">Notifications</div><div id="notificationContainer" class="history-list"><div class="history-item"><div><strong>Welcome to EarningPay!</strong><p style="font-size:10px;color:#aaa">Your account is fully active and secured.</p></div></div></div></div></div>
 <div id="nicknameModal" class="modal"><div class="modal-content"><i class="fas fa-times close-modal" onclick="closeModal('nicknameModal')"></i><div class="modal-title">Set Nickname</div><form onsubmit="saveNickname(event)"><div class="form-group"><label>Enter Nickname</label><input type="text" id="inputNickname" placeholder="e.g. RoyalGamer" required></div><button class="btn-submit">Save Nickname</button></form></div></div>
 <div id="bankModal" class="modal"><div class="modal-content"><i class="fas fa-times close-modal" onclick="closeModal('bankModal')"></i><div class="modal-title">Add Bank Details</div><form onsubmit="saveBank(event)"><div class="form-group"><label>Bank Name</label><input id="bankName" required></div><div class="form-group"><label>Account Holder Name</label><input id="bankHolder" required></div><div class="form-group"><label>Bank Account Number</label><input id="bankAccount" required></div><div class="form-group"><label>IFSC Code</label><input id="bankIfsc" required></div><div class="limit-info">* Withdrawal Limit: Min ₹700 - Max ₹50,000 / day</div><button class="btn-submit">Save Bank Details</button></form></div></div>
-<div id="upiModal" class="modal"><div class="modal-content"><i class="fas fa-times close-modal" onclick="closeModal('upiModal')"></i><div class="modal-title">Add UPI Details</div><form onsubmit="saveUpi(event)"><div class="form-group"><label>UPI ID</label><input id="bankUpi" placeholder="example@upi" required></div><div class="limit-info">* Withdrawal Limit: Min ₹700 - Max ₹50,000 / day</div><button class="btn-submit">Save UPI ID</button></form></div></div>
+<div id="upiModal" class="modal"><div class="modal-content"><i class="fas fa-times close-modal" onclick="closeModal('upiModal')"></i><div class="modal-title">Add UPI Details</div><form onsubmit="saveUpi(event)"><div class="form-group"><label>UPI ID</label><input id="bankUpi" placeholder="example@upi" required></div><div class="form-group qr-upload"><label>Upload UPI QR Code</label><input type="file" id="upiQrUpload" accept="image/png,image/jpeg,image/webp" onchange="previewUpiQr(event)"><img id="upiQrPreview" class="qr-preview" alt="UPI QR Preview"></div><div class="limit-info">* Withdrawal Limit: Min ₹700 - Max ₹50,000 / day</div><button class="btn-submit">Save UPI ID</button></form></div></div>
 <div id="usdtModal" class="modal"><div class="modal-content"><i class="fas fa-times close-modal" onclick="closeModal('usdtModal')"></i><div class="modal-title">Add USDT Address</div><form onsubmit="saveUsdt(event)"><div class="form-group"><label>USDT Address (TRC20 ONLY)</label><input id="usdtAddress" placeholder="Paste TRC20 Wallet Address" required></div><div class="form-group qr-upload"><label>Upload USDT QR Code (TRC20)</label><input type="file" id="usdtQrUpload" accept="image/png,image/jpeg,image/webp" onchange="previewUsdtQr(event)"><img id="usdtQrPreview" class="qr-preview" alt="USDT TRC20 QR Preview"></div><div class="limit-info">* Network: TRC20 only<br>* Minimum Withdrawal Limit: 10 USDT</div><button class="btn-submit">Save USDT Address</button></form></div></div>
 <div id="payHistoryModal" class="modal"><div class="modal-content"><i class="fas fa-times close-modal" onclick="closeModal('payHistoryModal')"></i><div class="modal-title">Payment History</div><div id="payHistoryList" class="history-list"></div></div></div>
 <div id="withdrawHistoryModal" class="modal"><div class="modal-content"><i class="fas fa-times close-modal" onclick="closeModal('withdrawHistoryModal')"></i><div class="modal-title">Withdrawal History</div><div id="withdrawHistoryList" class="history-list"></div></div></div>
@@ -476,7 +488,37 @@ function uploadProfilePhoto(e){const f=e.target.files[0];if(!f)return;const r=ne
 async function saveUserFields(fields,success,msg){const fb=getFirebase();if(!fb||!fb.auth.currentUser){alert('Please login again.');return}try{await fb.update(fb.ref(fb.db,'users/'+fb.auth.currentUser.uid),fields);alert(success);closeModal(msg)}catch(e){console.error(e);alert('Unable to save. Please try again.')}}
 async function saveNickname(e){e.preventDefault();const v=document.getElementById('inputNickname').value.trim(),n=v.startsWith('@')?v:'@'+v;localStorage.setItem('user_nickname',n);document.getElementById('userNickname').innerText=n;await saveUserFields({nickname:n,user_nickname:n},'Nickname updated successfully!','nicknameModal')}
 async function saveBank(e){e.preventDefault();const d={bankName:bankName.value,holder:bankHolder.value,account:bankAccount.value,ifsc:bankIfsc.value};localStorage.setItem('user_bank',JSON.stringify(d));await saveUserFields({bankDetails:d},'Bank details saved successfully!','bankModal')}
-async function saveUpi(e){e.preventDefault();const v=bankUpi.value.trim();localStorage.setItem('user_upi',v);await saveUserFields({upiId:v},'UPI ID saved successfully!','upiModal')}
+async function saveUpi(e){
+  e.preventDefault();
+  const v=bankUpi.value.trim();
+  localStorage.setItem('user_upi',v);
+  const file=document.getElementById('upiQrUpload')?.files?.[0];
+  // Persist the user's own UPI details on their users row (upi_id + upi_qr).
+  if(!file){
+    await saveUserFields({upi_id:v},'UPI ID saved successfully!','upiModal');
+    return;
+  }
+  const r=new FileReader();
+  r.onload=async()=>{
+    const qr=String(r.result||'');
+    localStorage.setItem('user_upi_qr',qr);
+    await saveUserFields({upi_id:v,upi_qr:qr},'UPI ID + QR saved successfully!','upiModal');
+  };
+  r.onerror=()=>alert('Could not read the selected image. Please try again.');
+  r.readAsDataURL(file);
+}
+function previewUpiQr(e){
+  const f=e.target.files[0];
+  const q=document.getElementById('upiQrPreview');
+  if(!f){if(q){q.removeAttribute('src');q.style.display='none'}return;}
+  const ok=['image/png','image/jpeg','image/jpg','image/webp'];
+  if(!ok.includes(f.type)){alert('Invalid file type. Please upload a PNG, JPG or WebP image.');e.target.value='';return;}
+  if(f.size>1500000){alert('QR image is too large. Maximum allowed size is 1.5 MB.');e.target.value='';return;}
+  const r=new FileReader();
+  r.onload=x=>{if(q){q.src=x.target.result;q.style.display='block'}};
+  r.onerror=()=>alert('Could not read the selected image. Please try again.');
+  r.readAsDataURL(f);
+}
 async function saveUsdt(e){
 e.preventDefault();
 const v=document.getElementById('usdtAddress').value.trim();
@@ -484,11 +526,11 @@ const file=document.getElementById('usdtQrUpload')?.files?.[0];
 localStorage.setItem('user_usdt',v);
 if(!file){
  const existing=localStorage.getItem('user_usdt_qr')||'';
- await saveUserFields({usdtAddress:v,usdtNetwork:'TRC20',...(existing?{usdtQrCode:existing}: {})},'USDT TRC20 details saved successfully!','usdtModal');
+ await saveUserFields({usdt_address:v,usdt_network:'TRC20',...(existing?{usdt_qr_code:existing}: {})},'USDT TRC20 details saved successfully!','usdtModal');
  return;
 }
 const r=new FileReader();
-r.onload=async()=>{const qr=r.result;localStorage.setItem('user_usdt_qr',qr);await saveUserFields({usdtAddress:v,usdtNetwork:'TRC20',usdtQrCode:qr},'USDT TRC20 address + QR saved successfully!','usdtModal')};
+r.onload=async()=>{const qr=r.result;localStorage.setItem('user_usdt_qr',qr);await saveUserFields({usdt_address:v,usdt_network:'TRC20',usdt_qr_code:qr},'USDT TRC20 address + QR saved successfully!','usdtModal')};
 r.onerror=()=>alert('Unable to read QR image. Please try again.');
 r.readAsDataURL(file);
 }
@@ -548,13 +590,83 @@ if(String(newPass.value||'').length<6){alert('New password must be at least 6 ch
 const fb=getFirebase();
 if(!fb?.auth?.currentUser){alert('Please login again.');return}
 try{
-  await window.EP.changePassword(fb.auth.currentUser.uid,newPass.value);
+  await window.EP.changePassword(fb.auth.currentUser.uid,newPass.value,oldPass.value);
   alert('Password changed successfully.');
   closeModal('passwordModal');
 }catch(err){console.error(err);alert(err?.message||'Unable to change password.');}
 }
-function loadHistoryData(){const p=JSON.parse(localStorage.getItem('user_payments')||'[]'),w=JSON.parse(localStorage.getItem('user_withdrawals')||'[]');payHistoryList.innerHTML=p.length?p.map(x=>`<div class="history-item"><div><strong>Deposit ₹${x.amount}</strong><p style="font-size:10px;color:#aaa">${x.date}</p></div><div class="history-status">${x.status}</div></div>`).join(''):'<p style="font-size:12px;text-align:center;color:#888;padding:15px">No payment history found.</p>';withdrawHistoryList.innerHTML=w.length?w.map(x=>`<div class="history-item"><div><strong>Withdrawal ${x.type==='usdt'?'$'+x.amount+' USDT':'₹'+x.amount}</strong><p style="font-size:10px;color:#aaa">${x.date}</p></div><div class="history-status">${x.status}</div></div>`).join(''):'<p style="font-size:12px;text-align:center;color:#888;padding:15px">No withdrawal history found.</p>'}
-async function handleLogout(){if(!confirm('Are you sure you want to logout?'))return;try{const fb=getFirebase();if(fb)await fb.signOut(fb.auth);else localStorage.removeItem('user_session')}catch(e){console.error(e)}localStorage.removeItem('user_session');localStorage.removeItem('userEmail');window.location.href='login.html'}
+function formatHistoryDate(v){const n=Number(v);if(!n)return '';const ms=n<1e12?n*1000:n;const d=new Date(ms);return isNaN(d.getTime())?'':d.toLocaleString()}
+function paymentPackageLabel(p){const amt=Number(p.package_amount)||0,cur=String(p.currency||'INR').toUpperCase();if(cur==='USDT')return amt===20?'USDT Pro':(amt===10?'USDT Starter':'USDT Package');return amt===200?'Basic Pack':(amt===100?'Starter Pack':'Package')}
+function formatPaymentDate(v){
+  if(v===undefined||v===null||v==='')return '';
+  const n=Number(v);
+  if(n&&!isNaN(n))return formatHistoryDate(n);
+  const d=new Date(String(v).replace(' ','T'));
+  return isNaN(d.getTime())?'':d.toLocaleString();
+}
+function renderPaymentRows(rows){
+  payHistoryList.innerHTML=rows.length?rows.map(p=>{
+    const cur=String(p.currency||'INR').toUpperCase();
+    const amt=cur==='USDT'?('$'+Number(p.package_amount)):('₹'+Number(p.package_amount));
+    const status=String(p.status||'pending');
+    const st=status.toLowerCase();
+    const color=(st==='settled'||st==='success'||st==='completed'||st==='approved'||st==='paid')?'#34d399':((st==='pending'||st==='processing')?'#f5c542':'#f87171');
+    const id=p.payment_id||p.transaction_id||'';
+    const date=formatPaymentDate(p.created_at||p.settled_at);
+    return `<div class="history-item"><div><strong>${paymentPackageLabel(p)} — ${amt} ${cur}</strong><p style="font-size:10px;color:#aaa">${date}${id?' • '+id:''}</p></div><div class="history-status" style="color:${color}">${status}</div></div>`;
+  }).join(''):'<p style="font-size:12px;text-align:center;color:#888;padding:15px">No payment history found.</p>';
+}
+function renderPaymentHistory(){
+  // Payment history is database-backed: only the signed-in user's own rows
+  // from the payments table are shown (package, amount, currency, status,
+  // date, payment ID). Local purchase records are a fallback only when the
+  // database has no rows for this user yet.
+  const local=JSON.parse(localStorage.getItem('user_payments')||'[]');
+  const fb=getFirebase();
+  const authUid=(fb&&fb.auth.currentUser&&fb.auth.currentUser.uid)||'';
+  const myUid=localStorage.getItem('user_uid')||'';
+  const renderLocal=()=>renderPaymentRows(local.map(x=>({package_amount:x.amount,currency:x.currency||'INR',status:x.status||'pending',created_at:x.date,payment_id:x.payment_id||x.transaction_id||''})));
+  if(!fb||(!authUid&&!myUid)){renderLocal();return;}
+  try{
+    fb.ref(fb.db,'payments').on('value',snap=>{
+      const map=(snap&&snap.val())||{};
+      const rows=Object.keys(map).map(k=>map[k]).filter(p=>{const pu=String(p.uid||p.user_id||'');return pu&&(pu===myUid||pu===authUid)});
+      rows.sort((a,b)=>(Number(b.id||0)-Number(a.id||0))||String(b.created_at||'').localeCompare(String(a.created_at||'')));
+      if(rows.length)renderPaymentRows(rows);
+      else renderLocal();
+    });
+  }catch(e){console.error('Payment history:',e);renderLocal();}
+}
+function renderWithdrawHistory(rows){
+  withdrawHistoryList.innerHTML=rows.length?rows.map(x=>{
+    const isUsdt=String(x.currency||'').toUpperCase()==='USDT'||x.type==='usdt';
+    const amt=isUsdt?('$'+Number(x.amount)+' USDT'):('₹'+Number(x.amount));
+    const status=String(x.status||'pending');
+    const st=status.toLowerCase();
+    const color=(st==='pending')?'#f5c542':(st==='approved'||st==='completed'||st==='paid'||st==='success'?'#34d399':'#f87171');
+    const target=x.upi_id||x.usdt_address||x.account_number||'';
+    const detail=[x.method||'',target].filter(Boolean).join(' • ');
+    return `<div class="history-item"><div><strong>Withdrawal ${amt}</strong><p style="font-size:10px;color:#aaa">${formatHistoryDate(x.created_at)}${detail?' • '+detail:''}</p></div><div class="history-status" style="color:${color}">${status}</div></div>`;
+  }).join(''):'<p style="font-size:12px;text-align:center;color:#888;padding:15px">No withdrawal history found.</p>'}
+function loadHistoryData(){
+  renderPaymentHistory();
+  const fb=getFirebase();
+  const authUid=(fb&&fb.auth.currentUser&&fb.auth.currentUser.uid)||'';
+  const myUid=localStorage.getItem('user_uid')||'';
+  const fallback=()=>{const w=JSON.parse(localStorage.getItem('user_withdrawals')||'[]');renderWithdrawHistory(w)};
+  if(!fb||(!authUid&&!myUid)){fallback();return;}
+  const renderFromMap=map=>{
+    const rows=Object.keys(map||{}).map(k=>map[k]).filter(w=>{const wu=String(w.uid||w.user_id||'');return wu&&(wu===myUid||wu===authUid)});
+    rows.sort((a,b)=>Number(b.created_at||0)-Number(a.created_at||0));
+    renderWithdrawHistory(rows);
+  };
+  try{
+    // DB-backed withdrawal history: the realtime shim polls the withdrawals
+    // table every 2s, so admin status changes appear without a page refresh.
+    fb.ref(fb.db,'withdrawals').on('value',snap=>{renderFromMap((snap&&snap.val())||{})});
+  }catch(e){console.error('Withdrawal history:',e);fallback();}
+}
+async function handleLogout(){if(!confirm('Are you sure you want to logout?'))return;try{const fb=getFirebase();if(fb)await fb.signOut(fb.auth);else localStorage.removeItem('user_session')}catch(e){console.error(e)}localStorage.removeItem('user_session');localStorage.removeItem('userEmail');window.location.href='Login.html'}
 document.addEventListener('DOMContentLoaded',()=>{
   const cachedName=localStorage.getItem('user_name');
   const cachedPhone=localStorage.getItem('user_phone');

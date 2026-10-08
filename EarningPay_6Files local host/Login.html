@@ -454,7 +454,7 @@
             }
         }
     </style>
-<script>window.EP_API_BASE="http://localhost:3000";</script><script>(function(){
+<script>window.EP_API_BASE=window.EP_API_BASE||(/^https?:$/.test(location.protocol)?location.origin:"http://localhost:3000");</script><script>(function(){
 
   const API=(window.EP_API_BASE||'http://localhost:3000')+'/api/local';
   const ROOT_API=(window.EP_API_BASE||'http://localhost:3000')+'/api';
@@ -534,7 +534,7 @@
   function notify(){authListeners.forEach(fn=>{try{fn(currentUser)}catch(e){console.error(e);}});}
   const auth={
     get currentUser(){return currentUser;},
-    onAuthStateChanged(fn){authListeners.push(fn);setTimeout(()=>fn(currentUser),0);return()=>{const i=authListeners.indexOf(fn);if(i>=0)authListeners.splice(i,1);};},
+    onAuthStateChanged(a,b){const fn=typeof a==='function'?a:(typeof b==='function'?b:null);if(!fn)return()=>{};authListeners.push(fn);setTimeout(()=>{try{fn(currentUser)}catch(e){console.error(e)}},0);return()=>{const i=authListeners.indexOf(fn);if(i>=0)authListeners.splice(i,1);};},
     authStateReady(){return Promise.resolve(currentUser);},
     setPersistence(){return Promise.resolve();},
     signOut(){currentUser=null;localStorage.removeItem(AUTH_KEY);notify();return Promise.resolve();}
@@ -942,10 +942,14 @@ loginForm.addEventListener('submit', async (e) => {
                 const storedAuthId =
                     profile.auth_id || profile.authId || profile.auth_uid || profile.uid || '';
 
+                const sessionAuthId =
+                    user.authUid || user.auth_uid || '';
+
 
                 if (
                     storedAuthId &&
-                    storedAuthId !== user.uid
+                    storedAuthId !== user.uid &&
+                    storedAuthId !== sessionAuthId
                 ) {
 
                     await signOut(auth);

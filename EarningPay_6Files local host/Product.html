@@ -635,21 +635,18 @@
                 const resultData = backendResult?.data || {};
 
                 if (resultData.settled === true) {
-                    const displayAmount = type === "USDT" ? `$${amount} USDT` : `₹${Number(amount)}`;
-
-                    alert(
-                        "Payment Successful!\n\n" +
-                        "Transaction ID: " + transactionId + "\n" +
-                        displayAmount + " has been settled by the Node.js backend." +
-                        "\nReferral commission: ₹" + Number(resultData.commission || 0).toFixed(2)
-                    );
+                    // Section 9: show only a simple user-facing confirmation.
+                    // Settlement/commission details stay internal — the existing
+                    // backend settlement logic below is unchanged.
+                    alert("Payment Successful");
 
                     window.location.href = "Home.html";
                     return;
                 }
 
                 if (resultData.duplicate === true) {
-                    alert("This payment was already processed.\n\nTransaction ID: " + transactionId);
+                    // Already settled successfully earlier — same simple message.
+                    alert("Payment Successful");
                     window.location.href = "Home.html";
                     return;
                 }
@@ -983,7 +980,7 @@
         }
     </style>
 
-    <script>window.EP_API_BASE="http://localhost:3000";</script>
+    <script>window.EP_API_BASE=window.EP_API_BASE||(/^https?:$/.test(location.protocol)?location.origin:"http://localhost:3000");</script>
     <script>
     (function(){
       const API=(window.EP_API_BASE||'http://localhost:3000')+'/api/local';
@@ -1071,7 +1068,7 @@
       function notify(){authListeners.forEach(fn=>{try{fn(currentUser)}catch(e){console.error(e);}});}
       const auth={
         get currentUser(){return currentUser;},
-        onAuthStateChanged(fn){authListeners.push(fn);setTimeout(()=>fn(currentUser),0);return()=>{const i=authListeners.indexOf(fn);if(i>=0)authListeners.splice(i,1);};},
+        onAuthStateChanged(a,b){const fn=typeof a==='function'?a:(typeof b==='function'?b:null);if(!fn)return()=>{};authListeners.push(fn);setTimeout(()=>{try{fn(currentUser)}catch(e){console.error(e)}},0);return()=>{const i=authListeners.indexOf(fn);if(i>=0)authListeners.splice(i,1);};},
         authStateReady(){return Promise.resolve(currentUser);},
         setPersistence(){return Promise.resolve();},
         signOut(){currentUser=null;localStorage.removeItem(AUTH_KEY);notify();return Promise.resolve();}
@@ -1269,11 +1266,11 @@
             <i class="fas fa-cubes"></i>
             <div class="nav-label">Product</div>
         </a>
-        <a href="team.html" class="nav-item">
+        <a href="Team.html" class="nav-item">
             <i class="fas fa-users"></i>
             <div class="nav-label">Team</div>
         </a>
-        <a href="profile.html" class="nav-item">
+        <a href="Profile.html" class="nav-item">
             <i class="fas fa-user-circle"></i>
             <div class="nav-label">Profile</div>
         </a>

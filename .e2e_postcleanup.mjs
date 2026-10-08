@@ -1,0 +1,82 @@
+// Post-cleanup smoke: register, login, authenticated read, admin panel,
+// Home page "Active Users" section, and balance-mirror consistency.
+import { loadPage, textOf } from './.e2e_browser.mjs';
+import mysql from 'mysql2/promise';
+
+const BASE = process.env.BASE || 'http://127.0.0.1:3000';
+const ts = Date.now();
+let pass = 0, fail = 0;
+const check = (c, l, x) => { c ? (pass++, console.log('PASS  ' + l)) : (fail++, console.log('FAIL  ' + l + (x !== undefined ? '  ' + JSON.stringify(x) : ''))); };
+const waitMs = ms => new Promise(r => setTimeout(r, ms));
+
+async function j(method, url, body, token) {
+  const h = { 'Content-Type': 'application/json' };
+  if (token) h.Authorization = 'Bearer ' + token;
+  const r = await fetch(BASE + url, { method, headers: h, body: body ? JSON.stringify(body) : undefined });
+  const d = await r.json().catch(() => ({}));
+  return { status: r.status, d };
+}
+
+const db = await mysql.createConnection({ host: '127.0.0.1', user: 'root', database: 'earningpay_local', decimalNumbers: true });
+const one = async (sql, p = []) => { const [r] = await db.query(sql, p); return r[0]; };
+
+// 1. Register a fresh user on the empty DB
+const email = `postclean${ts}@test.local`;
+let r = await j('POST', '/api/auth/register', { email, password: 'pass1234', name: 'Post Cleanup', phone: '9876543210' });
+check(r.status === 200 && r.d.token && r.d.uid, 'register works on cleaned DB', r);
+const uid = r.d.uid;
+const tok = r.d.token;
+
+// 2. Login with the same credentials
+r = await j('POST', '/api/auth/login', { email, password: 'pass1234' });
+check(r.status === 200 && !!r.d.token, 'login works after cleanup', r.status);
+
+// 3. Authenticated read (Home data) works for the fresh user
+r = await j('GET', '/api/auth/me', null, tok);
+check(r.status === 200 && !!r.d.user, 'authenticated user read works', r);
+
+// 4. Admin panel login + all-data sees exactly UM0001 + the new user
+r = await j('POST', '/api/admin/panel-login', { userId: 'Mannat44', password: 'Saini' });
+check(r.status === 200 && r.d.token, 'admin panel-login works', r.status);
+const ATOK = r.d.token;
+r = await j('GET', '/api/admin/all-data', null, ATOK);
+check(r.status === 200 && r.d.success, 'admin all-data works', r.status);
+const users = (r.d.data || {}).users || [];
+const dbUserCount = Number((await one('SELECT COUNT(*) AS n FROM users')).n);
+check(users.length === dbUserCount, 'all-data user count matches the database', { api: users.length, db: dbUserCount });
+check(users.some(u => u.uid === 'UM0001') && users.some(u => u.uid === uid), 'both UIDs present', users.map(u => u.uid));
+
+// 5. Balance-mirror consistency across the whole users table
+const [rows] = await db.query('SELECT uid, balance, balance_inr, balance_usdt, totaldeposit, total_deposit FROM users');
+const USDT_TO_INR = 100;
+let mirrorOk = true;
+for (const u of rows) {
+  const b = Number(u.balance || 0);
+  if (u.balance_inr != null && Number(u.balance_inr) !== b) { mirrorOk = false; console.log('  mirror mismatch balance_inr', u.uid, u.balance_inr, b); }
+  if (u.balance_usdt != null && Math.abs(Number(u.balance_usdt) - b / USDT_TO_INR) > 0.001) { mirrorOk = false; console.log('  mirror mismatch balance_usdt', u.uid, u.balance_usdt, b); }
+  if (u.total_deposit != null && Number(u.total_deposit) !== Number(u.totaldeposit || 0)) { mirrorOk = false; console.log('  mirror mismatch total_deposit', u.uid, u.total_deposit, u.totaldeposit); }
+}
+check(mirrorOk, 'all balance/deposit mirrors consistent', rows.length);
+
+// 6. Home page in jsdom: Active Users section renders from live data
+const reg2 = await j('POST', '/api/auth/register', { email: `postcleanhome${ts}@test.local`, password: 'pass1234', name: 'Home Viewer', phone: '9876543211' });
+const p = await loadPage('Home.html', { token: reg2.d.token, user: { uid: reg2.d.uid, authUid: reg2.d.authUid, email: `postcleanhome${ts}@test.local` }, waitMs: 4000 });
+const w = p.window;
+const bodyText = w.document.body.textContent || '';
+check(!(w.__MODULE_ERRORS__ || []).length, 'Home.html no module errors', (w.__MODULE_ERRORS__ || []).slice(0, 2));
+check(p.pageErrors.length === 0, 'Home.html no page errors', p.pageErrors.slice(0, 2));
+const activeLabel = /active\s*users/i.test(bodyText);
+check(activeLabel, 'Home shows Active Users section');
+// The Active Users value lives in #platform-active-users (BEFORE the label)
+// and is polled from the backend every 2s by the local Ref shim.
+const activeEl = textOf(w, 'platform-active-users');
+const wdEl = textOf(w, 'platform-total-withdrawals');
+console.log('--- platform-active-users:', JSON.stringify(activeEl), '| platform-total-withdrawals:', JSON.stringify(wdEl));
+check(activeEl != null, 'Active Users element exists', activeEl);
+check(/^\d[\d,]*$/.test(String(activeEl || '').trim()), 'Active Users shows a live number', activeEl);
+check(wdEl != null && /₹|USDT/.test(String(wdEl)), 'Total Withdrawals shows a live amount', wdEl);
+p.dom.window.close();
+
+console.log(`\nRESULT: ${pass} passed, ${fail} failed`);
+await db.end();
+process.exit(fail ? 1 : 0);
