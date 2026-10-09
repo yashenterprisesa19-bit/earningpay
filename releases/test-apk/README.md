@@ -7,8 +7,8 @@
 | Build date | 2026-10-09 |
 | Package | `com.earningpay.app` |
 | Min / target SDK | Android 8.0 (API 26) / API 34 |
-| File | `EarningPay-TEST-v1.0.0.apk` (17,627,496 bytes ≈ 16.8 MB) |
-| SHA-256 | `55edd6949bd3f089203fbc7fb5e93456c86c001cd3fd72010b809d5dcd888fdf` |
+| File | `EarningPay-TEST-v1.0.0.apk` (17,837,670 bytes ≈ 17.0 MB) |
+| SHA-256 | `3fc3acbc3fe4bbad760b8eb681e6bf9c632c80639e0f856e04dfd33143ff4fa9` |
 
 ## Backend / test environment
 
