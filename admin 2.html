@@ -2348,7 +2348,7 @@ const ADMIN_AUTH_UID = 'j7E5y8stfGgt2iOoY6zSZnxEBF53';
         window.handleLogin = async function() {
             const userId = document.getElementById('admin-user').value.trim();
             const password = document.getElementById('admin-pass').value.trim();
-            if (userId !== 'Mannat44' || password !== 'Saini') {
+            if (!userId || !password) {
                 alert('Galat User ID ya Password!');
                 return;
             }

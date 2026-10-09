@@ -4490,7 +4490,7 @@
 
                     "Minimum Withdrawal",
 
-                    `Minimum withdrawal ${minimum} ${currencyLabel} hai.`
+                    `Minimum withdrawal is ${minimum} ${currencyLabel}.`
 
                 );
 
@@ -4505,7 +4505,7 @@
 
                     "Maximum Withdrawal",
 
-                    `Maximum withdrawal ${maximum} ${currencyLabel} hai.`
+                    `Maximum withdrawal is ${maximum} ${currencyLabel}.`
 
                 );
 
@@ -4582,7 +4582,7 @@
                     openTaskStatusModal(
                         "Withdrawal Failed",
                         data.message ||
-                        "Withdrawal request submit nahi ho saki."
+                        "Withdrawal request could not be submitted."
                     );
                     return false;
                 }
@@ -4592,7 +4592,7 @@
 
                 openTaskStatusModal(
                     "Withdrawal Failed",
-                    error?.message || "Withdrawal request submit nahi ho saki. Please try again."
+                    error?.message || "Withdrawal request could not be submitted. Please try again."
                 );
 
                 return false;
@@ -4664,7 +4664,7 @@
 
                 openTaskStatusModal(
                     "Insufficient Available Balance",
-                    `Aapka maximum available withdrawal ₹${withdrawableInr.toFixed(2)} hai.`
+                    `Your maximum available withdrawal is ₹${withdrawableInr.toFixed(2)}.`
                 );
 
                 return;
@@ -4715,8 +4715,8 @@
 
 
             openTaskStatusModal(
-                "Withdrawal Submitted",
-                "UPI withdrawal request successfully submit ho gayi hai. Status admin/backend verification ke baad update hoga.",
+                "WITHDRAWAL SUBMITTED",
+                "Your withdrawal request has been successfully submitted.\n24 hour pending withdrawal",
                 true
             );
 
@@ -4772,7 +4772,7 @@
 
                 openTaskStatusModal(
                     "Insufficient Available Balance",
-                    `Aapka maximum available withdrawal ₹${withdrawableInr.toFixed(2)} hai.`
+                    `Your maximum available withdrawal is ₹${withdrawableInr.toFixed(2)}.`
                 );
 
                 return;
@@ -4839,8 +4839,8 @@
 
 
             openTaskStatusModal(
-                "Withdrawal Submitted",
-                "Bank withdrawal request successfully submit ho gayi hai. Status admin/backend verification ke baad update hoga.",
+                "WITHDRAWAL SUBMITTED",
+                "Your withdrawal request has been successfully submitted.\n24 hour pending withdrawal",
                 true
             );
 
@@ -4901,7 +4901,7 @@
 
                 openTaskStatusModal(
                     "Insufficient Available Balance",
-                    `Aapka maximum available withdrawal ${(withdrawableInr / USDT_RATE).toFixed(2)} USDT hai.`
+                    `Your maximum available withdrawal is ${(withdrawableInr / USDT_RATE).toFixed(2)} USDT.`
                 );
 
                 return;
@@ -4961,8 +4961,8 @@
 
 
             openTaskStatusModal(
-                "Withdrawal Submitted",
-                "USDT TRC20 withdrawal request successfully submit ho gayi hai. Status admin/backend verification ke baad update hoga.",
+                "WITHDRAWAL SUBMITTED",
+                "Your withdrawal request has been successfully submitted.\n24 hour pending withdrawal",
                 true
             );
 
@@ -4977,81 +4977,9 @@
          * ==========================================================
          */
 
-        const indianPrefixes = [
-
-            '+91 98***',
-            '+91 87***',
-            '+91 70***',
-            '+91 91***',
-            '+91 94***',
-            '+91 88***'
-
-        ];
-
-
-        const intlPrefixes = [
-
-            '+1 202***',
-            '+44 79***',
-            '+971 50***',
-            '+65 91***',
-            '+61 41***',
-            '+81 90***'
-
-        ];
-
-
-        let liveWithdrawalsList = [
-
-            {
-                code: '+91 98***',
-                num: '1284',
-                amount: '₹1,500.00',
-                time: 'Just now',
-                isInr: true
-            },
-
-            {
-                code: '+1 202***',
-                num: '5920',
-                amount: '$45.00 USDT',
-                time: '1 sec ago',
-                isInr: false
-            },
-
-            {
-                code: '+91 87***',
-                num: '4410',
-                amount: '₹2,800.00',
-                time: '2 secs ago',
-                isInr: true
-            },
-
-            {
-                code: '+44 79***',
-                num: '8831',
-                amount: '$120.00 USDT',
-                time: '3 secs ago',
-                isInr: false
-            },
-
-            {
-                code: '+91 70***',
-                num: '9012',
-                amount: '₹500.00',
-                time: '4 secs ago',
-                isInr: true
-            },
-
-            {
-                code: '+971 50***',
-                num: '3319',
-                amount: '$75.00 USDT',
-                time: '5 secs ago',
-                isInr: false
-            }
-
-        ];
+        // Real data only: these feeds are filled from the authenticated
+        // database by subscribeLiveFeeds() below (fake demo entries removed).
+        let liveWithdrawalsList = [];
 
 
         /*
@@ -5062,49 +4990,7 @@
          * ==========================================================
          */
 
-        let liveDepositsList = [
-
-            {
-                code: '+91 98***',
-                num: '4321',
-                amount: '₹100.00',
-                time: 'Just now',
-                isInr: true
-            },
-
-            {
-                code: '+1 202***',
-                num: '8812',
-                amount: '$10.00 USDT',
-                time: '2 secs ago',
-                isInr: false
-            },
-
-            {
-                code: '+91 87***',
-                num: '5543',
-                amount: '₹200.00',
-                time: '4 secs ago',
-                isInr: true
-            },
-
-            {
-                code: '+44 79***',
-                num: '1092',
-                amount: '$20.00 USDT',
-                time: '6 secs ago',
-                isInr: false
-            },
-
-            {
-                code: '+91 70***',
-                num: '7765',
-                amount: '₹100.00',
-                time: '8 secs ago',
-                isInr: true
-            }
-
-        ];
+        let liveDepositsList = [];
 
 
         /*
@@ -5245,221 +5131,162 @@
 
         /*
          * ==========================================================
-         * DYNAMIC WITHDRAWALS
-         *
-         * PRESERVED.
+         * LIVE FEEDS — REAL AUTHENTICATED DATABASE
+         * ==========================================================
+         * Fake animated entries were removed. The withdrawal and
+         * deposit feeds now render genuine records read through the
+         * authenticated realtime bridge. Non-admin sessions only
+         * receive their own rows (server-scoped), and identities are
+         * masked for display. Completed/settled statuses only —
+         * pending or rejected requests never appear here.
          * ==========================================================
          */
 
-        function addDynamicWithdrawal() {
+        const FEED_COMPLETED_STATUSES = [
+            'approved', 'processed', 'completed',
+            'complete', 'success', 'paid', 'done'
+        ];
 
-            const isIndian =
-                Math.random() >
-                0.5;
+        const FEED_SETTLED_STATUSES = [
+            'settled', 'completed', 'complete',
+            'success', 'paid', 'done', 'approved'
+        ];
 
+        function feedMaskIdentity(row) {
+            const myUid = String(localStorage.getItem('user_uid') || '');
+            const rowUid = String(row.uid || row.user_id || row.userId || '');
+            const phone = String(localStorage.getItem('user_phone') || '')
+                .replace(/[^\d+]/g, '');
+            const digits = phone.replace(/\D/g, '');
 
-            let code;
+            if (rowUid && rowUid === myUid && digits.length >= 10) {
+                const cc = digits.length > 10
+                    ? '+' + digits.slice(0, digits.length - 10)
+                    : '+91';
 
-            let amount;
-
-
-            if (isIndian) {
-
-                code =
-                    indianPrefixes[
-                        Math.floor(
-                            Math.random() *
-                            indianPrefixes.length
-                        )
-                    ];
-
-
-                const randomINR =
-                    (
-                        Math.floor(
-                            Math.random() * 45
-                        ) + 5
-                    ) * 100;
-
-
-                amount =
-                    '₹' +
-                    randomINR.toFixed(2);
-
-            } else {
-
-                code =
-                    intlPrefixes[
-                        Math.floor(
-                            Math.random() *
-                            intlPrefixes.length
-                        )
-                    ];
-
-
-                const randomUSDT =
-                    Math.floor(
-                        Math.random() * 90
-                    ) + 10;
-
-
-                amount =
-                    '$' +
-                    randomUSDT.toFixed(2) +
-                    ' USDT';
-
+                return {
+                    code: cc + ' ' + digits.slice(0, 2) + '***',
+                    num: digits.slice(-4)
+                };
             }
 
-
-            const randomSuffix =
-                Math.floor(
-                    1000 +
-                    Math.random() * 9000
-                ).toString();
-
-
-            liveWithdrawalsList.unshift({
-
-                code:
-                    code,
-
-                num:
-                    randomSuffix,
-
-                amount:
-                    amount,
-
-                time:
-                    'Just now',
-
-                isInr:
-                    isIndian
-
-            });
-
-
-            if (
-                liveWithdrawalsList.length >
-                5
-            ) {
-
-                liveWithdrawalsList.pop();
-
-            }
-
-
-            renderWithdrawals();
-
+            const masked = rowUid || 'EP';
+            return {
+                code: 'UID ' + masked.slice(0, 2) + '***',
+                num: masked.slice(-2)
+            };
         }
 
+        function feedTimeLabel(ts) {
+            const t = Number(ts) || 0;
+            if (!t) return '';
 
-        /*
-         * ==========================================================
-         * DYNAMIC DEPOSITS
-         *
-         * PRESERVED.
-         * ==========================================================
-         */
+            const mins = Math.floor((Date.now() - t) / 60000);
+            if (mins < 1) return 'Just now';
+            if (mins < 60) return mins + ' min ago';
 
-        function addDynamicDeposit() {
+            const hrs = Math.floor(mins / 60);
+            if (hrs < 24) return hrs + ' hr ago';
+            return Math.floor(hrs / 24) + ' days ago';
+        }
 
-            const isIndian =
-                Math.random() >
-                0.5;
+        function feedAmountLabel(row) {
+            const amount = safeNumber(row.amount);
+            const isInr = String(row.currency || 'INR').toUpperCase() !== 'USDT';
 
+            return isInr
+                ? '₹' + amount.toFixed(2)
+                : '$' + amount.toFixed(2) + ' USDT';
+        }
 
-            let code;
-
-            let amount;
-
-
-            if (isIndian) {
-
-                code =
-                    indianPrefixes[
-                        Math.floor(
-                            Math.random() *
-                            indianPrefixes.length
-                        )
-                    ];
-
-
-                const randomINR =
-                    Math.random() >
-                    0.5
-                        ? 100
-                        : 200;
-
-
-                amount =
-                    '₹' +
-                    randomINR.toFixed(2);
-
-            } else {
-
-                code =
-                    intlPrefixes[
-                        Math.floor(
-                            Math.random() *
-                            intlPrefixes.length
-                        )
-                    ];
-
-
-                const randomUSDT =
-                    Math.random() >
-                    0.5
-                        ? 10
-                        : 20;
-
-
-                amount =
-                    '$' +
-                    randomUSDT.toFixed(2) +
-                    ' USDT';
-
+        function renderFeedEmpty(containerId, message) {
+            const container = document.getElementById(containerId);
+            if (container) {
+                container.innerHTML =
+                    '<div class="withdrawal-item">' +
+                    '<div class="user-info"><div class="user-details">' +
+                    '<div class="phone">' + message + '</div>' +
+                    '</div></div>' +
+                    '</div>';
             }
+        }
 
+        let liveFeedsSubscribed = false;
 
-            const randomSuffix =
-                Math.floor(
-                    1000 +
-                    Math.random() * 9000
-                ).toString();
+        function subscribeLiveFeeds() {
+            if (liveFeedsSubscribed) return;
+            liveFeedsSubscribed = true;
 
+            try {
+                // Completed withdrawals only (pending/rejected excluded).
+                db.ref('withdrawals').on('value', snapshot => {
+                    const map = (snapshot && snapshot.val()) || {};
 
-            liveDepositsList.unshift({
+                    liveWithdrawalsList = Object.keys(map)
+                        .map(key => map[key] || {})
+                        .filter(row =>
+                            FEED_COMPLETED_STATUSES.includes(
+                                String(row.status || '').toLowerCase()
+                            )
+                        )
+                        .sort((a, b) =>
+                            Number(b.created_at || 0) -
+                            Number(a.created_at || 0)
+                        )
+                        .slice(0, 5)
+                        .map(row => {
+                            const id = feedMaskIdentity(row);
+                            return {
+                                code: id.code,
+                                num: id.num,
+                                amount: feedAmountLabel(row),
+                                time: feedTimeLabel(row.created_at),
+                                isInr: String(row.currency || 'INR').toUpperCase() !== 'USDT'
+                            };
+                        });
 
-                code:
-                    code,
+                    if (liveWithdrawalsList.length) {
+                        renderWithdrawals();
+                    } else {
+                        renderFeedEmpty('withdrawal-list', 'No completed withdrawals yet');
+                    }
+                });
 
-                num:
-                    randomSuffix,
+                // Settled deposits / successful purchases.
+                db.ref('payments').on('value', snapshot => {
+                    const map = (snapshot && snapshot.val()) || {};
 
-                amount:
-                    amount,
+                    liveDepositsList = Object.keys(map)
+                        .map(key => map[key] || {})
+                        .filter(row =>
+                            FEED_SETTLED_STATUSES.includes(
+                                String(row.status || '').toLowerCase()
+                            )
+                        )
+                        .sort((a, b) =>
+                            Number(b.id || 0) - Number(a.id || 0)
+                        )
+                        .slice(0, 5)
+                        .map(row => {
+                            const id = feedMaskIdentity(row);
+                            return {
+                                code: id.code,
+                                num: id.num,
+                                amount: feedAmountLabel(row),
+                                time: feedTimeLabel(row.created_at || row.settled_at),
+                                isInr: String(row.currency || 'INR').toUpperCase() !== 'USDT'
+                            };
+                        });
 
-                time:
-                    'Just now',
-
-                isInr:
-                    isIndian
-
-            });
-
-
-            if (
-                liveDepositsList.length >
-                5
-            ) {
-
-                liveDepositsList.pop();
-
+                    if (liveDepositsList.length) {
+                        renderDeposits();
+                    } else {
+                        renderFeedEmpty('deposit-list', 'No deposits yet');
+                    }
+                });
+            } catch (error) {
+                console.error('Live feeds error:', error);
             }
-
-
-            renderDeposits();
-
         }
 
 
@@ -5472,6 +5299,9 @@
         renderWithdrawals();
 
         renderDeposits();
+
+        // Register the real database feed listeners once.
+        subscribeLiveFeeds();
 
         updateCountryTime();
 
@@ -5487,16 +5317,8 @@
          * ==========================================================
          */
 
-        setInterval(
-            addDynamicWithdrawal,
-            5000
-        );
-
-
-        setInterval(
-            addDynamicDeposit,
-            8000
-        );
+        // Real feeds: subscription above handles continuous updates
+        // through the realtime bridge's own polling refresh cycle.
 
     
         function openSupportChooser() {

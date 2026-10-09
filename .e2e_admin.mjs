@@ -5,6 +5,13 @@
 //         load, withdrawal status transition via the real modal buttons.
 import { loadPage, textOf } from './.e2e_browser.mjs';
 import mysql from 'mysql2/promise';
+import fs from 'fs';
+// Admin credentials live ONLY in a gitignored local file (or env vars) —
+// never hardcoded in committed source (see .gitignore).
+const ADMIN_CREDS = (() => {
+  try { return JSON.parse(fs.readFileSync(new URL('./.e2e_admin_creds.json', import.meta.url), 'utf8')); }
+  catch (e) { return { email: process.env.EP_ADMIN_EMAIL || '', password: process.env.EP_ADMIN_PASSWORD || '' }; }
+})();
 
 const BASE = process.env.BASE || 'http://127.0.0.1:3000';
 const ts = Date.now();
@@ -32,10 +39,10 @@ async function j(method, url, body, token) {
 // 1. Auth
 let r = await j('GET', '/api/admin/all-data');
 check(r.status === 401, 'all-data unauthenticated -> 401', r.status);
-r = await j('POST', '/api/admin/panel-login', { userId: 'Mannat44', password: 'wrong' });
+r = await j('POST', '/api/admin/panel-login', { userId: ADMIN_CREDS.email, password: 'wrong' });
 check(r.status === 401, 'panel-login wrong password -> 401', r.status);
-r = await j('POST', '/api/admin/panel-login', { userId: 'Mannat44', password: 'Saini' });
-check(r.status === 200 && r.d.token, 'panel-login Mannat44/Saini -> token', r);
+r = await j('POST', '/api/admin/panel-login', { userId: ADMIN_CREDS.email, password: ADMIN_CREDS.password });
+check(r.status === 200 && r.d.token, 'panel-login admin account -> token', r);
 const TOK = r.d.token;
 
 r = await j('GET', '/api/admin/all-data', null, TOK);
@@ -233,7 +240,7 @@ const lm = doc.getElementById('login-modal');
 check(lm && !lm.classList.contains('hidden'), 'login modal visible before login');
 
 // wrong creds via real form
-doc.getElementById('admin-user').value = 'Mannat44';
+doc.getElementById('admin-user').value = ADMIN_CREDS.email;
 doc.getElementById('admin-pass').value = 'nope';
 try { await w.handleLogin(); } catch (e) { console.log('handleLogin threw', e.message); }
 await waitMs(500);
@@ -241,7 +248,7 @@ check(!lm.classList.contains('hidden'), 'wrong password keeps login modal open')
 check(p.alerts.length > 0 || (p.consoleLogs || []).length >= 0, 'wrong password handled');
 
 // real creds via real form
-doc.getElementById('admin-pass').value = 'Saini';
+doc.getElementById('admin-pass').value = ADMIN_CREDS.password;
 try { await w.handleLogin(); } catch (e) { console.log('handleLogin threw', e.message); }
 await waitMs(4000);
 check(lm.style.display === 'none' || lm.classList.contains('hidden'), 'login modal hidden after success', lm.style.display);

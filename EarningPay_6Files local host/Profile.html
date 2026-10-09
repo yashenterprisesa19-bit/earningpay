@@ -666,7 +666,7 @@ function loadHistoryData(){
     fb.ref(fb.db,'withdrawals').on('value',snap=>{renderFromMap((snap&&snap.val())||{})});
   }catch(e){console.error('Withdrawal history:',e);fallback();}
 }
-async function handleLogout(){if(!confirm('Are you sure you want to logout?'))return;try{const fb=getFirebase();if(fb)await fb.signOut(fb.auth);else localStorage.removeItem('user_session')}catch(e){console.error(e)}localStorage.removeItem('user_session');localStorage.removeItem('userEmail');window.location.href='Login.html'}
+async function handleLogout(){if(!confirm('Are you sure you want to logout?'))return;try{const fb=getFirebase();if(fb)await fb.signOut(fb.auth);else localStorage.removeItem('user_session')}catch(e){console.error(e)}['user_uid','user_name','user_phone','user_nickname','user_referrals','user_stars','user_level','user_referral_code','user_payments','user_withdrawals','user_upi','user_upi_qr','user_bank','user_photo','user_session','user_auth','auth_session','userEmail'].forEach(k=>localStorage.removeItem(k));window.location.href='Login.html'}
 document.addEventListener('DOMContentLoaded',()=>{
   const cachedName=localStorage.getItem('user_name');
   const cachedPhone=localStorage.getItem('user_phone');

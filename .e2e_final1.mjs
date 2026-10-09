@@ -62,7 +62,7 @@ async function browserRegister({ email, password, firstName, lastName, phone, re
     await waitMs(500);
   }
   const status = w.document.getElementById('registerStatus') ? w.document.getElementById('registerStatus').textContent : '';
-  const regAlert = page.alerts.find(a => /Registration Successful/.test(a)) || '';
+  const regAlert = page.alerts.find(a => /REGISTRATION SUCCESSFUL/.test(a)) || '';
   const moduleErrs = w.__MODULE_ERRORS__ || [];
   return { page, row, status, regAlert, join, moduleErrs };
 }
@@ -74,7 +74,7 @@ const emailA = `finala${ts}@test.local`;
 const passW = 'pass1234';
 const regA = await browserRegister({ email: emailA, password: passW, firstName: 'Final', lastName: 'Alpha', phone: '9876500001' });
 check(!!regA.row, 'S1 register A persisted in DB', regA.status);
-check(/Registration Successful/.test(regA.regAlert), 'S1 registration success alert shown', regA.regAlert);
+check(/REGISTRATION SUCCESSFUL/.test(regA.regAlert) && /Your account has been created successfully\./.test(regA.regAlert) && /Your EarningPay UID: U\d{5}M/.test(regA.regAlert), 'S1 REGISTRATION SUCCESSFUL alert (success message first, UID shown separately after)', regA.regAlert);
 check(regA.moduleErrs.length === 0, 'S1 index page module ran without errors', regA.moduleErrs);
 const A = regA.row || {};
 check(/^U\d{5}M$/.test(String(A.uid || '')), 'S1 A UID format U#####M (unchanged generation)', A.uid);

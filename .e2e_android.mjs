@@ -7,6 +7,13 @@
 // Run: node .e2e_android.mjs
 import mysql from 'mysql2/promise';
 import crypto from 'crypto';
+import fs from 'fs';
+// Admin credentials live ONLY in a gitignored local file (or env vars) —
+// never hardcoded in committed source (see .gitignore).
+const ADMIN_CREDS = (() => {
+  try { return JSON.parse(fs.readFileSync(new URL('./.e2e_admin_creds.json', import.meta.url), 'utf8')); }
+  catch (e) { return { email: process.env.EP_ADMIN_EMAIL || '', password: process.env.EP_ADMIN_PASSWORD || '' }; }
+})();
 
 const BASE = process.env.BASE || 'http://127.0.0.1:3000';
 const ts = Date.now();
@@ -273,7 +280,7 @@ console.log('== 14. Team active counts after real purchase');
 
 // ============================================================================
 console.log('== 15. Admin login + fund test user (existing admin API, test setup)');
-const adm = await j('POST', '/api/admin/panel-login', { userId: 'Mannat44', password: 'Saini' });
+const adm = await j('POST', '/api/admin/panel-login', { userId: ADMIN_CREDS.email, password: ADMIN_CREDS.password });
 check(adm.status === 200 && adm.d.token, 'admin panel-login -> token', adm.status);
 const admTok = adm.d.token;
 {

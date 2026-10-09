@@ -9,6 +9,13 @@
 //      payment, duplicate-payment prevention, salary history
 // Everything runs against the live backend + MySQL. Test rows are removed.
 import mysql from 'mysql2/promise';
+import fs from 'fs';
+// Admin credentials live ONLY in a gitignored local file (or env vars) —
+// never hardcoded in committed source (see .gitignore).
+const ADMIN_CREDS = (() => {
+  try { return JSON.parse(fs.readFileSync(new URL('./.e2e_admin_creds.json', import.meta.url), 'utf8')); }
+  catch (e) { return { email: process.env.EP_ADMIN_EMAIL || '', password: process.env.EP_ADMIN_PASSWORD || '' }; }
+})();
 
 const BASE = process.env.BASE || 'http://127.0.0.1:3000';
 const ts = Date.now();
@@ -71,7 +78,7 @@ await db.query('INSERT INTO notifications (user_id, title, message, timestamp) V
   [D, 'Delete Me', 'notification belonging to the deleted user', Date.now()]);
 
 async function panelToken() {
-  const lg = await j('POST', '/api/admin/panel-login', { userId: 'Mannat44', password: 'Saini' });
+  const lg = await j('POST', '/api/admin/panel-login', { userId: ADMIN_CREDS.email, password: ADMIN_CREDS.password });
   return lg.d.token;
 }
 const TOK = await panelToken();

@@ -2,6 +2,13 @@
 // Home page "Active Users" section, and balance-mirror consistency.
 import { loadPage, textOf } from './.e2e_browser.mjs';
 import mysql from 'mysql2/promise';
+import fs from 'fs';
+// Admin credentials live ONLY in a gitignored local file (or env vars) —
+// never hardcoded in committed source (see .gitignore).
+const ADMIN_CREDS = (() => {
+  try { return JSON.parse(fs.readFileSync(new URL('./.e2e_admin_creds.json', import.meta.url), 'utf8')); }
+  catch (e) { return { email: process.env.EP_ADMIN_EMAIL || '', password: process.env.EP_ADMIN_PASSWORD || '' }; }
+})();
 
 const BASE = process.env.BASE || 'http://127.0.0.1:3000';
 const ts = Date.now();
@@ -35,8 +42,8 @@ check(r.status === 200 && !!r.d.token, 'login works after cleanup', r.status);
 r = await j('GET', '/api/auth/me', null, tok);
 check(r.status === 200 && !!r.d.user, 'authenticated user read works', r);
 
-// 4. Admin panel login + all-data sees exactly UM0001 + the new user
-r = await j('POST', '/api/admin/panel-login', { userId: 'Mannat44', password: 'Saini' });
+// 4. Admin panel login + all-data includes UM0001 and the new user
+r = await j('POST', '/api/admin/panel-login', { userId: ADMIN_CREDS.email, password: ADMIN_CREDS.password });
 check(r.status === 200 && r.d.token, 'admin panel-login works', r.status);
 const ATOK = r.d.token;
 r = await j('GET', '/api/admin/all-data', null, ATOK);

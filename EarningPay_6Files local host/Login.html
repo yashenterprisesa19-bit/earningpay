@@ -897,6 +897,19 @@ loginForm.addEventListener('submit', async (e) => {
                 /* -------------------------------------------------
                    Store token explicitly in LocalStorage
                 ------------------------------------------------- */
+                /* -------------------------------------------------
+                   Clear any previous user's cached identity,
+                   history and payment details so no stale data
+                   from another session can leak into this one.
+                ------------------------------------------------- */
+                [
+                    'user_uid', 'user_name', 'user_phone', 'user_nickname',
+                    'user_referrals', 'user_stars', 'user_level',
+                    'user_referral_code', 'user_payments', 'user_withdrawals',
+                    'user_upi', 'user_upi_qr', 'user_bank', 'user_photo',
+                    'user_session', 'user_auth', 'auth_session', 'userEmail'
+                ].forEach(function (key) { localStorage.removeItem(key); });
+
                 localStorage.setItem('earningpay_local_auth', JSON.stringify(user));
 
 

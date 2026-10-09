@@ -477,6 +477,11 @@ fun RegisterScreen(app: AppState, onNavigate: (String) -> Unit) {
                 scope.launch {
                     try {
                         app.register(email, password, name, phone, joinCode)
+                        Toast.makeText(
+                            context,
+                            "REGISTRATION SUCCESSFUL\nYour account has been created successfully.",
+                            Toast.LENGTH_LONG
+                        ).show()
                         busy = false
                     } catch (e: ApiException) {
                         busy = false

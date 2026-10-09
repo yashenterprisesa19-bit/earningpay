@@ -1255,8 +1255,11 @@ app.post("/api/auth/change-password", requireAuth, async (req, res) => {
       String(target.email || "").toLowerCase() === String(req.auth.user.email || "").toLowerCase();
     if (!sameUser && !isAdminUser(req.auth.user)) return res.status(403).json({ error: "Not authorized for this account." });
 
-    const authUid = String(target.auth_id || "").trim() || String(req.auth.authUid || "").trim();
-    const account = await getAuthAccountByUid(authUid) || (target.email ? await getAuthAccountByEmail(target.email) : null);
+    // Resolve the account ONLY from the target user's own credentials —
+    // never from the caller's auth uid, so an admin session editing another
+    // account can never resolve to the admin's own account.
+    const authUid = String(target.auth_id || "").trim();
+    const account = (authUid ? await getAuthAccountByUid(authUid) : null) || (target.email ? await getAuthAccountByEmail(String(target.email).toLowerCase()) : null);
     if (!account) return res.status(404).json({ error: "Account not found." });
 
     if (oldPassword && !verifyPassword(oldPassword, account.password_hash)) {
@@ -1292,8 +1295,11 @@ app.delete("/api/auth/account/:uid", requireAuth, async (req, res) => {
     if (isAdminUser(target)) return res.status(403).json({ error: "Admin accounts cannot be deleted." });
 
     const publicUid = String(target.uid || target.custom_uid || target.id || "");
-    const authUid = String(target.auth_id || "").trim() || String(req.auth.authUid || "").trim();
-    const account = await getAuthAccountByUid(authUid) || (target.email ? await getAuthAccountByEmail(target.email) : null);
+    // Target-scoped account resolution: the caller's auth uid must never be
+    // used here, otherwise deleting another user could wipe the admin's
+    // own sessions/tokens.
+    const authUid = String(target.auth_id || "").trim();
+    const account = (authUid ? await getAuthAccountByUid(authUid) : null) || (target.email ? await getAuthAccountByEmail(String(target.email).toLowerCase()) : null);
     const accountUid = account ? account.uid : authUid;
     const referredBy = target.referred_by || target.referredBy || null;
     await pool.query("DELETE FROM auth_sessions WHERE uid=?", [accountUid]);
@@ -1317,6 +1323,9 @@ app.delete("/api/auth/account/:uid", requireAuth, async (req, res) => {
       await pool.query("DELETE FROM processed_payments WHERE buyer_uid=?", [publicUid]).catch(() => {});
       await pool.query("DELETE FROM withdrawals WHERE uid=?", [publicUid]).catch(() => {});
       await pool.query("DELETE FROM withdrawal_requests_v2 WHERE uid=?", [publicUid]).catch(() => {});
+      await pool.query("DELETE FROM company_settlements WHERE buyer_uid=?", [publicUid]).catch(() => {});
+      await pool.query("DELETE FROM course_email_logs WHERE uid=?", [publicUid]).catch(() => {});
+      await pool.query("DELETE FROM referral_commissions WHERE referrer_uid=? OR buyer_uid=?", [publicUid, publicUid]).catch(() => {});
     }
     try {
       await refreshPlatformCounters();
@@ -2270,7 +2279,16 @@ function coursePdfFor(currency, amount) {
   return null;
 }
 
-async function sendCoursePdfEmail(to, pdfFileName) {
+// Official course titles for the four EarningPay packages (used in the
+// delivery email; the full lesson content lives inside the attached PDFs).
+const OFFICIAL_COURSE_TITLES = {
+  'EarningPay_STARTER_PACK_Course.pdf': 'Digital Starter Skills',
+  'EarningPay_BASIC_PACK_Course.pdf': 'Sales & Referral Pro',
+  'EarningPay_USDT_STARTER_Course.pdf': 'Digital & USDT Foundations',
+  'EarningPay_USDT_PRO_Course.pdf': 'Digital Business Pro'
+};
+
+async function sendCoursePdfEmail(to, pdfFileName, info = {}) {
   const key = process.env.RESEND_API_KEY;
   const from = process.env.RESEND_FROM_EMAIL || 'EarningPay <earningpay.in1@gmail.com>';
   if (!key) {
@@ -2278,14 +2296,50 @@ async function sendCoursePdfEmail(to, pdfFileName) {
   }
   try {
     const buf = fs.readFileSync(path.join(COURSE_PDF_DIR, pdfFileName));
+    const courseTitle = OFFICIAL_COURSE_TITLES[pdfFileName] || info.courseName || 'EarningPay Course';
+    const packLabel = String(info.courseName || '').trim() || 'EarningPay Package';
+    const amountLabel = info.amount ? `${info.amount} ${String(info.currency || 'INR').toUpperCase()}` : '';
+    const learner = String(info.name || '').trim() || 'EarningPay Learner';
+    const isUsdt = String(info.currency || '').toUpperCase() === 'USDT';
+    const lines = [
+      'EarningPay',
+      '',
+      `Dear ${learner},`,
+      '',
+      'Thank you for your purchase! Your payment has been confirmed successfully.',
+      '',
+      `Package: ${packLabel}${amountLabel ? ' — ' + amountLabel : ''}`,
+      `Course: ${courseTitle}`,
+      '',
+      'Your complete course package is attached to this email as a PDF. It contains:',
+      '• Course introduction and module-wise lesson content',
+      '• Practical assignments with examples',
+      '• Final quiz, quiz answers and the 70% passing score',
+      '• Certificate information and completion requirements',
+      '• Educational disclaimer',
+      '',
+      'How to access your course:',
+      '1. Open the attached PDF from this email.',
+      '2. Study each module in order and complete the practical assignment.',
+      '3. Finish the final quiz (70% passing score) to meet the completion requirements.',
+      '4. Keep this email as your course-access record.',
+      '',
+      'Support: WhatsApp 819056050721 · Telegram t.me/EarningPayService1',
+      '',
+      'Educational Purpose: These courses are provided for educational and skill-development purposes only. Completion of a course does not guarantee employment, income, sales, commissions, investment returns, or profits. Learners should independently evaluate financial, business and digital-asset risks and comply with applicable laws and regulations.'
+    ];
+    if (isUsdt) {
+      lines.push('', 'Digital-asset notice: Digital assets carry financial risk. This course is educational material, not investment advice, and no return or profit is promised.');
+    }
+    lines.push('', '— EarningPay');
     const resp = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
       body: JSON.stringify({
         from,
         to: [to],
-        subject: 'Payment Successful',
-        text: 'Payment Successful\n\nYour course PDF is attached.',
+        subject: `EarningPay — Your Course: ${courseTitle}`,
+        text: lines.join('\n'),
         attachments: [{ filename: pdfFileName, content: buf.toString('base64') }]
       })
     });
@@ -2347,7 +2401,12 @@ async function queueCourseEmailForPayment(paymentId) {
         return;
       }
     }
-    const outcome = await sendCoursePdfEmail(email, pdf);
+    const outcome = await sendCoursePdfEmail(email, pdf, {
+      name: String((buyer && (buyer.name || buyer.fullName || buyer.full_name || buyer.display_name)) || '').trim(),
+      courseName,
+      amount,
+      currency
+    });
     if (outcome.sent) {
       await pool.query("UPDATE course_email_logs SET status='sent', sent_at=NOW(), error_message=NULL WHERE id=?", [logId]);
       console.log(`Course PDF emailed: ${pdf} -> ${email} (${pid})`);
@@ -2572,10 +2631,10 @@ app.get("/api/health", async (req,res)=>{
 // -----------------------------------------------------------------------------
 
 // Admin Panel login (admin_2.html). The panel keeps its existing
-// "Admin User ID / Admin Password" gate; the server validates the same
-// credentials (env override: ADMIN_PANEL_USER / ADMIN_PANEL_PASSWORD,
-// otherwise read from the panel file itself so the value is never stored
-// twice) and issues a real backend session for the platform admin (UM0001).
+// "Admin User ID / Admin Password" gate; the server validates against
+// (env override: ADMIN_PANEL_USER / ADMIN_PANEL_PASSWORD, otherwise the
+// permanent admin account's scrypt-hashed email + password in MySQL) and
+// issues a real backend session for the platform admin (UM0001).
 // Without this step every admin API stays 401/403 for the panel.
 app.post("/api/admin/panel-login", async (req, res) => {
   try {
@@ -2584,14 +2643,18 @@ app.post("/api/admin/panel-login", async (req, res) => {
     if (!userId || !password) return res.status(400).json({ error: 'Admin User ID and password are required.' });
     let expectedUser = process.env.ADMIN_PANEL_USER || '';
     let expectedPassword = process.env.ADMIN_PANEL_PASSWORD || '';
-    if (!expectedUser || !expectedPassword) {
+    let panelOk = false;
+    if (expectedUser && expectedPassword) {
+      panelOk = userId === expectedUser && password === expectedPassword;
+    } else {
+      // Validate against the permanent admin account stored in MySQL
+      // (scrypt-hashed). Credentials are never read from source files.
       try {
-        const html = fs.readFileSync(path.join(__dirname, 'admin_2.html'), 'utf8');
-        const m = /userId !== '([^']+)' \|\| password !== '([^']+)'/.exec(html);
-        if (m) { expectedUser = expectedUser || m[1]; expectedPassword = expectedPassword || m[2]; }
-      } catch (e) { console.error('panel credential read:', e.message || e); }
+        const [accs] = await pool.query('SELECT * FROM auth_accounts WHERE email=? LIMIT 1', [String(userId).toLowerCase()]);
+        panelOk = accs.length === 1 && verifyPassword(password, accs[0].password_hash);
+      } catch (e) { console.error('panel account lookup:', e.message || e); }
     }
-    if (!expectedUser || !expectedPassword || userId !== expectedUser || password !== expectedPassword) {
+    if (!panelOk) {
       return res.status(401).json({ error: 'Galat User ID ya Password!' });
     }
     const admin = await findUser(BIP_JOIN_CODE);

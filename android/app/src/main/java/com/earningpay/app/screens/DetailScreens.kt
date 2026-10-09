@@ -186,9 +186,11 @@ fun WithdrawalScreen(app: AppState, onBack: () -> Unit) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = EpColors.Success, modifier = Modifier.size(56.dp))
                     Spacer(Modifier.height(12.dp))
-                    Text("Request Submitted", color = EpColors.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("WITHDRAWAL SUBMITTED", color = EpColors.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
                     Spacer(Modifier.height(6.dp))
-                    Text("Your withdrawal request is pending review.", color = EpColors.TextMuted, fontSize = 13.sp)
+                    Text("Your withdrawal request has been successfully submitted.", color = EpColors.TextMuted, fontSize = 13.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Text("24 hour pending withdrawal", color = EpColors.TextMuted, fontSize = 13.sp)
                 }
             }
             Spacer(Modifier.height(16.dp))
