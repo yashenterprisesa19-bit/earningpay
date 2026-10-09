@@ -3,14 +3,10 @@
 <head> 
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>EarningPay - Premium Admin Panel (Firebase)</title>
+    <title>EarningPay - Premium Admin Panel</title>
     <script src="https://cdn.tailwindcss.com"></script>
 
-    <!-- Firebase App & Firestore CDN -->
-    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-functions-compat.js"></script>
+    <!-- Backend: Node.js + MySQL only (legacy Firebase CDN removed) -->
 
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
@@ -56,6 +52,82 @@
         }
 </style>
 <style>.admin-nav-dropdown summary::-webkit-details-marker,details>summary::-webkit-details-marker{display:none}.admin-nav-dropdown summary{list-style:none}#agent-approval-dropdown>summary:hover{background:rgba(255,255,255,.03)}</style>
+    <!-- ================= EarningPay Brand Theme (official palette) ================= -->
+    <style id="ep-brand-theme">
+        :root {
+            --ep-bg: #030B2A;        /* Midnight Navy */
+            --ep-navy: #061A4F;      /* Deep Navy */
+            --ep-card: #0A225A;      /* Navy Card */
+            --ep-blue: #1677FF;      /* Electric Blue */
+            --ep-blue-bright: #2196FF;
+            --ep-cyan: #00D9FF;
+            --ep-purple: #6A1BFF;    /* Royal Purple */
+            --ep-violet: #8A2BE2;
+            --ep-purple-accent: #A855F7;
+            --ep-green: #20D6A3;
+            --ep-green-bright: #00C98D;
+            --ep-white: #F5F7FF;
+            --ep-text-2: #AAB8D6;
+            --ep-text-3: #7182A8;
+            --ep-border: #164B9B;
+            --ep-border-dark: #102B5C;
+            --ep-red: #FF4D67;
+            --ep-amber: #FFB84D;
+        }
+        body { background: radial-gradient(1200px 600px at 12% -10%, rgba(22,119,255,.14), transparent 60%), radial-gradient(1000px 700px at 110% 110%, rgba(106,27,255,.14), transparent 55%), var(--ep-bg) !important; color: var(--ep-white) !important; }
+        .glass-card {
+            background: linear-gradient(150deg, rgba(10,34,90,.72), rgba(6,26,79,.86)) !important;
+            border: 1px solid rgba(22,75,155,.55) !important;
+            border-radius: 18px !important;
+            box-shadow: 0 18px 45px rgba(3,11,42,.55), 0 0 0 1px rgba(0,217,255,.05) inset !important;
+            backdrop-filter: blur(14px);
+        }
+        nav, aside { background: linear-gradient(180deg, rgba(6,26,79,.97), rgba(3,11,42,.97)) !important; border-color: var(--ep-border) !important; }
+        #main-content > div:last-child { background: linear-gradient(160deg, #030B2A 0%, #061A4F 55%, #0A225A 140%) !important; }
+        #login-modal > div { background: linear-gradient(150deg, rgba(10,34,90,.96), rgba(6,26,79,.98)) !important; border: 1px solid rgba(22,75,155,.6) !important; box-shadow: 0 28px 70px rgba(3,11,42,.7), 0 0 45px rgba(22,119,255,.15) !important; }
+        /* Brand accent (legacy class names kept, recolored to the palette) */
+        .text-gold { color: var(--ep-blue-bright) !important; }
+        .bg-gold { background: linear-gradient(135deg, var(--ep-blue), var(--ep-purple)) !important; color: #fff !important; }
+        .bg-gold:hover { background: linear-gradient(135deg, var(--ep-blue-bright), var(--ep-purple-accent)) !important; box-shadow: 0 8px 24px rgba(22,119,255,.35); }
+        .border-gold { border-color: var(--ep-border) !important; }
+        /* Tailwind accent utilities remapped to the EarningPay palette */
+        .text-amber-300 { color: var(--ep-cyan) !important; }
+        .text-amber-400, .text-amber-500 { color: var(--ep-blue-bright) !important; }
+        .bg-amber-400 { background: var(--ep-blue-bright) !important; }
+        .bg-amber-500 { background: var(--ep-blue) !important; }
+        .bg-amber-600 { background: var(--ep-purple) !important; }
+        .border-amber-500, .border-amber-400 { border-color: var(--ep-border) !important; }
+        .border-amber-500\/20, .border-amber-500\/30, .border-amber-500\/40, .border-amber-500\/60, .border-amber-400\/30 { border-color: rgba(22,75,155,.6) !important; }
+        .ring-amber-500 { --tw-ring-color: var(--ep-blue) !important; }
+        .shadow-amber-500, .shadow-amber-500\/10, .shadow-amber-500\/20, .shadow-amber-500\/30 { --tw-shadow-color: rgba(22,119,255,.35); box-shadow: 0 8px 24px rgba(22,119,255,.22) !important; }
+        .from-amber-500 { --tw-gradient-from: var(--ep-blue) !important; }
+        .to-amber-300 { --tw-gradient-to: var(--ep-cyan) !important; }
+        .text-cyan-300, .text-cyan-400 { color: var(--ep-cyan) !important; }
+        .bg-cyan-500, .bg-cyan-600 { background: var(--ep-cyan) !important; }
+        .border-cyan-500 { border-color: var(--ep-cyan) !important; }
+        .text-emerald-300, .text-emerald-400 { color: var(--ep-green) !important; }
+        .bg-emerald-500, .bg-emerald-600 { background: var(--ep-green-bright) !important; color: #03152B !important; }
+        .border-emerald-500 { border-color: var(--ep-green) !important; }
+        .shadow-emerald-600 { box-shadow: 0 8px 22px rgba(0,201,141,.25) !important; }
+        .text-rose-300, .text-rose-400 { color: var(--ep-red) !important; }
+        .bg-rose-500, .bg-rose-600 { background: var(--ep-red) !important; }
+        .border-rose-500 { border-color: var(--ep-red) !important; }
+        .shadow-rose-600 { box-shadow: 0 8px 22px rgba(255,77,103,.25) !important; }
+        .bg-rose-600\/10 { background: rgba(255,77,103,.12) !important; }
+        .border-rose-500\/20 { border-color: rgba(255,77,103,.4) !important; }
+        /* Premium form + table polish */
+        input, select, textarea { background: rgba(3,11,42,.75) !important; border: 1px solid var(--ep-border-dark) !important; color: var(--ep-white) !important; border-radius: 12px !important; }
+        input:focus, select:focus, textarea:focus { outline: none !important; border-color: var(--ep-blue) !important; box-shadow: 0 0 0 3px rgba(22,119,255,.22) !important; }
+        input::placeholder, textarea::placeholder { color: var(--ep-text-3) !important; }
+        table thead th { background: rgba(6,26,79,.75); color: var(--ep-text-2) !important; letter-spacing: .06em; }
+        table tbody tr { transition: background .15s ease; }
+        table tbody tr:hover { background: rgba(22,75,155,.14) !important; }
+        ::-webkit-scrollbar { width: 9px; height: 9px; }
+        ::-webkit-scrollbar-track { background: #030B2A; }
+        ::-webkit-scrollbar-thumb { background: linear-gradient(180deg, #1677FF, #6A1BFF); border-radius: 8px; }
+        .ep-status-badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; border: 1px solid rgba(22,75,155,.6); background: rgba(6,26,79,.8); color: var(--ep-blue-bright); }
+        .ep-logo-svg { filter: drop-shadow(0 0 10px rgba(22,119,255,.45)); }
+    </style>
 </head>
 
 <body class="bg-[#060913] text-white font-sans antialiased selection:bg-amber-500 selection:text-black">
@@ -209,10 +281,23 @@
         <div class="w-72 glass-card border-r border-amber-500/20 p-6 flex flex-col justify-between z-10">
             <div class="space-y-8">
 
-                <div class="flex items-center space-x-3 px-2">
-                    <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-amber-500 to-amber-300 flex items-center justify-center shadow-lg shadow-amber-500/30 text-gray-950 font-black text-lg">
-                        E
-                    </div>
+                <div class="flex items-center space-x-3 px-2">                <svg class="ep-logo-svg" width="42" height="42" viewBox="0 0 64 64" role="img" aria-label="EarningPay logo">
+                    <defs>
+                        <linearGradient id="epRing" x1="0" y1="0" x2="1" y2="1">
+                            <stop offset="0" stop-color="#00D9FF"/><stop offset=".5" stop-color="#1677FF"/><stop offset="1" stop-color="#A855F7"/>
+                        </linearGradient>
+                        <linearGradient id="epP" x1="0" y1="1" x2="1" y2="0">
+                            <stop offset="0" stop-color="#1677FF"/><stop offset="1" stop-color="#A855F7"/>
+                        </linearGradient>
+                        <linearGradient id="epBg" x1="0" y1="0" x2="1" y2="1">
+                            <stop offset="0" stop-color="#0A225A"/><stop offset="1" stop-color="#030B2A"/>
+                        </linearGradient>
+                    </defs>
+                    <rect x="2" y="2" width="60" height="60" rx="17" fill="url(#epBg)" stroke="url(#epRing)" stroke-width="3"/>
+                    <path d="M13 19 H29 V25 H19.5 V29.5 H28 V35.5 H19.5 V40 H29 V46 H13 Z" fill="#F5F7FF"/>
+                    <path d="M35 46 V27 H44 a8.5 8.5 0 0 1 0 17 H35" fill="none" stroke="url(#epP)" stroke-width="6.5" stroke-linecap="round"/>
+                    <path d="M45 22 L54 13 M54 13 H47.5 M54 13 V19.5" stroke="#00D9FF" stroke-width="3.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
 
                     <div>
                         <h1 class="text-lg font-black text-gold tracking-wider">Mannat & Admin <span id="backend-status" class="text-[9px] text-emerald-400 align-middle ml-1">● LIVE</span></h1>
@@ -268,6 +353,18 @@
                     </li>
 
                     <li>
+                        <a href="#" onclick="switchTab('settlements')" class="flex items-center space-x-3 py-3 px-4 rounded-xl hover:bg-gray-800/60 text-gray-300 font-medium transition" id="nav-settlements">
+                            <span>🏦 Settlements</span>
+                        </a>
+                    </li>
+
+                    <li>
+                        <a href="#" onclick="switchTab('audit')" class="flex items-center space-x-3 py-3 px-4 rounded-xl hover:bg-gray-800/60 text-gray-300 font-medium transition" id="nav-audit">
+                            <span>🧾 Audit Log</span>
+                        </a>
+                    </li>
+
+                    <li>
                         <a href="#" onclick="switchTab('settings')" class="flex items-center space-x-3 py-3 px-4 rounded-xl hover:bg-gray-800/60 text-gray-300 font-medium transition" id="nav-settings">
                             <span>⚙️ Panel Settings</span>
                         </a>
@@ -300,7 +397,7 @@
 
                     <div class="px-4 py-2 bg-amber-500/10 border border-amber-500/20 rounded-xl flex items-center space-x-2">
                         <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                        <span class="text-xs text-amber-400 font-bold uppercase tracking-wider">Firebase Live</span>
+                        <span class="text-xs text-amber-400 font-bold uppercase tracking-wider">Backend Live</span>
                     </div>
                 </div>
 
@@ -533,7 +630,7 @@
                             <tbody id="users-table-body" class="text-sm divide-y divide-gray-800/60">
                                 <tr>
                                     <td colspan="10" class="p-8 text-center text-gray-500 font-medium">
-                                        No users found in Firebase database.
+                                        No users found in the database.
                                     </td>
                                 </tr>
                             </tbody>
@@ -551,7 +648,7 @@
                         <h2 class="text-3xl font-black tracking-tight text-white">
                             Agent Approval <span class="text-gold">& Daily Salary</span>
                         </h2>
-                        <p class="text-gray-400 text-xs mt-1">Live Firebase agent requests, approval controls and today's salary verification.</p>
+                        <p class="text-gray-400 text-xs mt-1">Live agent requests, approval controls and today's salary verification.</p>
                     </div>
                     <button type="button" onclick="refreshAgentSalaryPanel()" class="px-4 py-2.5 bg-gray-800 hover:bg-gray-700 text-gray-200 rounded-xl text-xs font-bold">↻ Refresh</button>
                 </div>
@@ -782,6 +879,74 @@
             </div>
 
             <!-- Settings Tab -->
+            <div id="tab-settlements" class="space-y-8 hidden max-w-7xl mx-auto">
+                <div class="flex items-start justify-between flex-wrap gap-4">
+                    <div>
+                        <h1 class="text-3xl font-bold text-white">Company Settlements</h1>
+                        <p class="text-gray-400 text-sm mt-1">Real settlement records from MySQL — existing settlement logic, no client-side calculation.</p>
+                    </div>
+                    <div class="glass-card px-5 py-3 rounded-2xl text-right">
+                        <p class="text-[10px] uppercase tracking-widest text-gray-400">Records</p>
+                        <p class="text-white font-bold text-lg" id="settlement-count">0</p>
+                    </div>
+                </div>
+                <div class="glass-card rounded-3xl p-6">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-sm min-w-[900px]">
+                            <thead>
+                                <tr class="text-gray-400 text-[11px] uppercase tracking-wider border-b border-gray-800">
+                                    <th class="text-left py-3 px-3">Settlement ID</th>
+                                    <th class="text-left py-3 px-3">Payment / Txn ID</th>
+                                    <th class="text-left py-3 px-3">Buyer UID</th>
+                                    <th class="text-right py-3 px-3">Package</th>
+                                    <th class="text-left py-3 px-3">Currency</th>
+                                    <th class="text-right py-3 px-3">Commission</th>
+                                    <th class="text-right py-3 px-3">Company Net</th>
+                                    <th class="text-left py-3 px-3">Status</th>
+                                    <th class="text-left py-3 px-3">Settled At</th>
+                                </tr>
+                            </thead>
+                            <tbody id="settlements-body">
+                                <tr><td colspan="9" class="text-center py-8 text-gray-500 italic">Loading settlements…</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div id="tab-audit" class="space-y-8 hidden max-w-7xl mx-auto">
+                <div class="flex items-start justify-between flex-wrap gap-4">
+                    <div>
+                        <h1 class="text-3xl font-bold text-white">Admin Audit Log</h1>
+                        <p class="text-gray-400 text-sm mt-1">Every important admin mutation, recorded server-side. Passwords, OTPs and secrets are never logged.</p>
+                    </div>
+                    <div class="glass-card px-5 py-3 rounded-2xl text-right">
+                        <p class="text-[10px] uppercase tracking-widest text-gray-400">Entries</p>
+                        <p class="text-white font-bold text-lg" id="audit-count">0</p>
+                    </div>
+                </div>
+                <div class="glass-card rounded-3xl p-6">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-sm min-w-[900px]">
+                            <thead>
+                                <tr class="text-gray-400 text-[11px] uppercase tracking-wider border-b border-gray-800">
+                                    <th class="text-left py-3 px-3">Time</th>
+                                    <th class="text-left py-3 px-3">Admin</th>
+                                    <th class="text-left py-3 px-3">Action</th>
+                                    <th class="text-left py-3 px-3">Target</th>
+                                    <th class="text-left py-3 px-3">Reference</th>
+                                    <th class="text-right py-3 px-3">Amount</th>
+                                    <th class="text-left py-3 px-3">Details</th>
+                                </tr>
+                            </thead>
+                            <tbody id="audit-body">
+                                <tr><td colspan="7" class="text-center py-8 text-gray-500 italic">Loading audit log…</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
             <div id="tab-settings" class="space-y-6 hidden max-w-4xl mx-auto">
 
                 <div class="border-b border-gray-800/80 pb-5">
@@ -833,29 +998,15 @@
         </div>
     </div>
 
-    <!-- Firebase Integration Script -->
+    <!-- Admin Panel Integration Script -->
     <script>
 
         /*
          * ============================================================
-         * FIREBASE CONFIGURATION
+         * BACKEND DATA LAYER (NODE.JS + MYSQL)
          * ============================================================
          */
-        const firebaseConfig = {
-            apiKey: "AIzaSyC105dpiLC8utU0PRGZI_DjxcK9nnXtcuY",
-            authDomain: "earningpay-7ebe9.firebaseapp.com",
-            databaseURL: "https://earningpay-7ebe9-default-rtdb.asia-southeast1.firebasedatabase.app",
-            projectId: "earningpay-7ebe9",
-            storageBucket: "earningpay-7ebe9.firebasestorage.app",
-            messagingSenderId: "1048096209522",
-            appId: "1:1048096209522:web:8022ca9493840d26d820eb",
-            measurementId: "G-MZFNFB7PDZ"
-        };
-
-        let db = null;
-        let functions = null;
-        let auth = null;
-        let backendConnected = false;
+        // Data layer: Node.js + MySQL only. Legacy Firebase removed.
 
         /*
          * ============================================================
@@ -898,32 +1049,18 @@
             return res.json();
         }
 
-/* Exact Firebase Auth UID of the admin account. Firebase UIDs are case-sensitive. */
-const ADMIN_AUTH_UID = 'j7E5y8stfGgt2iOoY6zSZnxEBF53';
-
-        try {
-            if (typeof firebase !== 'undefined') {
-
-                if (!firebase.apps.length) {
-                    firebase.initializeApp(firebaseConfig);
-                }
-
-                auth = firebase.auth();
-                db = firebase.database();
-                functions = firebase.app().functions("asia-southeast1");
-                backendConnected = true;
-                const statusEl = document.getElementById('backend-status');
-                if (statusEl) statusEl.textContent = '● LIVE';
-
-                console.log("Firebase Realtime Database initialized successfully.");
-
-            } else {
-                console.error("Firebase SDK not loaded.");
+        // Backend health indicator — checks the Node.js + MySQL API itself
+        // (replaces the legacy Firebase "LIVE" badge logic).
+        (async function () {
+            const statusEl = document.getElementById('backend-status');
+            if (!statusEl) return;
+            try {
+                const res = await fetch(EP_API + '/api/health', { cache: 'no-store' });
+                statusEl.textContent = res.ok ? '● LIVE' : '● DEGRADED';
+            } catch (e) {
+                statusEl.textContent = '● OFFLINE';
             }
-
-        } catch (e) {
-            console.error("Firebase initialization error:", e);
-        }
+        })();
 
 
         /*
@@ -1324,7 +1461,7 @@ const ADMIN_AUTH_UID = 'j7E5y8stfGgt2iOoY6zSZnxEBF53';
 
         /*
          * ============================================================
-         * FETCH ALL FIREBASE DATA
+         * FETCH ALL DATA (NODE.JS + MYSQL)
          * ============================================================
          */
 
@@ -1389,6 +1526,45 @@ const ADMIN_AUTH_UID = 'j7E5y8stfGgt2iOoY6zSZnxEBF53';
                     : [];
                 renderAgentSalaryPanel();
                 renderAgentSalaryHistory();
+
+                // Rebuild the agent salary chart from the real
+                // agent_salary_rules table so the panel always follows the
+                // database rules instead of a hardcoded copy.
+                try {
+                    const epRuleRows = Array.isArray(data.agentSalaryRules) ? data.agentSalaryRules : [];
+                    if (epRuleRows.length) {
+                        const epBuilt = {};
+                        for (const epRule of epRuleRows) {
+                            const epCur = String(epRule.currency || 'INR').toUpperCase() === 'USDT' ? 'USDT' : 'INR';
+                            const epKey = epCur + ':' + Number(epRule.package_amount || 0);
+                            if (!epBuilt[epKey]) epBuilt[epKey] = [];
+                            epBuilt[epKey].push([
+                                Number(epRule.target_members || 0),
+                                Number(epRule.target_deposit || 0),
+                                Number(epRule.salary || 0)
+                            ]);
+                        }
+                        for (const epKey of Object.keys(epBuilt)) {
+                            ADMIN_AGENT_SALARY_TABLE[epKey] = epBuilt[epKey].sort((a, b) => a[0] - b[0]);
+                        }
+                    }
+                } catch (e) {
+                    console.error('agent salary rules load:', e);
+                }
+
+                // Settlements + audit log caches for their tabs.
+                try {
+                    globalSettlementsCache = Array.isArray(data.companySettlements)
+                        ? data.companySettlements
+                        : (Array.isArray(data.company_settlements) ? data.company_settlements : []);
+                    if (Array.isArray(data.auditLog)) globalAuditCache = data.auditLog;
+                    const epSettleCount = document.getElementById('settlement-count');
+                    if (epSettleCount) epSettleCount.textContent = String(globalSettlementsCache.length);
+                    if (typeof window.renderSettlements === 'function') window.renderSettlements();
+                    if (typeof window.renderAuditLog === 'function' && globalAuditCache.length) window.renderAuditLog();
+                } catch (e) {
+                    console.error('settlement/audit cache load:', e);
+                }
 
                 // Commission records.
                 globalCommissionRecordCount = Array.isArray(data.referral_commissions)
@@ -1800,7 +1976,7 @@ const ADMIN_AUTH_UID = 'j7E5y8stfGgt2iOoY6zSZnxEBF53';
 
         function renderDepositsHistory(depositsData) {
             const body=document.getElementById('deposits-table-body'); if(!body)return; body.innerHTML='';
-            if(!depositsData||!depositsData.length){body.innerHTML='<tr><td colspan="6" class="p-8 text-center text-gray-500 font-medium">No deposit transactions found in the available Firebase payment records.</td></tr>';return;}
+            if(!depositsData||!depositsData.length){body.innerHTML='<tr><td colspan="6" class="p-8 text-center text-gray-500 font-medium">No deposit transactions found in the payment records.</td></tr>';return;}
             depositsData.forEach(dep=>{const currency=String(dep.currency||dep.currency_type||'INR').toUpperCase();const amount=Number(dep.amount||dep.total||dep.depositAmount||dep.deposit_amount||0);const uid=dep.user_id||dep.uid||dep.userUid||'N/A';const user=(globalUsersCache||[]).find(u=>String(u.id)===String(uid)||String(u.uid||'')===String(uid)||String(getCustomUID(u))===String(uid));const name=user?getUserName(user):'Unknown User';const time=dep.processedAt||dep.processed_at||dep.timestamp||dep.createdAt||dep.created_at;const date=time?new Date(Number(time)).toLocaleString():'—';const status=String(dep.status||dep.paymentStatus||dep.payment_status||'Successful');body.innerHTML+=`<tr class="hover:bg-gray-800/35 transition"><td class="p-4 font-mono text-xs text-amber-400 font-bold">${escapeHtmlValue(dep.id)}</td><td class="p-4"><div class="font-bold text-white">${escapeHtmlValue(name)}</div><div class="text-gray-500 font-mono text-[10px]">${escapeHtmlValue(uid)}</div></td><td class="p-4 font-bold ${currency==='USDT'?'text-cyan-400':'text-emerald-400'}">${currency==='USDT'?'$':'₹'}${amount}</td><td class="p-4 text-xs text-gray-300 uppercase font-semibold">${escapeHtmlValue(currency)}</td><td class="p-4 text-xs text-gray-300">${escapeHtmlValue(status)}</td><td class="p-4 text-xs text-gray-500">${escapeHtmlValue(date)}</td></tr>`;});
         }
 
@@ -2073,18 +2249,14 @@ const ADMIN_AUTH_UID = 'j7E5y8stfGgt2iOoY6zSZnxEBF53';
 
             if (
                 confirm(
-                    `Do you want to delete user "${userName}" (${userId}) from Firebase?`
+                    `Permanently delete user "${userName}" (${userId})? The account, profile and all user data are removed and this user can never log in again.`
                 )
             ) {
 
-                try {
-
-                    await epFetch('/api/local/node?path=' + encodeURIComponent(`users/${userId}`), { method: 'DELETE' });
+                try {                    await epFetch('/api/auth/account/' + encodeURIComponent(String(userId)), { method: 'DELETE' });
                     await fetchAllData();
 
-                    alert(
-                        'User successfully deleted.'
-                    );
+                    alert('User permanently deleted — the account can no longer log in.');
 
                 } catch (error) {
 
@@ -2318,7 +2490,6 @@ const ADMIN_AUTH_UID = 'j7E5y8stfGgt2iOoY6zSZnxEBF53';
         window.broadcastTopReferrerAlert =
             async function() {
 
-                if (!db) return;
 
 
                 if (
@@ -2414,9 +2585,12 @@ const ADMIN_AUTH_UID = 'j7E5y8stfGgt2iOoY6zSZnxEBF53';
 
             try { localStorage.removeItem('earningpay_admin_token'); } catch (e) {}
 
-            if (auth) {
-                auth.signOut().catch(error => console.warn('Firebase sign-out error:', error));
-            }
+            // Backend session invalidation (Node.js + MySQL auth_sessions)
+            try {
+                const t = epSessionToken();
+                if (t) fetch(EP_API + '/api/auth/logout', { method: 'POST', headers: { 'Authorization': 'Bearer ' + t } });
+            } catch (e) {}
+            try { localStorage.removeItem('earningpay_local_auth'); } catch (e) {}
 
             document
                 .getElementById(
@@ -2459,7 +2633,9 @@ const ADMIN_AUTH_UID = 'j7E5y8stfGgt2iOoY6zSZnxEBF53';
                 'deposits',
                 'withdrawals',
                 'commissions',
-                'settings'
+                'settings',
+                'settlements',
+                'audit'
             ].forEach(t => {
 
                 document
@@ -2537,6 +2713,12 @@ const ADMIN_AUTH_UID = 'j7E5y8stfGgt2iOoY6zSZnxEBF53';
             }
             if (tabName === 'support' && typeof window.loadSupportSettings === 'function') {
                 window.loadSupportSettings();
+            }
+            if (tabName === 'settlements' && typeof window.renderSettlements === 'function') {
+                window.renderSettlements();
+            }
+            if (tabName === 'audit' && typeof window.fetchAuditLog === 'function') {
+                window.fetchAuditLog();
             }
 
         };
@@ -2769,6 +2951,8 @@ const ADMIN_AUTH_UID = 'j7E5y8stfGgt2iOoY6zSZnxEBF53';
                             ${req.account_holder || req.name || 'N/A'}
                         </p>
 
+                        <div id="withdrawal-qr-box" class="pt-3 border-t border-gray-800 mt-3"></div>
+
                     `;
 
 
@@ -2779,6 +2963,42 @@ const ADMIN_AUTH_UID = 'j7E5y8stfGgt2iOoY6zSZnxEBF53';
                     .classList.remove(
                         'hidden'
                     );
+
+
+                // Admin QR view: this withdrawal's own QR first, otherwise the
+                // owner's saved UPI QR — read only with the admin session.
+                const epQrBox = document.getElementById('withdrawal-qr-box');
+                if (epQrBox) {
+                    const epQrOwner = String(req.user_id || req.uid || '');
+                    (async () => {
+                        try {
+                            let epQrSrc = String(req.upi_qr || '');
+                            if (!epQrSrc && epQrOwner) {
+                                const epProfile = await epFetch(
+                                    '/api/local/node?path=' + encodeURIComponent('users/' + epQrOwner),
+                                    { cache: 'no-store' }
+                                );
+                                epQrSrc = String((epProfile && epProfile.value && epProfile.value.upi_qr) || '');
+                            }
+                            if (epQrSrc && /^data:image\//.test(epQrSrc)) {
+                                epQrBox.innerHTML =
+                                    '<p class="font-bold text-white">UPI QR</p>' +
+                                    '<img src="' + epQrSrc + '" alt="UPI QR" ' +
+                                    'class="rounded-xl mt-2 bg-white p-1.5 max-h-52 cursor-zoom-in" ' +
+                                    'onclick="window.openEpQr && window.openEpQr(this.src)">' +
+                                    '<p class="text-[10px] text-gray-500 mt-1">Owner: ' + escapeHtmlValue(epQrOwner) +
+                                    ' · Withdrawal: ' + escapeHtmlValue(String(req.id || '')) + '</p>';
+                            } else {
+                                epQrBox.innerHTML =
+                                    '<p class="font-bold text-white">UPI QR</p>' +
+                                    '<p class="text-gray-500 text-xs italic mt-1">No QR uploaded for this withdrawal or user.</p>';
+                            }
+                        } catch (e) {
+                            epQrBox.innerHTML = '<p class="text-gray-500 text-xs">QR unavailable.</p>';
+                        }
+                    })();
+                }
+
 
             };
 
@@ -2846,8 +3066,9 @@ const ADMIN_AUTH_UID = 'j7E5y8stfGgt2iOoY6zSZnxEBF53';
          * SUPPORT SETTINGS — four existing frontend links
          * ============================================================ */
         function splitWhatsAppValue(value){const raw=String(value||'').trim().replace(/\s+/g,'').replace(/^https?:\/\/wa\.me\//,'').replace(/^\+/,'');const known=['975','977','971','852','91','81'];const code=known.find(c=>raw.startsWith(c))||'91';return {code:'+'+code,number:raw.startsWith(code)?raw.slice(code.length):raw};}
-        window.loadSupportSettings=function(){if(!db)return;db.ref('appSettings/support').on('value',async snap=>{let v=snap.val()||{};if(!snap.exists()&&auth?.currentUser){v={whatsappNumber:'819056050721',whatsappSupport:'819056050721',whatsappChannel:'https://whatsapp.com/channel/0029Vb83jtg42Dch8OMtEi2z',telegramSupport:'https://t.me/EarningPayService1',telegramChannel:'https://t.me/EarningPay20'};try{await db.ref('appSettings/support').update({...v,updatedAt:firebase.database.ServerValue.TIMESTAMP,updatedBy:'Mannat44'});}catch(e){console.warn('Support defaults could not be migrated:',e);}}const wa=splitWhatsAppValue(v.whatsappSupport||v.whatsappNumber||'819056050721');const c=document.getElementById('support-wa-country'),n=document.getElementById('support-wa-number');if(c)c.value=wa.code;if(n)n.value=wa.number;const set=(id,val)=>{const el=document.getElementById(id);if(el)el.value=val||'';};set('support-wa-channel',v.whatsappChannel||'https://whatsapp.com/channel/0029Vb83jtg42Dch8OMtEi2z');set('support-tg-support',v.telegramSupport||'https://t.me/EarningPayService1');set('support-tg-channel',v.telegramChannel||'https://t.me/EarningPay20');const st=document.getElementById('support-settings-status');if(st)st.textContent='Saved settings loaded from Firebase';},error=>{const st=document.getElementById('support-settings-status');if(st)st.textContent='Could not read support settings: '+error.message;});};
-        window.saveSupportSettings=async function(){if(!db||!auth?.currentUser){alert('Please login to Admin again.');return;}const code=document.getElementById('support-wa-country')?.value||'+91';const number=String(document.getElementById('support-wa-number')?.value||'').replace(/\D/g,'');const waChannel=document.getElementById('support-wa-channel')?.value.trim()||'',tgSupport=document.getElementById('support-tg-support')?.value.trim()||'',tgChannel=document.getElementById('support-tg-channel')?.value.trim()||'';if(!number||!waChannel||!tgSupport||!tgChannel){alert('Please fill all four support links.');return;}try{const full=code.replace(/^\+/,'')+number;await db.ref('appSettings/support').update({whatsappNumber:full,whatsappSupport:full,whatsappChannel:waChannel,telegramSupport:tgSupport,telegramChannel:tgChannel,updatedAt:firebase.database.ServerValue.TIMESTAMP,updatedBy:'Mannat44'});const st=document.getElementById('support-settings-status');if(st)st.textContent='✓ Support settings saved';alert('Support settings saved successfully.');}catch(e){alert('Support settings save failed: '+e.message);}};
+        // (Legacy Firebase support loader removed — the MySQL-backed
+        // loadSupportSettings/saveSupportSettings below are the active ones.)
+
 
         /* ============================================================
          * AGENT APPROVAL + DAILY SALARY
@@ -2906,7 +3127,7 @@ const ADMIN_AUTH_UID = 'j7E5y8stfGgt2iOoY6zSZnxEBF53';
         function agentStatus(user) { const raw=String(user?.agent_status || user?.agentStatus || (agentApproved(user)?'approved':'pending')).toLowerCase(); return raw==='approved'||raw==='rejected'||raw==='pending'?raw:'pending'; }
         function todayDateKey() { const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
         function escapeHtmlValue(v) { return String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
-        async function callAdminFunction(name,data) { if(!functions) throw new Error('Firebase Functions connection failed.'); return (await functions.httpsCallable(name)(data)).data; }
+
 
         window.setAgentStatus = async function(userId,status) {
             try {
@@ -2945,8 +3166,9 @@ const ADMIN_AUTH_UID = 'j7E5y8stfGgt2iOoY6zSZnxEBF53';
         window.renderAgentSalaryPanel = async function() {
             const body=document.getElementById('agent-salary-body'); if(!body)return;
             const byId=new Map();
-            for(const u of (globalUsersCache||[])) if(u && String(u.id||'')!==ADMIN_AUTH_UID) byId.set(String(u.id),{...u});
-            for(const rec of (globalAgentRecordsCache||[])){ const uid=String(rec.user_id||rec.uid||rec.userUid||rec.userId||rec.id||''); if(!uid||uid===ADMIN_AUTH_UID)continue; const existing=byId.get(uid)||{id:uid}; byId.set(uid,{...existing,...rec,id:uid}); }
+            const isAdminRecord = (x) => { const s=String(x?.id||x?.uid||'').toUpperCase(); return s==='UM0001'||x?.is_admin===1||x?.is_admin===true||String(x?.role||'').toLowerCase()==='admin'; };
+            for(const u of (globalUsersCache||[])) if(u && !isAdminRecord(u)) byId.set(String(u.id||u.uid||''),{...u});
+            for(const rec of (globalAgentRecordsCache||[])){ const uid=String(rec.user_id||rec.uid||rec.userUid||rec.userId||rec.id||''); if(!uid||isAdminRecord(rec))continue; const existing=byId.get(uid)||{id:uid}; byId.set(uid,{...existing,...rec,id:uid}); }
             const candidates=Array.from(byId.values()).filter(u=>{
                 const role=String(u.role||u.userRole||u.user_type||u.userType||u.account_type||u.accountType||'').toLowerCase();
                 return u.agent_status!=null||u.agentStatus!=null||u.agent_approved===true||u.agentApproved===true||u.is_agent===true||u.isAgent===true||u.agent_package!=null||u.agentPackage!=null||u.agent_request!=null||u.agentRequest!=null||u.agent_application!=null||u.agentApplication!=null||role==='agent';
@@ -2954,7 +3176,7 @@ const ADMIN_AUTH_UID = 'j7E5y8stfGgt2iOoY6zSZnxEBF53';
             const pendingCount=candidates.filter(u=>agentStatus(u)==='pending').length, approvedCount=candidates.filter(u=>agentApproved(u)).length;
             const pc=document.getElementById('agent-pending-count'),ac=document.getElementById('agent-approved-count'),tc=document.getElementById('agent-total-count');
             if(pc)pc.textContent=String(pendingCount); if(ac)ac.textContent=String(approvedCount); if(tc)tc.textContent=String(candidates.length);
-            if(!candidates.length){body.innerHTML='<tr><td colspan="9" class="p-8 text-center text-gray-500">No agent request records found in the live Firebase database.</td></tr>';return;}
+            if(!candidates.length){body.innerHTML='<tr><td colspan="9" class="p-8 text-center text-gray-500">No agent request records found in the live database.</td></tr>';return;}
             body.innerHTML=candidates.map(u=>{
                 const uid=escapeHtmlValue(u.id),name=escapeHtmlValue(getUserName(u)),pkg=escapeHtmlValue(agentPackageLabel(u)),st=agentStatus(u),stClass=st==='approved'?'text-emerald-400':st==='rejected'?'text-rose-400':'text-amber-400';
                 const local=getLocalAgentSalaryStatus(u), prefix=local.currency==='USDT'?'$':'₹';
@@ -2976,7 +3198,7 @@ const ADMIN_AUTH_UID = 'j7E5y8stfGgt2iOoY6zSZnxEBF53';
         window.renderAgentSalaryHistory=function(){
             const body=document.getElementById('agent-salary-history-body'); if(!body)return;
             const rows=window.__agentSalaryHistoryCache||[];
-            if(!rows.length){body.innerHTML='<tr><td colspan="9" class="p-8 text-center text-gray-500">No salary history records found in Firebase yet.</td></tr>';return;}
+            if(!rows.length){body.innerHTML='<tr><td colspan="9" class="p-8 text-center text-gray-500">No salary history records found yet.</td></tr>';return;}
             body.innerHTML=rows.map(r=>{
                 const user=(globalUsersCache||[]).find(u=>String(u.id)===String(r.uid)),name=user?getUserName(user):(r.agentName||r.name||'Agent'),agentId=r.agentId||r.agent_id||(user&&getAgentIdValue(user))||'—',currency=String(r.currency||r.agent_currency||'INR').toUpperCase(),prefix=currency==='USDT'?'$':'₹',salary=Number(r.salary||r.amount||0),members=Number(r.members||r.member_count||0),deposit=Number(r.teamDeposit||r.team_deposit||r.deposit||0),level=Number(r.approvedLevel||r.agent_daily_capacity||r.agentDailyCapacity||r.agent_salary_level||r.agentSalaryLevel||0)||'—',status=r.paid===true||String(r.status||'').toLowerCase()==='paid'?'PAID':String(r.status||'RECORDED').toUpperCase();
                 return `<tr class="border-t border-gray-800/70"><td class="p-4 text-xs text-gray-300">${escapeHtmlValue(r.date||'—')}</td><td class="p-4"><b>${escapeHtmlValue(name)}</b><div class="text-[10px] text-gray-500 font-mono">${escapeHtmlValue(r.uid||'')}</div></td><td class="p-4 text-gold font-mono text-xs">${escapeHtmlValue(agentId)}</td><td class="p-4 text-cyan-300 text-xs">${escapeHtmlValue(String(r.package||r.agent_package||'—'))}</td><td class="p-4 text-amber-300 font-bold">${escapeHtmlValue(level)}</td><td class="p-4">${members}</td><td class="p-4">${prefix}${deposit}</td><td class="p-4 text-gold font-bold">${prefix}${salary}</td><td class="p-4 ${status==='PAID'?'text-emerald-400':'text-gray-300'} font-bold text-xs">${escapeHtmlValue(status)}</td></tr>`;
@@ -3053,7 +3275,7 @@ const ADMIN_AUTH_UID = 'j7E5y8stfGgt2iOoY6zSZnxEBF53';
             const num = v => Number(v) || 0;
             const txt = v => v == null ? '' : String(v).trim();
             const customUidOf = u => txt(u?.custom_uid || u?.customUID || u?.user_id || u?.userid);
-            const authUidOf = u => txt(u?.auth_id || u?.authUid || u?.firebase_uid || u?.id);
+            const authUidOf = u => txt(u?.auth_id || u?.authUid || u?.id);
             const codeOf = u => txt(u?.referral_code || u?.referralCode || u?.ref_code || u?.refCode || u?.invite_code || u?.inviteCode);
             const inrDep = u => num(u?.total_deposit ?? u?.totaldeposit ?? u?.totalDeposit ?? u?.deposit ?? u?.inr_deposit);
             const usdtDep = u => num(u?.total_usdt_deposit ?? u?.totalUsdtDeposit ?? u?.usdt_deposit ?? u?.usdtDeposit);
@@ -3175,6 +3397,190 @@ const ADMIN_AUTH_UID = 'j7E5y8stfGgt2iOoY6zSZnxEBF53';
                 alert('Support settings save failed: ' + (error?.message || error));
             }
         };
+
+    </script>
+
+    <!-- QR preview modal (admin): zoom view of a withdrawal's own QR or the owner's saved UPI QR -->
+    <div id="ep-qr-modal" class="fixed inset-0 bg-black/85 backdrop-blur-sm hidden z-[70] items-center justify-center p-4" onclick="document.getElementById('ep-qr-modal').classList.add('hidden')">
+        <div class="glass-card p-5 max-w-md w-full flex flex-col items-center gap-4" onclick="event.stopPropagation()">
+            <p class="text-white font-bold text-sm">UPI QR Preview</p>
+            <img id="ep-qr-img" alt="UPI QR preview" class="rounded-2xl bg-white p-2 max-h-[70vh] object-contain"/>
+            <button type="button" class="bg-gold text-white font-bold text-sm py-2.5 px-8 rounded-xl" onclick="document.getElementById('ep-qr-modal').classList.add('hidden')">Close</button>
+        </div>
+    </div>
+
+    <script>
+        /* ============================================================
+         * EarningPay Admin — Settlements / Audit Log / QR / Realtime
+         * Additive layer over the existing Node.js + MySQL backend.
+         * ============================================================ */
+
+        let globalSettlementsCache = [];
+        let globalAuditCache = [];
+        let epSseHandle = null;
+        let epSseRefreshTimer = null;
+
+        function epNum(v) { const n = Number(v); return Number.isFinite(n) ? n : 0; }
+
+        function epWhen(v) {
+            if (!v) return '—';
+            const d = new Date(String(v).replace(' ', 'T'));
+            return isNaN(d.getTime()) ? String(v) : d.toLocaleString();
+        }
+
+        window.renderSettlements = function () {
+            const body = document.getElementById('settlements-body');
+            if (!body) return;
+            const rows = Array.isArray(globalSettlementsCache) ? globalSettlementsCache : [];
+            const countEl = document.getElementById('settlement-count');
+            if (countEl) countEl.textContent = String(rows.length);
+            if (!rows.length) {
+                body.innerHTML = '<tr><td colspan="9" class="text-center py-8 text-gray-500 italic">No settlement records yet.</td></tr>';
+                return;
+            }
+            body.innerHTML = rows.map(function (s) {
+                const cur = String(s.currency || 'INR').toUpperCase();
+                const sym = cur === 'USDT' ? '$' : '₹';
+                const status = String(s.status || 'settled');
+                const statusCls = status === 'settled'
+                    ? 'bg-emerald-500/15 text-emerald-300'
+                    : 'bg-amber-500/15 text-amber-300';
+                return '<tr class="border-b border-gray-800/60 hover:bg-gray-800/30">' +
+                    '<td class="py-3 px-3 text-gray-300 font-mono text-xs">' + escapeHtmlValue(String(s.id ?? '')) + '</td>' +
+                    '<td class="py-3 px-3 text-gray-300 font-mono text-xs">' + escapeHtmlValue(String(s.payment_id ?? '')) + '</td>' +
+                    '<td class="py-3 px-3 text-cyan-300 font-mono text-xs">' + escapeHtmlValue(String(s.buyer_uid ?? '')) + '</td>' +
+                    '<td class="py-3 px-3 text-right text-white font-semibold">' + sym + epNum(s.package_amount) + '</td>' +
+                    '<td class="py-3 px-3"><span class="px-2 py-0.5 rounded-lg text-[10px] font-bold ' + (cur === 'USDT' ? 'bg-cyan-500/15 text-cyan-300' : 'bg-blue-500/15 text-blue-300') + '">' + cur + '</span></td>' +
+                    '<td class="py-3 px-3 text-right text-amber-300 font-semibold">₹' + epNum(s.commission_inr ?? s.commission).toFixed(2) + '</td>' +
+                    '<td class="py-3 px-3 text-right text-emerald-400 font-bold">₹' + epNum(s.company_net_inr).toFixed(2) + '</td>' +
+                    '<td class="py-3 px-3"><span class="px-2 py-0.5 rounded-lg text-[10px] font-bold ' + statusCls + '">' + escapeHtmlValue(status) + '</span></td>' +
+                    '<td class="py-3 px-3 text-gray-400 text-xs whitespace-nowrap">' + epWhen(s.settled_at || s.created_at) + '</td>' +
+                    '</tr>';
+            }).join('');
+        };
+
+        window.renderAuditLog = function () {
+            const body = document.getElementById('audit-body');
+            if (!body) return;
+            const rows = Array.isArray(globalAuditCache) ? globalAuditCache : [];
+            const countEl = document.getElementById('audit-count');
+            if (countEl) countEl.textContent = String(rows.length);
+            if (!rows.length) {
+                body.innerHTML = '<tr><td colspan="7" class="text-center py-8 text-gray-500 italic">No audit entries yet.</td></tr>';
+                return;
+            }
+            body.innerHTML = rows.map(function (r) {
+                let details = '';
+                try {
+                    const m = r.metadata_json ? JSON.parse(r.metadata_json) : null;
+                    if (m && typeof m === 'object') details = JSON.stringify(m);
+                } catch (e) { details = String(r.metadata_json || ''); }
+                if (details.length > 140) details = details.slice(0, 140) + '…';
+                const amt = (r.amount === null || r.amount === undefined || r.amount === '')
+                    ? '—' : Number(r.amount).toFixed(2);
+                return '<tr class="border-b border-gray-800/60 hover:bg-gray-800/30">' +
+                    '<td class="py-3 px-3 text-gray-400 text-xs whitespace-nowrap">' + epWhen(r.created_at) + '</td>' +
+                    '<td class="py-3 px-3 text-blue-300 font-mono text-xs">' + escapeHtmlValue(String(r.admin_uid ?? '')) + '</td>' +
+                    '<td class="py-3 px-3"><span class="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-purple-500/15 text-purple-300">' + escapeHtmlValue(String(r.action ?? '')) + '</span></td>' +
+                    '<td class="py-3 px-3 text-cyan-300 font-mono text-xs">' + escapeHtmlValue(String(r.target_uid ?? '—')) + '</td>' +
+                    '<td class="py-3 px-3 text-gray-300 font-mono text-xs">' + escapeHtmlValue(String(r.reference_id ?? '—')) + '</td>' +
+                    '<td class="py-3 px-3 text-right text-amber-300 font-semibold">' + amt + '</td>' +
+                    '<td class="py-3 px-3 text-gray-500 text-xs font-mono">' + escapeHtmlValue(details || '—') + '</td>' +
+                    '</tr>';
+            }).join('');
+        };
+
+        window.fetchAuditLog = async function () {
+            const body = document.getElementById('audit-body');
+            try {
+                const payload = await epFetch('/api/admin/audit-log?limit=500');
+                globalAuditCache = Array.isArray(payload && payload.data) ? payload.data : [];
+                window.renderAuditLog();
+            } catch (e) {
+                if (body) {
+                    body.innerHTML = '<tr><td colspan="7" class="text-center py-8 text-rose-400 text-sm">Audit log unavailable: ' +
+                        escapeHtmlValue(String((e && e.message) || e)) + '</td></tr>';
+                }
+            }
+        };
+
+        window.openEpQr = function (src) {
+            const modal = document.getElementById('ep-qr-modal');
+            const img = document.getElementById('ep-qr-img');
+            if (!modal || !img || !src) return;
+            img.src = src;
+            modal.classList.remove('hidden');
+        };
+
+        /* ---------- Realtime: connect the panel to the existing SSE stream ---------- */
+
+        function epSseToken() {
+            try {
+                return typeof epSessionToken === 'function' ? String(epSessionToken() || '') : '';
+            } catch (e) { return ''; }
+        }
+
+        function ensureEpSse() {
+            if (epSseHandle || typeof EventSource === 'undefined') return;
+            const tok = epSseToken();
+            if (!tok) return;
+            const base = typeof EP_API !== 'undefined' ? EP_API : '';
+            try {
+                epSseHandle = new EventSource(base + '/api/realtime/stream?token=' + encodeURIComponent(tok));
+                epSseHandle.onmessage = function (ev) {
+                    let msg = null;
+                    try { msg = JSON.parse(ev.data); } catch (e) { return; }
+                    if (!msg || msg.type === 'connected') return;
+                    scheduleEpRefresh();
+                };
+                epSseHandle.onerror = function () {
+                    try { epSseHandle.close(); } catch (e) {}
+                    epSseHandle = null;
+                    setTimeout(ensureEpSse, 20000);
+                };
+            } catch (e) {
+                epSseHandle = null;
+            }
+        }
+
+        function scheduleEpRefresh() {
+            if (epSseRefreshTimer) return;
+            epSseRefreshTimer = setTimeout(function () {
+                epSseRefreshTimer = null;
+                refreshEpData();
+            }, 2500);
+        }
+
+        async function refreshEpData() {
+            try {
+                if (typeof window.fetchAllData === 'function') await window.fetchAllData();
+                const active = ['settlements', 'audit'].filter(function (t) {
+                    const el = document.getElementById('tab-' + t);
+                    return el && !el.classList.contains('hidden');
+                })[0];
+                if (active === 'audit' && typeof window.fetchAuditLog === 'function') {
+                    await window.fetchAuditLog();
+                }
+            } catch (e) {
+                console.error('realtime refresh:', e);
+            }
+        }
+
+        // Connect after every successful data load (login or manual refresh).
+        (function () {
+            const origFetchAll = window.fetchAllData;
+            if (typeof origFetchAll === 'function') {
+                window.fetchAllData = async function () {
+                    const r = await origFetchAll.apply(this, arguments);
+                    if (r) ensureEpSse();
+                    return r;
+                };
+            }
+        })();
+
+        // Reconnect on reload (the admin session token persists in localStorage).
+        if (document.readyState === 'complete') ensureEpSse();
+        else window.addEventListener('load', ensureEpSse);
 
     </script>
 

@@ -4,11 +4,11 @@
 | --- | --- |
 | APK version | 1.0.0 (versionCode 1) |
 | Build type | **TEST build** — debug-signed, not for Play Store |
-| Build date | 2026-10-08 |
+| Build date | 2026-10-09 |
 | Package | `com.earningpay.app` |
 | Min / target SDK | Android 8.0 (API 26) / API 34 |
-| File | `EarningPay-TEST-v1.0.0.apk` (17,417,544 bytes ≈ 16.6 MB) |
-| SHA-256 | `c42cb8fe1bdb9e917466f23e8b120fecf4e3608d4fec527b69c7051204b68e62` |
+| File | `EarningPay-TEST-v1.0.0.apk` (17,627,496 bytes ≈ 16.8 MB) |
+| SHA-256 | `55edd6949bd3f089203fbc7fb5e93456c86c001cd3fd72010b809d5dcd888fdf` |
 
 ## Backend / test environment
 
@@ -36,18 +36,47 @@ You can also register any new account from the app or website. Mobile OTP
 login works in TEST mode: no SMS is sent — the backend returns the OTP and
 the test build displays it on the verify screen.
 
-## Verification performed (2026-10-08)
+## What changed in this build (2026-10-09)
 
-- Android E2E against the live backend: **84/84 checks passed**
-  (registration, email/password login, mobile OTP login, session persistence,
-  team/referral, purchase → settlement → 50%/60% commission, withdrawal limits
-  and lifecycle for UPI/Bank/USDT, history ownership, UPI/QR ownership, agent
-  apply, notifications, logout/login, error hygiene).
-- Website/backend regression after backend changes: **94/94 checks passed**
-  (admin API + Admin Panel UI 57/57, country phone validation 30/30,
-  page render smoke 7/7).
-- APK: ZIP integrity OK, `apksigner` verify OK (Android Debug certificate),
-  `aapt dump badging` reports `com.earningpay.app` v1.0.0.
+- Exact EarningPay brand palette applied app-wide (Midnight Navy `#030B2A`,
+  Electric Blue `#1677FF`, Cyan `#00D9FF`, Royal Purple `#6A1BFF`, Success
+  Green `#20D6A3`, white/muted text tokens) plus the exact supplied EarningPay
+  logo reproduced on the splash screen, login screen, and adaptive launcher
+  icon.
+- Bottom navigation is exactly four tabs: **Home / Team / Earnings / Profile**
+  (Product is reached from Home; Home stays highlighted there).
+- Agent screen now shows the full salary section from the existing backend
+  rules: approved daily capacity, today's target (users + deposit), today's
+  achievement, remaining target, eligibility, today's salary, the existing
+  salary chart, and salary history (`POST /api/agent/status`).
+- Backend hardening this build depends on: permanent admin user deletion
+  (auth + profile + user rows cascade), admin audit log, settlement status
+  column, and the agent capacity/level columns (all idempotent migrations).
+
+## Verification performed (2026-10-09)
+
+- Android contract E2E against the live backend: **84/84 checks passed**
+  (run twice in a row): registration, email/password login, mobile OTP login,
+  session persistence, team/referral, purchase → settlement → 50%/60%
+  commission, withdrawal limits and lifecycle for UPI/Bank/USDT, history
+  ownership, UPI/QR ownership, agent apply/approval, notifications,
+  logout/login, error hygiene.
+- New final master E2E: **78/78 passed** — permanent delete cascade (deleted
+  user cannot log in, OTP 404), multi-user QR ownership incl. withdrawal QR,
+  settlements data + status, audit-log writes (no secrets), realtime SSE
+  (connect + live event), agent salary eligibility → pay → duplicate-payment
+  prevention.
+- Admin Panel headless E2E: **88/88 passed** (login, live data, withdrawal
+  modal + QR viewer, Settlements tab, Audit Log tab, permanent-delete wiring).
+- Regression suites all green: website business E2E 68/68 + 41/41, phone UI
+  64/64 + browser phone 30/30, country validation 35/35, page smoke 29/29 +
+  browser pages 7/7.
+- APK: `apksigner` verify OK (v2 scheme, Android Debug certificate),
+  `aapt dump badging` reports `com.earningpay.app` v1.0.0 / minSdk 26 /
+  launchable `MainActivity`, launcher resources resolve (adaptive icon
+  background `#030B2A`), and a DEX string scan found **0 embedded secrets**
+  (no admin panel credentials, no passwords, no API keys — only the public
+  backend base URL).
 
 ## Known limitations
 
@@ -60,4 +89,5 @@ the test build displays it on the verify screen.
   unchanged).
 - Android instrumentation tests were not executed on a physical device in the
   build sandbox (no emulator/device available); all API flows the app calls
-  were verified end-to-end over HTTP against the live backend instead.
+  were verified end-to-end over HTTP against the live backend instead, and
+  the app itself compiles and packages cleanly (`assembleDebug` → signed APK).

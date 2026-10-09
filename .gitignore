@@ -2,3 +2,9 @@ node_modules/
 npm-debug.log*
 bun-debug.log*
 *.log
+
+# Android build outputs (sources are committed, artifacts are not)
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties

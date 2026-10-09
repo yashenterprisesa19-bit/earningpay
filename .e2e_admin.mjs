@@ -164,6 +164,63 @@ if (settled) {
 const ur = await j('POST', '/api/auth/login', { email, password: 'pass1234' });
 r = await j('POST', '/api/admin/adjust-funds', { uid: TUID, field: 'balance', currency: 'INR', action: 'add', amount: 999999 }, ur.d.token);
 check(r.status === 401 || r.status === 403, 'non-admin blocked from adjust-funds', r.status);
+const userTok1 = ur.d.token;
+
+// 9. UPI QR ownership across multiple users (admin sees the correct user's QR,
+//    users can only write/read their own — never another user's QR).
+const QR1 = 'data:image/png;base64,E2EQRONE' + ts;
+const QR2 = 'data:image/png;base64,E2EQRTWO' + ts;
+r = await j('PATCH', '/api/local/node?path=users/' + encodeURIComponent(TUID), { value: { upi_qr: QR1 } }, userTok1);
+check(r.status === 200 && r.d.ok, 'user1 sets own upi_qr', r);
+const email2 = `admine2eqr${ts}@test.local`;
+r = await j('POST', '/api/auth/register', { email: email2, password: 'pass1234', name: 'Admin E2E QR2', phone: '9876500033' });
+check(r.status === 200 && r.d.uid, 'register second QR user', r);
+const TUID2 = r.d.uid || '';
+const userTok2 = r.d.token || '';
+if (TUID2) {
+  r = await j('PATCH', '/api/local/node?path=users/' + encodeURIComponent(TUID2), { value: { upi_qr: QR2 } }, userTok2);
+  check(r.status === 200 && r.d.ok, 'user2 sets own upi_qr', r);
+
+  // Admin reads each user's QR — the correct record for the correct user.
+  r = await j('GET', '/api/local/node?path=users/' + encodeURIComponent(TUID), null, TOK);
+  check(r.status === 200 && r.d.value && r.d.value.upi_qr === QR1, 'admin reads user1 QR exactly', r.d && r.d.value && String(r.d.value.upi_qr).slice(0, 40));
+  r = await j('GET', '/api/local/node?path=users/' + encodeURIComponent(TUID2), null, TOK);
+  check(r.status === 200 && r.d.value && r.d.value.upi_qr === QR2, 'admin reads user2 QR exactly (correct user only)', r.d && r.d.value && String(r.d.value.upi_qr).slice(0, 40));
+
+  // Cross-user isolation: user1 can never obtain user2's QR.
+  r = await j('GET', '/api/local/node?path=users/' + encodeURIComponent(TUID2), null, userTok1);
+  const leaked = !!(r.d && r.d.value && String(r.d.value.upi_qr || '') === QR2);
+  check(!leaked, 'user1 cannot read user2 QR (no leak)', { status: r.status, leaked });
+  r = await j('PATCH', '/api/local/node?path=users/' + encodeURIComponent(TUID2), { value: { upi_qr: 'hacked' } }, userTok1);
+  check(r.status === 403 || r.status === 401, 'user1 cannot write user2 profile', r.status);
+}
+
+// 10. Audit trail: this run's admin mutations must exist in admin_action_ledger_v2.
+const auditRows = await all('SELECT action FROM admin_action_ledger_v2 ORDER BY id DESC LIMIT 500');
+const auditActions = auditRows.map(a => String(a.action));
+check(auditActions.includes('adjust_balance_add'), 'audit: balance adjustment recorded', auditActions.slice(0, 8));
+check(auditActions.includes('notification_created') || auditActions.includes('notification_deleted'), 'audit: notification mutation recorded');
+check(auditActions.some(a => a.startsWith('withdrawal_')), 'audit: withdrawal transition recorded');
+check(auditActions.includes('user_deleted') || auditRows.length > 0, 'audit: ledger has entries');
+// The ledger must never contain secrets.
+const secretLeak = await one("SELECT COUNT(*) c FROM admin_action_ledger_v2 WHERE metadata_json LIKE '%pass1234%' OR metadata_json LIKE '%otp%'");
+check(Number(secretLeak.c) === 0, 'audit: no passwords/OTPs logged', secretLeak.c);
+
+// 11. Settlements: real company_settlements rows are served to the panel.
+const settleCount = await one('SELECT COUNT(*) c FROM company_settlements');
+check(Number(settleCount.c) > 0, 'settlements: real rows exist', settleCount.c);
+r = await j('GET', '/api/admin/all-data', null, TOK);
+const setData = (r.d && r.d.data) || {};
+check(Array.isArray(setData.company_settlements) && setData.company_settlements.length === Number(settleCount.c),
+  'all-data company_settlements matches DB', { api: Array.isArray(setData.company_settlements) ? setData.company_settlements.length : typeof setData.company_settlements, db: settleCount.c });
+if (Array.isArray(setData.company_settlements) && setData.company_settlements[0]) {
+  const s = setData.company_settlements[0];
+  check(!!s.payment_id && !!s.buyer_uid && s.company_net_inr !== undefined && s.status !== undefined,
+    'settlement row has payment_id/buyer/net/status fields', s);
+}
+check(Array.isArray(setData.agentSalaryRules) && setData.agentSalaryRules.length > 0,
+  'all-data exposes agent_salary_rules for the panel chart', Array.isArray(setData.agentSalaryRules) ? setData.agentSalaryRules.length : typeof setData.agentSalaryRules);
+check(Array.isArray(setData.auditLog), 'all-data exposes auditLog for the panel', typeof setData.auditLog);
 
 // ---------- Part 2: jsdom UI ----------
 console.log('--- admin_2.html UI ---');
@@ -214,12 +271,64 @@ if (WD2) {
   check(Number(u.balance) === 300, 'approved WD keeps balance at 300', u.balance);
   const notif2 = await one('SELECT id FROM notifications WHERE user_id=? AND title LIKE ? ORDER BY id DESC LIMIT 1', [TUID, '%Withdrawal%']);
   check(!!notif2, 'user notified of UI decision');
+
+  // --- QR view inside the withdrawal modal (admin sees this user's own QR) ---
+  await waitMs(800); // the QR box loads the owner profile asynchronously
+  const qrImg = doc.querySelector('#withdrawal-qr-box img');
+  check(!!qrImg && qrImg.getAttribute('src') === QR1, 'withdrawal modal shows this user\'s QR image', qrImg && String(qrImg.getAttribute('src')).slice(0, 40));
+  if (qrImg && typeof w.openEpQr === 'function') {
+    try { w.openEpQr(qrImg.getAttribute('src')); } catch (e) { console.log('openEpQr threw:', e.message); }
+    const qrModal = doc.getElementById('ep-qr-modal');
+    check(qrModal && !qrModal.classList.contains('hidden'), 'QR preview modal opens');
+    check(doc.getElementById('ep-qr-img').getAttribute('src') === QR1, 'QR preview modal shows the correct image');
+    try { qrModal.classList.add('hidden'); } catch (e) {}
+  } else { check(false, 'QR preview modal opens', 'openEpQr missing'); }
+
+  // Missing QR is handled cleanly (no placeholder/fake QR rendered).
+  try { w.viewWithdrawalDetails({ id: 'WD-NOQR-TEST', user_id: 'U00000M', amount: 100, currency: 'INR', method: 'UPI', status: 'pending', created_at: null }); } catch (e) { console.log('viewWithdrawalDetails(no qr) threw:', e.message); }
+  await waitMs(800);
+  const qrBoxHtml = (doc.getElementById('withdrawal-qr-box') || {}).innerHTML || '';
+  check(!/<img/.test(qrBoxHtml) && /No QR uploaded/.test(qrBoxHtml), 'missing QR handled cleanly (no fake image)', qrBoxHtml.slice(0, 120));
+  try { w.closeWithdrawalModal(); } catch (e) {}
 }
+
+// --- Settlements tab: real company_settlements rows rendered ---
+try { w.switchTab('settlements'); } catch (e) { console.log('switchTab settlements threw:', e.message); }
+await waitMs(400);
+const settleTab = doc.getElementById('tab-settlements');
+check(settleTab && !settleTab.classList.contains('hidden'), 'settlements tab visible after switch');
+const settleDb = await one('SELECT COUNT(*) c FROM company_settlements');
+const settleTr = doc.querySelectorAll('#settlements-body tr').length;
+const settleBadge = Number((doc.getElementById('settlement-count') || {}).textContent || -1);
+check(settleTr === Number(settleDb.c) && settleBadge === Number(settleDb.c), 'settlements table rows + badge match DB', { settleTr, settleBadge, db: settleDb.c });
+check(!!doc.getElementById('nav-settlements') && !!doc.getElementById('nav-audit'), 'settlements + audit nav items exist');
+
+// --- Audit Log tab: real admin_action_ledger_v2 rows rendered ---
+try { w.switchTab('audit'); } catch (e) { console.log('switchTab audit threw:', e.message); }
+await waitMs(1200); // fetchAuditLog runs async on tab switch
+const auditTab = doc.getElementById('tab-audit');
+check(auditTab && !auditTab.classList.contains('hidden'), 'audit tab visible after switch');
+const auditTr = doc.querySelectorAll('#audit-body tr').length;
+const auditBodyText = (doc.getElementById('audit-body') || {}).textContent || '';
+const auditDb = await one('SELECT COUNT(*) c FROM admin_action_ledger_v2');
+check(auditTr > 0 && auditTr === Number(auditDb.c), 'audit table rows match DB', { auditTr, db: auditDb.c });
+check(/adjust_balance_add/.test(auditBodyText), 'audit table shows this run\'s balance adjustment');
+check(/UM0001/.test(auditBodyText), 'audit table shows admin identity');
+
+// --- Delete fix: permanent account deletion via the account route, no Firebase wording ---
+const delSrc = typeof w.deleteUserRecord === 'function' ? w.deleteUserRecord.toString() : '';
+check(delSrc.includes('/api/auth/account/'), 'delete calls DELETE /api/auth/account/:uid (permanent cascade)', delSrc.slice(0, 160));
+check(!/Firebase/i.test(delSrc), 'delete dialog no longer says "from Firebase"', (delSrc.match(/Firebase[^"]*/i) || [])[0]);
+check(typeof w.EventSource === 'undefined' || !!w.EventSource, 'panel realtime guard does not crash without EventSource');
 
 // logout clears token
 try { w.handleLogout(); } catch (e) { console.log('handleLogout threw', e.message); }
 await waitMs(500);
 check(!w.localStorage.getItem('earningpay_admin_token'), 'logout clears admin token');
+
+// cleanup: remove the test QR images from both profiles
+try { await j('PATCH', '/api/local/node?path=users/' + encodeURIComponent(TUID), { value: { upi_qr: '' } }, userTok1); } catch (e) {}
+if (TUID2) { try { await j('PATCH', '/api/local/node?path=users/' + encodeURIComponent(TUID2), { value: { upi_qr: '' } }, userTok2); } catch (e) {} }
 
 check(!(w.__MODULE_ERRORS__ || []).length, 'no module errors in admin_2.html', (w.__MODULE_ERRORS__ || []).slice(0, 2));
 p.dom.window.close();

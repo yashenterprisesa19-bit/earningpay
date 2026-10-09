@@ -336,6 +336,44 @@ async function ensureWithdrawalQrColumn() {
   }
 }
 
+// The live company_settlements table predates the `status` column that the
+// CREATE TABLE statement (and the Admin Settlement section) already expect.
+// Add it idempotently with the same value the settlement logic always writes.
+// Schema only — no settlement business rule changes.
+async function ensureSettlementStatusColumn() {
+  try {
+    const cols = await columns('company_settlements');
+    if (cols.has('status')) return;
+    await pool.query("ALTER TABLE company_settlements ADD COLUMN `status` VARCHAR(30) NOT NULL DEFAULT 'settled'");
+    schemaCache.delete('company_settlements');
+    console.log('Added company_settlements.status column for the Admin Settlement UI.');
+  } catch (e) {
+    console.error('company_settlements.status migration failed:', e.message || e);
+  }
+}
+
+// The approved daily capacity / salary level written by the Admin Panel's
+// agent approval ("Save Level") had no columns on the live users table, so
+// updateUserFields silently dropped them and every agent fell back to level 0.
+// Add the columns (plus camelCase mirrors used by the website/panel reads)
+// idempotently. Schema only — the salary rules themselves are unchanged.
+async function ensureAgentLevelColumns() {
+  try {
+    const cols = await columns('users');
+    const adds = [];
+    if (!cols.has('agent_daily_capacity')) adds.push('ADD COLUMN `agent_daily_capacity` INT NULL');
+    if (!cols.has('agentDailyCapacity')) adds.push('ADD COLUMN `agentDailyCapacity` INT NULL');
+    if (!cols.has('agent_salary_level')) adds.push('ADD COLUMN `agent_salary_level` INT NULL');
+    if (!cols.has('agentSalaryLevel')) adds.push('ADD COLUMN `agentSalaryLevel` INT NULL');
+    if (!adds.length) return;
+    await pool.query(`ALTER TABLE users ${adds.join(', ')}`);
+    schemaCache.delete('users');
+    console.log('Added users agent level columns (agent_daily_capacity, agent_salary_level + mirrors).');
+  } catch (e) {
+    console.error('users agent level columns migration failed:', e.message || e);
+  }
+}
+
 // Profile's "Add UPI Details" / "Add USDT Address" modals save the signed-in
 // user's own payment details onto their users row. The users table had no such
 // columns, so pickWritable silently dropped every save. Add them idempotently
@@ -588,7 +626,12 @@ async function readPath(path, query = {}, ctx = {}) {
     // Dashboard reads hit this path constantly: keep Today/Yesterday/Monthly
     // earning correct at the date boundary before serving the row.
     const row = normalizeUserRow(await applyEarningRollover(u));
-    if (!adminRead && !isSelfRead(ctx, u)) return stripUserPaymentSecrets(row);
+    // Ownership: a signed-in non-admin session may only read its OWN profile
+    // row. Cross-user profile/balance/earnings are never returned here —
+    // team/member data is served by /api/team (aggregates only) and admins
+    // use the admin data API. The website only ever subscribes to its own
+    // `users/<uid>` node, so this does not change any website behaviour.
+    if (!adminRead && !isSelfRead(ctx, u)) return null;
     return row;
   }
 
@@ -1011,6 +1054,87 @@ app.post("/api/auth/register", async (req, res) => {
   }
 });
 
+// ----------------------------------------------------------------------
+// TEST-mode mobile OTP session (Android TEST APK).
+// Minimal, additive endpoints: no SMS is sent and no existing route,
+// business rule or website behaviour is changed. The generated code is
+// returned to the requesting client — the same test pattern the website
+// already uses for its browser-generated OTP.
+const MOBILE_OTP_STORE = new Map(); // normalizedPhone -> { otp, expires, attempts }
+const OTP_TTL_MS = 5 * 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+function otpDigits(v) { return String(v || '').replace(/\D/g, ''); }
+function otpPhoneKey(digits, dial) {
+  const d = otpDigits(digits); const cc = otpDigits(dial);
+  if (cc && d.startsWith(cc)) return d;
+  if (cc) return cc + d;
+  return d;
+}
+async function findUsersByPhoneMatch(digits, dial) {
+  const d = otpDigits(digits);
+  if (!d) return [];
+  const cc = otpDigits(dial);
+  const candidates = [d];
+  if (cc && !d.startsWith(cc)) candidates.push(cc + d);
+  if (d.length > 10) candidates.push(d.slice(-10));
+  const [rows] = await pool.query('SELECT * FROM users');
+  return rows.filter(u => {
+    const p = otpDigits(u.phone || u.mobile || u.phoneNumber || u.phone_number);
+    if (!p) return false;
+    return candidates.some(c => c && (p === c || p.endsWith(c)));
+  });
+}
+app.post('/api/auth/otp/request', async (req, res) => {
+  try {
+    const digits = otpDigits(req.body?.phone);
+    const dial = String(req.body?.countryCode || '');
+    if (digits.length < 6) return res.status(400).json({ error: 'Please enter a valid mobile number.' });
+    const matches = await findUsersByPhoneMatch(digits, dial);
+    const user = matches.find(u => u.auth_id) || matches[0];
+    if (!user) return res.status(404).json({ error: 'No account found for this mobile number. Please register first.' });
+    const otp = String(crypto.randomInt(100000, 999999));
+    const key = otpPhoneKey(digits, dial);
+    MOBILE_OTP_STORE.set(key, { otp, expires: Date.now() + OTP_TTL_MS, attempts: 0 });
+    // TEST build: the code is echoed back so the app can display it on-screen.
+    return res.json({ ok: true, testMode: true, otp, expiresInMinutes: 5 });
+  } catch (e) {
+    console.error('otp request', e);
+    res.status(500).json({ error: 'Could not request an OTP. Please try again.' });
+  }
+});
+app.post('/api/auth/otp/verify', async (req, res) => {
+  try {
+    const digits = otpDigits(req.body?.phone);
+    const dial = String(req.body?.countryCode || '');
+    const code = String(req.body?.otp || '').trim();
+    const key = otpPhoneKey(digits, dial);
+    const rec = MOBILE_OTP_STORE.get(key);
+    if (!rec) return res.status(400).json({ error: 'OTP not found. Please request a new OTP.' });
+    if (Date.now() > rec.expires) { MOBILE_OTP_STORE.delete(key); return res.status(400).json({ error: 'OTP expired. Please request a new one.' }); }
+    rec.attempts += 1;
+    if (rec.attempts > OTP_MAX_ATTEMPTS) { MOBILE_OTP_STORE.delete(key); return res.status(400).json({ error: 'Too many attempts. Please request a new OTP.' }); }
+    if (rec.otp !== code) return res.status(401).json({ error: 'Invalid OTP. Please check the code and try again.' });
+    MOBILE_OTP_STORE.delete(key);
+    const matches = await findUsersByPhoneMatch(digits, dial);
+    const user = matches.find(u => u.auth_id) || matches[0];
+    if (!user) return res.status(404).json({ error: 'No account found for this mobile number. Please register first.' });
+    if (!user.auth_id) return res.status(400).json({ error: 'This account must login with email and password.' });
+    const token = await issueToken(user.auth_id);
+    res.json({
+      uid: user.uid || user.custom_uid || user.auth_id,
+      authUid: user.auth_id,
+      email: user.email || '',
+      name: user.name || user.fullName || user.full_name || '',
+      phone: user.phone || user.mobile || '',
+      token,
+      referralCode: user.referral_code || user.referralCode || null
+    });
+  } catch (e) {
+    console.error('otp verify', e);
+    res.status(500).json({ error: 'OTP verification failed. Please try again.' });
+  }
+});
+
 app.post("/api/auth/login", async (req, res) => {
   try {
     const identifier = String(req.body?.email || req.body?.uid || req.body?.userId || "").trim();
@@ -1164,12 +1288,52 @@ app.delete("/api/auth/account/:uid", requireAuth, async (req, res) => {
     const sameUser = String(target.auth_id || target.uid || target.id) === String(me.auth_id || me.uid || me.id) ||
       String(target.email || "").toLowerCase() === String(me.email || "").toLowerCase();
     if (!sameUser && !isAdminUser(me)) return res.status(403).json({ error: "Not authorized for this account." });
+    // Platform admin / system records must never be removed through this route.
+    if (isAdminUser(target)) return res.status(403).json({ error: "Admin accounts cannot be deleted." });
 
+    const publicUid = String(target.uid || target.custom_uid || target.id || "");
     const authUid = String(target.auth_id || "").trim() || String(req.auth.authUid || "").trim();
     const account = await getAuthAccountByUid(authUid) || (target.email ? await getAuthAccountByEmail(target.email) : null);
-    await pool.query("DELETE FROM auth_sessions WHERE uid=?", [account ? account.uid : authUid]);
+    const accountUid = account ? account.uid : authUid;
+    const referredBy = target.referred_by || target.referredBy || null;
+    await pool.query("DELETE FROM auth_sessions WHERE uid=?", [accountUid]);
+    await pool.query("DELETE FROM password_reset_tokens WHERE uid=?", [accountUid]);
     if (account) await pool.query("DELETE FROM auth_accounts WHERE uid=?", [account.uid]);
-    await pool.query("DELETE FROM users WHERE uid=?", [target.uid || target.custom_uid || target.id]);
+    // Permanent removal of every user-scoped operational row so the account
+    // can never be resurrected by a later login: profile, sessions, team
+    // stats, notifications, agent records, UPI/QR (inside the users row) and
+    // the user's own withdrawal/payment/deposit records. Platform-level
+    // records (company_settlements, salary history, platform stats, other
+    // users' referral income) are intentionally left untouched.
+    if (publicUid) {
+      await pool.query("DELETE FROM users WHERE uid=?", [publicUid]);
+      await pool.query("DELETE FROM user_team_stats WHERE uid=?", [publicUid]).catch(() => {});
+      await pool.query("DELETE FROM referral_stats WHERE uid=?", [publicUid]).catch(() => {});
+      await pool.query("DELETE FROM notifications WHERE user_id IN (?,?)", [publicUid, accountUid]).catch(() => {});
+      await pool.query("DELETE FROM agent_applications WHERE uid=?", [publicUid]).catch(() => {});
+      await pool.query("DELETE FROM agent_daily_stats WHERE uid=?", [publicUid]).catch(() => {});
+      await pool.query("DELETE FROM deposits WHERE uid=?", [publicUid]).catch(() => {});
+      await pool.query("DELETE FROM payments WHERE uid=?", [publicUid]).catch(() => {});
+      await pool.query("DELETE FROM processed_payments WHERE buyer_uid=?", [publicUid]).catch(() => {});
+      await pool.query("DELETE FROM withdrawals WHERE uid=?", [publicUid]).catch(() => {});
+      await pool.query("DELETE FROM withdrawal_requests_v2 WHERE uid=?", [publicUid]).catch(() => {});
+    }
+    try {
+      await refreshPlatformCounters();
+      if (referredBy && referredBy !== BIP_JOIN_CODE) {
+        const referrerUser = await findUser(referredBy);
+        if (referrerUser) await saveTeamStats(referrerUser, await calculateTeamStats(referrerUser));
+      }
+    } catch (e) { console.error("delete-account counters:", e.message || e); }
+    if (!sameUser) {
+      await logAdminAction({
+        adminUid: String(me.uid || me.custom_uid || me.id || ""),
+        action: "user_deleted",
+        targetUid: publicUid,
+        metadata: { email: target.email || null, agent: !!(target.agent_id || target.agentId) }
+      });
+    }
+    try { broadcastRealtime({ type: "user.deleted", uid: publicUid }); } catch (e) {}
     res.json({ deleted: true });
   } catch (e) {
     console.error("delete-account", e);
@@ -1309,6 +1473,13 @@ app.post("/api/agent/approve", requireAdmin, async (req, res) => {
       }
     } catch (e) { console.error("agent application sync:", e.message || e); }
 
+    await logAdminAction({
+      adminUid: adminUid,
+      action: approved ? "agent_approved" : "agent_rejected",
+      targetUid: targetKey,
+      referenceId: agentId || null,
+      metadata: { dailyCapacity: Number.isFinite(dailyCapacity) ? dailyCapacity : null, approved }
+    });
     broadcastRealtime({ type: approved ? "agent.approved" : "agent.rejected", uid: targetKey, agentId: agentId || null });
     broadcastRealtime({ type: "data.changed", path: "users/" + targetKey, method: "PATCH" });
     res.json({ success: true, status, uid: targetKey, agentId: agentId || null, adminUid });
@@ -2487,6 +2658,14 @@ app.post("/api/admin/withdrawal-status", requireAdmin, async (req, res) => {
     } catch (e) { console.error('withdrawal notification:', e.message || e); }
     try { await refreshPlatformCounters(); } catch (e) { console.error('withdrawal counters:', e.message || e); }
     broadcastRealtime({ type: 'withdrawal.status', id, uid: String(w.uid || ''), status });
+    await logAdminAction({
+      adminUid: String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || ""),
+      action: "withdrawal_" + status,
+      targetUid: w.uid,
+      referenceId: id,
+      amount: numeric(w.amount),
+      metadata: { currency: w.currency, method: w.method, previousStatus: cur, refunded: !!refundNow }
+    });
     res.json({ success: true, id, status, refunded: refundNow });
   } catch (e) {
     console.error('admin withdrawal-status', e);
@@ -2497,6 +2676,41 @@ app.post("/api/admin/withdrawal-status", requireAdmin, async (req, res) => {
 // Manual balance / deposit adjustments (Admin Panel "Modify User Funds" and
 // dashboard quick controls). The server reads the current value from the
 // database under a row lock — client-sent numbers are never trusted.
+// ----------------------------------------------------------------------
+// Admin audit trail: every important admin mutation is recorded in the
+// existing admin_action_ledger_v2 table. Never logs passwords, OTPs or
+// authentication secrets — only admin identity, action, target, amounts
+// and non-sensitive metadata. Fail-open: an audit insert never blocks the
+// audited action itself.
+async function logAdminAction(entry) {
+  try {
+    const adminUid = String(entry.adminUid || "").trim() || "unknown";
+    await pool.query(
+      "INSERT INTO admin_action_ledger_v2 (admin_uid, action, target_uid, reference_id, amount, metadata_json, created_at) VALUES (?,?,?,?,?,?,?)",
+      [
+        adminUid,
+        String(entry.action || "").slice(0, 80),
+        entry.targetUid ? String(entry.targetUid).slice(0, 255) : null,
+        entry.referenceId ? String(entry.referenceId).slice(0, 160) : null,
+        entry.amount === undefined || entry.amount === null || entry.amount === "" ? null : Number(entry.amount),
+        JSON.stringify(entry.metadata || {}).slice(0, 6000),
+        new Date()
+      ]
+    );
+  } catch (e) {
+    console.error("audit log write:", e.message || e);
+  }
+}
+
+// Read endpoint for the Admin Panel Audit Log tab.
+app.get("/api/admin/audit-log", requireAdmin, async (req, res) => {
+  try {
+    const limit = Math.min(Math.max(Number(req.query.limit) || 500, 1), 1000);
+    const [rows] = await pool.query("SELECT * FROM admin_action_ledger_v2 ORDER BY id DESC LIMIT ?", [limit]);
+    res.json({ success: true, data: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 app.post("/api/admin/adjust-funds", requireAdmin, async (req, res) => {
   try {
     const uid = String(req.body?.uid || '').trim();
@@ -2513,6 +2727,7 @@ app.post("/api/admin/adjust-funds", requireAdmin, async (req, res) => {
     if (!user) return res.status(404).json({ error: 'User not found.' });
     const targetKey = String(user.uid || user.custom_uid || user.id);
     const deltaInr = currency === 'USDT' ? Number((amount * USDT_TO_INR).toFixed(4)) : Number(amount.toFixed(4));
+    let auditPrev = null, auditNext = null;
     const conn = await pool.getConnection();
     try {
       await conn.beginTransaction();
@@ -2524,6 +2739,7 @@ app.post("/api/admin/adjust-funds", requireAdmin, async (req, res) => {
         const nextInr = action === 'add'
           ? Number((currentInr + deltaInr).toFixed(4))
           : Math.max(0, Number((currentInr - deltaInr).toFixed(4)));
+        auditPrev = currentInr; auditNext = nextInr;
         const setCols = ['balance', 'balance_inr', 'totalbalance', 'balance_usdt'].filter(c => cols.has(c));
         const values = { balance: nextInr, balance_inr: nextInr, totalbalance: nextInr, balance_usdt: Number((nextInr / USDT_TO_INR).toFixed(4)) };
         if (cols.has('totalBalance')) { /* legacy camel mirror if present */ }
@@ -2536,6 +2752,7 @@ app.post("/api/admin/adjust-funds", requireAdmin, async (req, res) => {
         const nextInr = action === 'add'
           ? Number((currentInr + deltaInr).toFixed(4))
           : Math.max(0, Number((currentInr - deltaInr).toFixed(4)));
+        auditPrev = currentInr; auditNext = nextInr;
         const setCols = ['totaldeposit', 'total_deposit', 'total_usdt_deposit'].filter(c => cols.has(c));
         const values = { totaldeposit: nextInr, total_deposit: nextInr, total_usdt_deposit: Number((nextInr / USDT_TO_INR).toFixed(4)) };
         await conn.query(
@@ -2552,6 +2769,13 @@ app.post("/api/admin/adjust-funds", requireAdmin, async (req, res) => {
     }
     try { await refreshPlatformCounters(); } catch (e) { console.error('adjust counters:', e.message || e); }
     broadcastRealtime({ type: 'admin.funds.adjusted', uid: targetKey, field, currency, action, amount });
+    await logAdminAction({
+      adminUid: String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || ""),
+      action: `adjust_${field}_${action}`,
+      targetUid: targetKey,
+      amount: deltaInr,
+      metadata: { currency, requestedAmount: amount, field, action, previousInr: auditPrev, newInr: auditNext }
+    });
     res.json({ success: true, uid: targetKey, field, currency, action, amount });
   } catch (e) {
     console.error('admin adjust-funds', e);
@@ -2576,6 +2800,12 @@ app.post("/api/admin/notifications", requireAdmin, async (req, res) => {
       'INSERT INTO notifications (user_id, title, message, status, type, timestamp) VALUES(?,?,?,?,?,?)',
       ['', 'EarningPay Update', message, 'unread', 'announcement', now]
     );
+    await logAdminAction({
+      adminUid: String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || ""),
+      action: "notification_created",
+      referenceId: String(r.insertId),
+      metadata: { message: message.slice(0, 200) }
+    });
     broadcastRealtime({ type: 'notification.created', message });
     res.json({ success: true, id: r.insertId });
   } catch (e) { res.status(500).json({ error: e.message }); }
@@ -2586,6 +2816,11 @@ app.delete("/api/admin/notifications/:id", requireAdmin, async (req, res) => {
     const id = Number(req.params.id);
     if (!Number.isFinite(id)) return res.status(400).json({ error: 'Invalid notification id.' });
     await pool.query('DELETE FROM notifications WHERE id=?', [id]);
+    await logAdminAction({
+      adminUid: String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || ""),
+      action: "notification_deleted",
+      referenceId: String(id)
+    });
     res.json({ success: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -2635,6 +2870,11 @@ app.put("/api/admin/support-settings", requireAdmin, async (req, res) => {
     } else {
       await pool.query('INSERT INTO support_settings (id, `whatsapp`, `telegram`, `support_message`) VALUES (1,?,?,?)', [whatsapp, telegram, channels]);
     }
+    await logAdminAction({
+      adminUid: String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || ""),
+      action: "support_settings_updated",
+      metadata: { whatsapp, telegram, whatsappChannel, telegramChannel }
+    });
     res.json({ success: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -2771,6 +3011,14 @@ app.post("/api/admin/agent-salary/pay", requireAdmin, async (req, res) => {
     } finally {
       try { conn.release(); } catch {}
     }
+    await logAdminAction({
+      adminUid: adminUid,
+      action: "agent_salary_paid",
+      targetUid: status.uid,
+      referenceId: status.date,
+      amount: status.salary,
+      metadata: { currency: status.currency, packageAmount: status.packageAmount, members: status.members, teamDeposit: status.teamDeposit, targetMembers: status.targetMembers, targetDeposit: status.targetDeposit }
+    });
     broadcastRealtime({ type: 'agent.salary.paid', uid: status.uid, salary: status.salary, currency: status.currency });
     res.json({ success: true, data: { uid: status.uid, salary: status.salary, currency: status.currency } });
   } catch (e) {
@@ -2779,6 +3027,26 @@ app.post("/api/admin/agent-salary/pay", requireAdmin, async (req, res) => {
     res.status(e.expected ? 404 : 500).json({ error: e.message || 'Salary payment failed.' });
   }
 });
+// User-facing agent status (Android + website): reuses the EXACT same
+// computation as the admin salary check — same rules, same eligibility
+// conditions, scoped to the signed-in user's own uid.
+app.post("/api/agent/status", requireAuth, async (req, res) => {
+  try {
+    const me = req.auth.user;
+    const myUid = String(me.uid || me.custom_uid || me.id || "");
+    const requested = String(req.body?.uid || "").trim();
+    if (requested && requested !== myUid && !isAdminUser(me)) {
+      return res.status(403).json({ error: "Not authorized for this user." });
+    }
+    const status = await computeAgentSalaryStatus(requested || myUid);
+    const [history] = await pool.query("SELECT * FROM agent_salary_history WHERE uid=? ORDER BY salary_date DESC, id DESC LIMIT 60", [status.uid]);
+    const [rules] = await pool.query("SELECT * FROM agent_salary_rules WHERE currency=? AND package_amount=? ORDER BY target_members", [status.currency, status.packageAmount]);
+    res.json({ success: true, data: status, history, rules });
+  } catch (e) {
+    res.status(e.expected ? 404 : 500).json({ error: e.message || "Agent status unavailable." });
+  }
+});
+
 app.get("/api/admin/all-data", requireAdmin, async (req,res)=>{
   try {
     const ctx = { authUid: req.auth && req.auth.authUid, user: req.auth && req.auth.user, isAdmin: true };
@@ -2807,6 +3075,12 @@ app.get("/api/admin/all-data", requireAdmin, async (req,res)=>{
     // current database instead of possibly stale counters.
     out.platformStats = Object.assign({}, out.platformStats || {}, await computeLivePlatformStats());
     out.platform_stats = out.platformStats;
+    // Audit trail for the Audit Log tab (newest first).
+    try {
+      const [auditRows] = await pool.query("SELECT * FROM admin_action_ledger_v2 ORDER BY id DESC LIMIT 500");
+      out.auditLog = auditRows;
+      out.admin_audit = auditRows;
+    } catch (e) { out.auditLog = []; }
     res.json({ success: true, data: out });
   }catch(e){ res.status(500).json({error:e.message}); }
 });
@@ -2852,6 +3126,8 @@ app.use((err,req,res,next)=>{
     await ensureBipAdminUser();
     await ensureWithdrawalQrColumn();
     await ensureUserPaymentColumns();
+    await ensureSettlementStatusColumn();
+    await ensureAgentLevelColumns();
     await seedAgentSalaryRules();
     await refreshPlatformCounters();
     app.listen(PORT,HOST,()=>console.log(`EarningPay Node.js + MySQL server running at http://${HOST}:${PORT}`));
