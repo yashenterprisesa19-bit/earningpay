@@ -6,7 +6,12 @@
 // 14) All pages return 200.
 import { loadPage, textOf } from './.e2e_browser.mjs';
 import mysql from 'mysql2/promise';
-import crypto from 'crypto';
+import fs from 'fs';
+// Credentials live ONLY in the gitignored local file / env — never in source.
+const ADMIN_CREDS = (() => {
+  try { return JSON.parse(fs.readFileSync(new URL('./.e2e_admin_creds.json', import.meta.url), 'utf8')); }
+  catch (e) { return { email: process.env.EP_ADMIN_EMAIL || '', password: process.env.EP_ADMIN_PASSWORD || '' }; }
+})();
 
 const BASE = process.env.BASE || 'https://3000-igwkj7pc1u9wwjdrajyjm.e2b.app';
 let pass = 0, fail = 0;
@@ -28,18 +33,20 @@ async function one(sql, p = []) { const [r] = await db.query(sql, p); return r[0
 async function all(sql, p = []) { const [r] = await db.query(sql, p); return r; }
 
 // ---------------------------------------------------------------
-// Same admin setup pattern as .e2e_test4.mjs: link a real auth
-// account to the seeded UM0001 users row so the admin can log in.
+// The admin identity is the PERMANENT platform-admin account
+// (UM0001 bound to the real admin email in auth_accounts). This
+// suite only VERIFIES that mapping — it never rewrites
+// users.auth_id or creates throwaway admin credentials (that used
+// to break the permanent mapping for every later suite).
 // ---------------------------------------------------------------
 const ts = Date.now();
-const ADMIN_EMAIL = `epadmin${ts}@test.local`, ADMIN_PW = 'adminpass1';
-const salt = crypto.randomBytes(16).toString('hex');
-const adminHash = `${salt}:${crypto.scryptSync(ADMIN_PW, salt, 64).toString('hex')}`;
-const adminAuthUid = 'auth_' + crypto.randomBytes(12).toString('hex');
-await db.query('INSERT INTO auth_accounts(uid,email,password_hash,created_at,updated_at) VALUES(?,?,?,NOW(),NOW())', [adminAuthUid, ADMIN_EMAIL, adminHash]);
-await db.query("UPDATE users SET auth_id=? WHERE uid='UM0001'", [adminAuthUid]);
 const adminRow = await one("SELECT uid FROM users WHERE uid='UM0001'");
 check(!!adminRow, 'setup: platform admin UM0001 present (seed preserved)');
+const adminMapping = await one(
+  "SELECT a.email FROM users u JOIN auth_accounts a ON a.uid = u.auth_id WHERE u.uid='UM0001'");
+check(!!adminMapping && adminMapping.email === ADMIN_CREDS.email,
+  'setup: UM0001 bound to the real admin email (permanent mapping intact)',
+  adminMapping && adminMapping.email);
 
 // Users from part 1 (fresh test users, no reset since cleanup)
 const A = await one("SELECT * FROM users WHERE email LIKE 'finala%' ORDER BY created_at DESC LIMIT 1");
@@ -87,7 +94,7 @@ check(String(bPending.agent_status).toLowerCase() === 'pending', 'S10 users row 
 // ===============================================================
 // STEP 10 (part B): admin login + authorization + approval
 // ===============================================================
-const adminLogin = await j('POST', '/api/auth/login', { email: ADMIN_EMAIL, password: ADMIN_PW });
+const adminLogin = await j('POST', '/api/auth/login', { email: ADMIN_CREDS.email, password: ADMIN_CREDS.password });
 check(adminLogin.status === 200 && !!adminLogin.d.token && adminLogin.d.uid === 'UM0001', 'S11 admin logs in from real DB account', adminLogin.d);
 const tokAdmin = adminLogin.d.token;
 const meAdmin = await j('GET', '/api/auth/me', null, tokAdmin);
@@ -153,13 +160,15 @@ check(redirect.status === 302, 'S14 /login.html redirects (case fallback)', redi
 const health = await j('GET', '/api/health');
 check(health.d && health.d.ok === true, 'S14 /api/health ok', health.d);
 
-// Restore the platform-admin identity: this suite linked a throwaway test
-// auth account to UM0001 for the admin flow. Leaving it in place would let a
-// test account keep the admin identity and break later default-referrer
-// registrations (referred_by stored as the test auth uid instead of UM0001).
-await db.query("UPDATE users SET auth_id=NULL WHERE uid='UM0001' AND auth_id=?", [adminAuthUid]);
+// The permanent admin mapping (UM0001 ↔ real admin email) is left untouched
+// — it is required production state, not test state.
+const mappingStill = await one(
+  "SELECT a.email FROM users u JOIN auth_accounts a ON a.uid = u.auth_id WHERE u.uid='UM0001'");
+check(!!mappingStill && mappingStill.email === ADMIN_CREDS.email,
+  'S15 admin permanent mapping intact after the suite',
+  mappingStill && mappingStill.email);
 
 await db.end();
 console.log(`\nRESULT: ${pass} passed, ${fail} failed`);
-console.log('IDS ' + JSON.stringify({ A: A.uid, B: B.uid, agentId: bAfter.agent_id, adminEmail: ADMIN_EMAIL }));
+console.log('IDS ' + JSON.stringify({ A: A.uid, B: B.uid, agentId: bAfter.agent_id, adminEmail: ADMIN_CREDS.email }));
 process.exit(fail ? 1 : 0);

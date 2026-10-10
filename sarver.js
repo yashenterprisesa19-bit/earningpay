@@ -2649,9 +2649,18 @@ app.post("/api/admin/panel-login", async (req, res) => {
     } else {
       // Validate against the permanent admin account stored in MySQL
       // (scrypt-hashed). Credentials are never read from source files.
+      // ONLY the platform admin's own bound auth account may open the
+      // panel: a valid password from any other registered user must be
+      // rejected here, otherwise ordinary users could obtain an admin
+      // session by logging in with their own credentials.
       try {
         const [accs] = await pool.query('SELECT * FROM auth_accounts WHERE email=? LIMIT 1', [String(userId).toLowerCase()]);
-        panelOk = accs.length === 1 && verifyPassword(password, accs[0].password_hash);
+        const admin = await findUser(BIP_JOIN_CODE);
+        const adminAuthUid = String(admin && admin.auth_id || '').trim();
+        panelOk = accs.length === 1 &&
+          !!adminAuthUid &&
+          String(accs[0].uid) === adminAuthUid &&
+          verifyPassword(password, accs[0].password_hash);
       } catch (e) { console.error('panel account lookup:', e.message || e); }
     }
     if (!panelOk) {
@@ -3150,6 +3159,74 @@ app.get("/api/admin/all-data", requireAdmin, async (req,res)=>{
 
 app.get("/api/users", requireAuth, async (req,res)=>{
   try { res.json(await readPath("users", {}, { authUid: req.auth && req.auth.authUid, user: req.auth && req.auth.user })); } catch(e){ res.status(500).json({error:e.message}); }
+});
+
+// -----------------------------------------------------------------------------
+// Home page live activity feed — genuine database records only.
+//
+// Signed-in users receive the latest COMPLETED withdrawals and SETTLED
+// deposits with identities masked server-side (country code + first two
+// digits + last four digits), exactly like the original Live Withdrawals /
+// Live Deposits widget. Pending, rejected, cancelled and failed requests
+// can never appear here, and no balance, UID or contact detail ever leaves
+// this endpoint. kind=withdrawals (default) or kind=deposits.
+// -----------------------------------------------------------------------------
+app.get("/api/home/live-feed", requireAuth, async (req, res) => {
+  try {
+    const kind = String(req.query?.kind || "").toLowerCase() === "deposits" ? "deposits" : "withdrawals";
+    const maskPhone = (phone) => {
+      const raw = String(phone || "").replace(/[^\d+]/g, "");
+      if (!raw) return null;
+      let cc = "+91";
+      let digits = raw.replace(/\D/g, "");
+      if (raw[0] === "+" && raw.length > 10) {
+        digits = raw.slice(-10);
+        const parsedCc = raw.slice(1, raw.length - 10).replace(/^0+/, "");
+        if (parsedCc) cc = "+" + parsedCc;
+      }
+      if (digits.length < 10) return null;
+      return { code: cc + " " + digits.slice(0, 2) + "***", num: digits.slice(-4) };
+    };
+    const shape = (r, masked) => ({
+      code: masked.code,
+      num: masked.num,
+      amount: numeric(r.amount),
+      currency: String(r.currency || "INR").toUpperCase(),
+      ts: Number(r.ts) || 0
+    });
+    if (kind === "withdrawals") {
+      const statuses = COMPLETED_WITHDRAWAL_STATUSES.map(s => `'${s}'`).join(",");
+      const [rows] = await pool.query(
+        `SELECT w.amount, w.currency, w.created_at AS ts, u.phone
+         FROM withdrawals w LEFT JOIN users u ON u.uid = w.uid
+         WHERE LOWER(COALESCE(w.status,'')) IN (${statuses})
+         ORDER BY w.created_at DESC LIMIT 6`
+      );
+      const out = [];
+      for (const r of rows) {
+        const masked = maskPhone(r.phone);
+        if (masked) out.push(shape(r, masked));
+      }
+      return res.json({ kind, rows: out });
+    }
+    const [rows] = await pool.query(
+      `SELECT p.package_amount AS amount, p.currency,
+              COALESCE(UNIX_TIMESTAMP(p.created_at), UNIX_TIMESTAMP(p.settled_at), 0) * 1000 AS ts,
+              u.phone
+       FROM payments p LEFT JOIN users u ON u.uid = p.uid
+       WHERE LOWER(COALESCE(p.status,'')) = 'settled'
+       ORDER BY p.id DESC LIMIT 5`
+    );
+    const out = [];
+    for (const r of rows) {
+      const masked = maskPhone(r.phone);
+      if (masked) out.push(shape(r, masked));
+    }
+    res.json({ kind, rows: out });
+  } catch (e) {
+    console.error("home live-feed", e);
+    res.status(500).json({ error: "Live feed unavailable." });
+  }
 });
 
 // -----------------------------------------------------------------------------

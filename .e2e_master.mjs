@@ -94,10 +94,16 @@ let homeA = await loadPage('Home.html', { token: tokA, user: userA, waitMs: 4500
   // personal dashboard starts at real zeros for a brand-new user
   check(/0/.test(String(textOf(w, 'total-balance') || '')), 'S5 A personal Total Balance shows 0', textOf(w, 'total-balance'));
   check(/0/.test(String(textOf(w, 'total-deposit') || '')), 'S5 A personal Total Deposit shows 0', textOf(w, 'total-deposit'));
-  // fake feed data must be gone; empty state or real rows only
+  // fake feed data must be gone; genuine DB rows or honest empty state only
   const wdList = String(textOf(w, 'withdrawal-list') || '');
   check(!/sec ago/.test(wdList), 'S5 Live Withdrawals has NO fake demo data', wdList.slice(0, 120));
-  check(/No completed withdrawals yet/.test(wdList), 'S5 Live Withdrawals shows honest empty state', wdList.slice(0, 120));
+  const wdDone = Number((await one("SELECT COUNT(*) c FROM withdrawals WHERE LOWER(COALESCE(status,'')) IN ('approved','completed','complete','processed','paid','success','successful','sent','done')")).c);
+  if (wdDone > 0) {
+    check(!/No completed withdrawals yet/.test(wdList) && /\+\d+ \d{2}\*\*\*/.test(wdList),
+      'S5 Live Withdrawals renders genuine completed rows (server-masked phones)', { wdDone, sample: wdList.slice(0, 160) });
+  } else {
+    check(/No completed withdrawals yet/.test(wdList), 'S5 Live Withdrawals shows honest empty state', wdList.slice(0, 120));
+  }
   const depList = String(textOf(w, 'deposit-list') || '');
   check(!/sec ago/.test(depList), 'S5 Live Deposits has NO fake demo data', depList.slice(0, 120));
   // body-wide fake markers from the old hardcoded lists

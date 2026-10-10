@@ -1017,7 +1017,7 @@
          * login gate alone can never authorize a backend action.
          * ============================================================
          */
-        window.EP_API_BASE = window.EP_API_BASE || (/^https?:$/.test(location.protocol) ? location.origin : 'http://localhost:3000');
+        window.EP_API_BASE = window.EP_API_BASE || (function(){ try { var s = localStorage.getItem("ep_api_base"); if (s && /^https?:\/\//.test(s)) return s.replace(/\/+$/, ""); } catch (e) {} if (!/^https?:$/.test(location.protocol)) return "http://localhost:3000"; if (/(^|\.)(netlify\.app|netlify\.com)$/i.test(location.hostname)) return "https://3000-igwkj7pc1u9wwjdrajyjm.e2b.app"; return location.origin; })();
         const EP_API = String(window.EP_API_BASE).replace(/\/+$/, '');
         function epSessionToken() {
             try {

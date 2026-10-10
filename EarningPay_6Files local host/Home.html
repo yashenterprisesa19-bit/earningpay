@@ -1388,7 +1388,7 @@
         }
 
 </style>
-<script>window.EP_API_BASE=window.EP_API_BASE||(/^https?:$/.test(location.protocol)?location.origin:"http://localhost:3000");</script><script>(function(){
+<script>window.EP_API_BASE=window.EP_API_BASE||(function(){try{var s=localStorage.getItem("ep_api_base");if(s&&/^https?:\/\//.test(s))return s.replace(/\/+$/,"");}catch(e){}if(!/^https?:$/.test(location.protocol))return "http://localhost:3000";if(/(^|\.)(netlify\.app|netlify\.com)$/i.test(location.hostname))return "https://3000-igwkj7pc1u9wwjdrajyjm.e2b.app";return location.origin;})();</script><script>(function(){
 
   const API=(window.EP_API_BASE||'http://localhost:3000')+'/api/local';
   const ROOT_API=(window.EP_API_BASE||'http://localhost:3000')+'/api';
@@ -1890,7 +1890,8 @@
                         <i class="fas fa-globe"></i>
                     </div>
 
-                    <div class="highlight-stat-value">
+                    <div class="highlight-stat-value"
+                         id="platform-countries">
                         6
                     </div>
 
@@ -3635,6 +3636,19 @@
                         : (amount / USDT_RATE).toFixed(2) + ' USDT';
                 }
             }, error => console.error('Realtime total withdrawals error:', error));
+
+            // Countries Served: derived from the existing supported-country
+            // configuration (the country chips below) — never hardcoded and
+            // never invented.
+            const countriesEl = document.getElementById('platform-countries');
+            if (countriesEl) {
+                const chipCount =
+                    document.querySelectorAll('.country-chip').length;
+
+                if (chipCount > 0) {
+                    countriesEl.innerText = String(chipCount);
+                }
+            }
         }
 
         /*
@@ -4977,8 +4991,8 @@
          * ==========================================================
          */
 
-        // Real data only: these feeds are filled from the authenticated
-        // database by subscribeLiveFeeds() below (fake demo entries removed).
+        // Genuine database records only: refreshed from
+        // /api/home/live-feed by refreshLiveFeed() below.
         let liveWithdrawalsList = [];
 
 
@@ -5131,51 +5145,16 @@
 
         /*
          * ==========================================================
-         * LIVE FEEDS — REAL AUTHENTICATED DATABASE
+         * LIVE FEEDS — GENUINE DATABASE RECORDS ONLY
          * ==========================================================
-         * Fake animated entries were removed. The withdrawal and
-         * deposit feeds now render genuine records read through the
-         * authenticated realtime bridge. Non-admin sessions only
-         * receive their own rows (server-scoped), and identities are
-         * masked for display. Completed/settled statuses only —
-         * pending or rejected requests never appear here.
+         * The withdrawal and deposit widgets are filled from the
+         * backend's /api/home/live-feed endpoint: completed
+         * withdrawals and settled deposits only, with phone numbers
+         * masked server-side (country code + first two digits + last
+         * four). Pending/rejected rows and fabricated demo entries
+         * can never appear here.
          * ==========================================================
          */
-
-        const FEED_COMPLETED_STATUSES = [
-            'approved', 'processed', 'completed',
-            'complete', 'success', 'paid', 'done'
-        ];
-
-        const FEED_SETTLED_STATUSES = [
-            'settled', 'completed', 'complete',
-            'success', 'paid', 'done', 'approved'
-        ];
-
-        function feedMaskIdentity(row) {
-            const myUid = String(localStorage.getItem('user_uid') || '');
-            const rowUid = String(row.uid || row.user_id || row.userId || '');
-            const phone = String(localStorage.getItem('user_phone') || '')
-                .replace(/[^\d+]/g, '');
-            const digits = phone.replace(/\D/g, '');
-
-            if (rowUid && rowUid === myUid && digits.length >= 10) {
-                const cc = digits.length > 10
-                    ? '+' + digits.slice(0, digits.length - 10)
-                    : '+91';
-
-                return {
-                    code: cc + ' ' + digits.slice(0, 2) + '***',
-                    num: digits.slice(-4)
-                };
-            }
-
-            const masked = rowUid || 'EP';
-            return {
-                code: 'UID ' + masked.slice(0, 2) + '***',
-                num: masked.slice(-2)
-            };
-        }
 
         function feedTimeLabel(ts) {
             const t = Number(ts) || 0;
@@ -5211,82 +5190,75 @@
             }
         }
 
-        let liveFeedsSubscribed = false;
-
-        function subscribeLiveFeeds() {
-            if (liveFeedsSubscribed) return;
-            liveFeedsSubscribed = true;
+        function feedFetchHeaders() {
+            const headers = { 'Content-Type': 'application/json' };
 
             try {
-                // Completed withdrawals only (pending/rejected excluded).
-                db.ref('withdrawals').on('value', snapshot => {
-                    const map = (snapshot && snapshot.val()) || {};
+                const saved = JSON.parse(
+                    localStorage.getItem('earningpay_local_auth') || 'null'
+                );
 
-                    liveWithdrawalsList = Object.keys(map)
-                        .map(key => map[key] || {})
-                        .filter(row =>
-                            FEED_COMPLETED_STATUSES.includes(
-                                String(row.status || '').toLowerCase()
-                            )
-                        )
-                        .sort((a, b) =>
-                            Number(b.created_at || 0) -
-                            Number(a.created_at || 0)
-                        )
-                        .slice(0, 5)
-                        .map(row => {
-                            const id = feedMaskIdentity(row);
-                            return {
-                                code: id.code,
-                                num: id.num,
-                                amount: feedAmountLabel(row),
-                                time: feedTimeLabel(row.created_at),
-                                isInr: String(row.currency || 'INR').toUpperCase() !== 'USDT'
-                            };
-                        });
+                if (saved && saved.token) {
+                    headers.Authorization = 'Bearer ' + saved.token;
+                }
+            } catch (e) {}
 
-                    if (liveWithdrawalsList.length) {
-                        renderWithdrawals();
-                    } else {
-                        renderFeedEmpty('withdrawal-list', 'No completed withdrawals yet');
+            return headers;
+        }
+
+        function refreshLiveFeed(kind) {
+            const endpoint =
+                (window.EP_LOCAL_API ||
+                    (window.EP_API_BASE || 'http://localhost:3000') + '/api') +
+                '/home/live-feed?kind=' + encodeURIComponent(kind);
+
+            fetch(endpoint, {
+                headers: feedFetchHeaders(),
+                cache: 'no-store'
+            })
+                .then(res => {
+                    if (!res.ok) {
+                        throw new Error('HTTP ' + res.status);
                     }
-                });
 
-                // Settled deposits / successful purchases.
-                db.ref('payments').on('value', snapshot => {
-                    const map = (snapshot && snapshot.val()) || {};
+                    return res.json();
+                })
+                .then(data => {
+                    const rows =
+                        data && Array.isArray(data.rows) ? data.rows : [];
 
-                    liveDepositsList = Object.keys(map)
-                        .map(key => map[key] || {})
-                        .filter(row =>
-                            FEED_SETTLED_STATUSES.includes(
-                                String(row.status || '').toLowerCase()
-                            )
-                        )
-                        .sort((a, b) =>
-                            Number(b.id || 0) - Number(a.id || 0)
-                        )
-                        .slice(0, 5)
-                        .map(row => {
-                            const id = feedMaskIdentity(row);
-                            return {
-                                code: id.code,
-                                num: id.num,
-                                amount: feedAmountLabel(row),
-                                time: feedTimeLabel(row.created_at || row.settled_at),
-                                isInr: String(row.currency || 'INR').toUpperCase() !== 'USDT'
-                            };
-                        });
+                    const list = rows.map(row => ({
+                        code: String(row.code || ''),
+                        num: String(row.num || ''),
+                        amount: feedAmountLabel(row),
+                        time: feedTimeLabel(row.ts),
+                        isInr:
+                            String(row.currency || 'INR').toUpperCase() !==
+                            'USDT'
+                    }));
 
-                    if (liveDepositsList.length) {
-                        renderDeposits();
+                    if (kind === 'withdrawals') {
+                        liveWithdrawalsList = list;
+
+                        if (list.length) {
+                            renderWithdrawals();
+                        } else {
+                            renderFeedEmpty(
+                                'withdrawal-list',
+                                'No completed withdrawals yet'
+                            );
+                        }
                     } else {
-                        renderFeedEmpty('deposit-list', 'No deposits yet');
+                        liveDepositsList = list;
+
+                        if (list.length) {
+                            renderDeposits();
+                        } else {
+                            renderFeedEmpty('deposit-list', 'No deposits yet');
+                        }
                     }
-                });
-            } catch (error) {
-                console.error('Live feeds error:', error);
-            }
+                })
+                .catch(error => console.error('Live feed error:', error));
         }
 
 
@@ -5300,8 +5272,10 @@
 
         renderDeposits();
 
-        // Register the real database feed listeners once.
-        subscribeLiveFeeds();
+        // Load both genuine feeds immediately.
+        refreshLiveFeed('withdrawals');
+
+        refreshLiveFeed('deposits');
 
         updateCountryTime();
 
@@ -5317,8 +5291,11 @@
          * ==========================================================
          */
 
-        // Real feeds: subscription above handles continuous updates
-        // through the realtime bridge's own polling refresh cycle.
+        // Genuine database feeds: Live Withdrawals refreshes every
+        // 5 seconds, Live Deposits every 8 seconds.
+        setInterval(() => refreshLiveFeed('withdrawals'), 5000);
+
+        setInterval(() => refreshLiveFeed('deposits'), 8000);
 
     
         function openSupportChooser() {

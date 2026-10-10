@@ -36,9 +36,16 @@ export function transformModules(html, opts = {}) {
   return out.replace(/<\/body>/i, inject + '</body>');
 }
 
-export async function loadPage(page, { token, user, waitMs = 3000, path, html: forcedHtml, stripImports = false } = {}) {
-  const url = path ? BASE + path : BASE + '/' + page;
-  const html = forcedHtml || await (await fetch(url)).text();
+export async function loadPage(page, { token, user, waitMs = 3000, path, html: forcedHtml, stripImports = false, origin, onWindow } = {}) {
+  // `origin` simulates the page being served from a different host (e.g. the
+  // Netlify static site): location/origin come from `origin` while the page
+  // HTML is always fetched from the preview backend and every fetch still
+  // goes to the real preview backend through the wrapper below.
+  const fetchUrl = path ? BASE + path : BASE + '/' + page;
+  const url = origin
+    ? origin.replace(/\/$/, '') + '/' + (path || page)
+    : fetchUrl;
+  const html = forcedHtml || await (await fetch(fetchUrl)).text();
   const alerts = [];
   const consoleLogs = [];
   const pageErrors = [];
@@ -80,6 +87,9 @@ export async function loadPage(page, { token, user, waitMs = 3000, path, html: f
       window.console.error = (...a) => { consoleLogs.push(a.map(x => String((x && x.stack) || x)).join(' ')); origError(...a); };
       if (user) window.localStorage.setItem('earningpay_local_auth', JSON.stringify(Object.assign({ token }, user)));
       else if (token) window.localStorage.setItem('earningpay_local_auth', JSON.stringify({ token, uid: 'unknown' }));
+      // Test hook: runs before any page script executes (after the fetch
+      // wrapper above), e.g. to observe network activity.
+      if (typeof onWindow === 'function') onWindow(window);
     }
   });
 
