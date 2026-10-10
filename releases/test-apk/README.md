@@ -1,14 +1,30 @@
-# EarningPay Android TEST APK — v1.1.0 (current)
+# EarningPay Android TEST APK — v1.1.1 (current)
 
 | Field | Value |
 | --- | --- |
-| APK version | 1.1.0 (versionCode 2) |
+| APK version | 1.1.1 (versionCode 3) |
 | Build type | **TEST build** — debug-signed, not for Play Store |
 | Build date | 2026-10-10 |
 | Package | `com.earningpay.app` |
 | Min / target SDK | Android 8.0 (API 26) / API 34 |
-| File | `EarningPay-TEST-v1.1.0.apk` (17,454,851 bytes ≈ 16.6 MB) |
-| SHA-256 | `a4f9096ff9e154476022e8c52298ff53cc884bf06e7afe02e89702336884167b` |
+| File | `EarningPay-TEST-v1.1.1.apk` (17,454,847 bytes ≈ 16.6 MB) |
+| SHA-256 | `fc7492cb4864720adbe6e8f0b98a5db0acd6f46d59f286e1cc8595ba0abb5fec` |
+
+## What's new in v1.1.1 (2026-10-10)
+
+- **Exactly 5 rows per live section** — LIVE WITHDRAWALS and LIVE DEPOSITS
+  now display at most 5 rows (website parity: the homepage slices at 5).
+  Rows remain genuine `/api/home/live-feed` records — when fewer than 5
+  exist (or none), the section shows exactly what the database holds;
+  entries are never fabricated to fill the list.
+- Cadence unchanged and asserted: withdrawals refresh every **5 seconds**,
+  deposits every **8 seconds**.
+- No DEMO/simulation labels in the app (the app only ever renders genuine
+  records); the homepage's unlabelled simulated feed is website-side only.
+- Verified this build: `assembleDebug` green, `aapt dump badging` reports
+  `com.earningpay.app` versionCode 3 / versionName 1.1.1, and the regression
+  suites pass — `.e2e_android.mjs` 99/99, `.e2e_homefeed.mjs` 39/39,
+  `.e2e_master.mjs` 114/114 (17 suites, 871 assertions, 0 failures).
 
 ## What's new in v1.1.0 (2026-10-10)
 
@@ -42,7 +58,7 @@
 
 1. Copy the APK to an Android device (Android 8.0+).
 2. Open the file and allow installation from unknown sources when prompted,
-   **or** install via adb: `adb install EarningPay-TEST-v1.1.0.apk`
+   **or** install via adb: `adb install EarningPay-TEST-v1.1.1.apk`
 3. Open **EarningPay**, register a new account (or use the test login below).
 
 ## Test login information (test environment only)

@@ -210,7 +210,11 @@ class AppState(app: Application) : AndroidViewModel(app) {
                     )
                 }
             }
-            if (kind == "deposits") liveDeposits = out else liveWithdrawals = out
+            // Display cap: exactly 5 rows per section, matching the
+            // website's own slice(0, 5). Rows stay genuine — fewer than 5
+            // is shown as-is (the API never fabricates entries).
+            val capped = if (out.size > 5) out.take(5) else out
+            if (kind == "deposits") liveDeposits = capped else liveWithdrawals = capped
             feedLoading = false
             feedError = null
         } catch (e: ApiException) {
