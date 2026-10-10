@@ -11,3 +11,6 @@ android/local.properties
 
 # Local test credentials — never committed (tests read these from here/env)
 .e2e_admin_creds.json
+
+# Database backups — never committed (contain password hashes)
+backups/

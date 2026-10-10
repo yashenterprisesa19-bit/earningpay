@@ -213,6 +213,14 @@ check(auditActions.includes('user_deleted') || auditRows.length > 0, 'audit: led
 const secretLeak = await one("SELECT COUNT(*) c FROM admin_action_ledger_v2 WHERE metadata_json LIKE '%pass1234%' OR metadata_json LIKE '%otp%'");
 check(Number(secretLeak.c) === 0, 'audit: no passwords/OTPs logged', secretLeak.c);
 
+// 10b. Self-sufficient settlement: make a real settled purchase through the
+// existing callable so company_settlements rows exist regardless of DB history.
+{
+  const payId = 'E2EADM' + ts;
+  const pr = await j('POST', '/api/callable/settleSuccessfulPayment', { data: { paymentId: payId, transactionId: payId, paymentStatus: 'successful', currency: 'INR', packageAmount: 100, packageName: 'Starter Pack' } }, userTok1);
+  check(pr.status === 200 && !!(pr.d.data && (pr.d.data.settled || pr.d.data.duplicate)), 'settlement: own purchase settles for the admin test', pr.d);
+}
+
 // 11. Settlements: real company_settlements rows are served to the panel.
 const settleCount = await one('SELECT COUNT(*) c FROM company_settlements');
 check(Number(settleCount.c) > 0, 'settlements: real rows exist', settleCount.c);

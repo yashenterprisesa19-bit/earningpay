@@ -82,6 +82,8 @@ const fmtWd = '₹' + Number(psBefore.total_withdrawals || 0).toFixed(2);
 const userA = { uid: loginA.d.uid, authUid: loginA.d.authUid, email: emailA, name: loginA.d.name, phone: loginA.d.phone };
 const userB = { uid: loginB.d.uid, authUid: loginB.d.authUid, email: emailB, name: loginB.d.name, phone: loginB.d.phone };
 
+const wdCountBeforeHome = Number((await one('SELECT COUNT(*) c FROM withdrawals')).c);
+const payCountBeforeHome = Number((await one('SELECT COUNT(*) c FROM payments')).c);
 let homeA = await loadPage('Home.html', { token: tokA, user: userA, waitMs: 4500 });
 {
   const w = homeA.window;
@@ -94,21 +96,32 @@ let homeA = await loadPage('Home.html', { token: tokA, user: userA, waitMs: 4500
   // personal dashboard starts at real zeros for a brand-new user
   check(/0/.test(String(textOf(w, 'total-balance') || '')), 'S5 A personal Total Balance shows 0', textOf(w, 'total-balance'));
   check(/0/.test(String(textOf(w, 'total-deposit') || '')), 'S5 A personal Total Deposit shows 0', textOf(w, 'total-deposit'));
-  // fake feed data must be gone; genuine DB rows or honest empty state only
+  // Live feeds run in the clearly-labelled DEMO mode (EP_FEED_MODE='demo'):
+  // simulated entries, visibly labelled, never written to the real ledgers.
   const wdList = String(textOf(w, 'withdrawal-list') || '');
-  check(!/sec ago/.test(wdList), 'S5 Live Withdrawals has NO fake demo data', wdList.slice(0, 120));
-  const wdDone = Number((await one("SELECT COUNT(*) c FROM withdrawals WHERE LOWER(COALESCE(status,'')) IN ('approved','completed','complete','processed','paid','success','successful','sent','done')")).c);
-  if (wdDone > 0) {
-    check(!/No completed withdrawals yet/.test(wdList) && /\+\d+ \d{2}\*\*\*/.test(wdList),
-      'S5 Live Withdrawals renders genuine completed rows (server-masked phones)', { wdDone, sample: wdList.slice(0, 160) });
-  } else {
-    check(/No completed withdrawals yet/.test(wdList), 'S5 Live Withdrawals shows honest empty state', wdList.slice(0, 120));
-  }
+  check(!/sec ago/.test(wdList), 'S5 Live Withdrawals has NO legacy hardcoded rows', wdList.slice(0, 120));
+  check(/EP_FEED_MODE = 'demo'/.test(homeA.html), 'S5 homepage feed mode is the labelled demo feed', null);
+  const feedBadge = w.document.getElementById('withdrawals-feed-badge');
+  check(!!feedBadge && feedBadge.style.display !== 'none', 'S5 Live Withdrawals shows the DEMO badge', null);
+  const feedNotice = (w.document.getElementById('withdrawals-feed-notice') || {}).textContent || '';
+  check(/DEMO \/ SIMULATED ACTIVITY — NOT REAL TRANSACTIONS/.test(feedNotice), 'S5 Live Withdrawals labelled NOT REAL TRANSACTIONS', feedNotice.trim());
+  const wdItems = [...w.document.querySelectorAll('#withdrawal-list .withdrawal-item')];
+  check(wdItems.length >= 1 && wdItems.length <= 5, 'S5 demo withdrawal list holds 1-5 entries', wdItems.length);
+  const wdPhones = wdItems.map(el => ((el.querySelector('.phone') || {}).textContent || '').trim());
+  check(new Set(wdPhones).size === wdPhones.length, 'S5 demo withdrawal numbers distinct in the feed', wdPhones);
   const depList = String(textOf(w, 'deposit-list') || '');
-  check(!/sec ago/.test(depList), 'S5 Live Deposits has NO fake demo data', depList.slice(0, 120));
+  check(!/sec ago/.test(depList), 'S5 Live Deposits has NO legacy hardcoded rows', depList.slice(0, 120));
+  const depBadge = w.document.getElementById('deposits-feed-badge');
+  check(!!depBadge && depBadge.style.display !== 'none', 'S5 Live Deposits shows the DEMO badge', null);
+  // The demo feed must never write to the real financial tables.
+  await waitMs(6000); // cover one withdrawal (5s) and one deposit (8s) tick
+  const wdCountNow = Number((await one('SELECT COUNT(*) c FROM withdrawals')).c);
+  const payCountNow = Number((await one('SELECT COUNT(*) c FROM payments')).c);
+  check(wdCountNow === wdCountBeforeHome, 'S5 demo feed created NO withdrawal rows', { before: wdCountBeforeHome, after: wdCountNow });
+  check(payCountNow === payCountBeforeHome, 'S5 demo feed created NO payment rows', { before: payCountBeforeHome, after: payCountNow });
   // body-wide fake markers from the old hardcoded lists
   const body = w.document.body.innerText || '';
-  check(!/\+91 98\*\*\*1284|\+1 202\*\*\*5920/.test(body), 'S5 no fake masked identities rendered anywhere', null);
+  check(!/\+91 98\*\*\*1284|\+1 202\*\*\*5920/.test(body), 'S5 no legacy hardcoded identities rendered anywhere', null);
 }
 
 // =====================================================================
@@ -298,9 +311,14 @@ homeA = await loadPage('Home.html', { token: tokA, user: userA, waitMs: 4500 });
   const w = homeA.window;
   const wdTot = textOf(w, 'platform-total-withdrawals');
   check(wdTot === '₹' + Number(psAfter.total_withdrawals).toFixed(2), 'S24 Home Total Withdrawals updated live after approval', { got: wdTot, want: Number(psAfter.total_withdrawals).toFixed(2) });
-  const wdList = String(textOf(w, 'withdrawal-list') || '');
-  check(/₹700\.00/.test(wdList), 'S24 Live Withdrawals now shows the real completed withdrawal', wdList.slice(0, 160));
-  check(!/₹1,500\.00/.test(wdList), 'S24 Live feed still has no fake data', wdList.slice(0, 120));
+  // The REAL production feed (also used by the Android app) must include
+  // the genuine approved withdrawal; the homepage itself shows the
+  // clearly-labelled demo feed.
+  const realFeed = await j('GET', '/api/home/live-feed?kind=withdrawals', null, tokA);
+  check(realFeed.status === 200 && (realFeed.d.rows || []).some(r => Number(r.amount) === 700),
+    'S24 real live-feed API shows the genuine completed withdrawal', realFeed.d.rows);
+  const s24Badge = w.document.getElementById('withdrawals-feed-badge');
+  check(!!s24Badge && s24Badge.style.display !== 'none', 'S24 homepage still clearly labelled DEMO', null);
   homeA.dom.window.close();
 }
 

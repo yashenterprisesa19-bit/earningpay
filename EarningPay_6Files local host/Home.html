@@ -1799,6 +1799,11 @@
 
             <div class="section-title">
                 Live Withdrawals
+                <span id="withdrawals-feed-badge" style="display:none;margin-left:8px;padding:2px 8px;border-radius:999px;background:rgba(245,158,11,.14);color:#f59e0b;font-size:9px;font-weight:800;letter-spacing:.08em;border:1px solid rgba(245,158,11,.4)">DEMO</span>
+            </div>
+
+            <div id="withdrawals-feed-notice" style="display:none;font-size:10px;font-weight:700;letter-spacing:.06em;color:#f59e0b;margin:0 0 8px">
+                DEMO / SIMULATED ACTIVITY — NOT REAL TRANSACTIONS
             </div>
 
             <div id="withdrawal-list"></div>
@@ -1812,6 +1817,11 @@
 
             <div class="section-title">
                 Live Deposits
+                <span id="deposits-feed-badge" style="display:none;margin-left:8px;padding:2px 8px;border-radius:999px;background:rgba(245,158,11,.14);color:#f59e0b;font-size:9px;font-weight:800;letter-spacing:.08em;border:1px solid rgba(245,158,11,.4)">DEMO</span>
+            </div>
+
+            <div id="deposits-feed-notice" style="display:none;font-size:10px;font-weight:700;letter-spacing:.06em;color:#f59e0b;margin:0 0 8px">
+                DEMO / SIMULATED ACTIVITY — NOT REAL TRANSACTIONS
             </div>
 
             <div id="deposit-list"></div>
@@ -5145,16 +5155,82 @@
 
         /*
          * ==========================================================
-         * LIVE FEEDS — GENUINE DATABASE RECORDS ONLY
+         * LIVE FEEDS — CONFIGURABLE: DEMO vs REAL
          * ==========================================================
-         * The withdrawal and deposit widgets are filled from the
-         * backend's /api/home/live-feed endpoint: completed
-         * withdrawals and settled deposits only, with phone numbers
-         * masked server-side (country code + first two digits + last
-         * four). Pending/rejected rows and fabricated demo entries
-         * can never appear here.
+         * EP_FEED_MODE = 'demo'
+         *   Clearly labelled SIMULATED activity for UI demonstration —
+         *   the site's original Math.random() demo feed, restored and
+         *   isolated. Client-side only: demo entries are NEVER written
+         *   to MySQL, balances, commissions, payment/withdrawal
+         *   history or platform statistics, and never trigger
+         *   commissions. Refresh: withdrawals 5s, deposits 8s; newest
+         *   on top; max 5 visible per list; distinct masked suffixes.
+         * EP_FEED_MODE = 'real'
+         *   Genuine database records from GET /api/home/live-feed —
+         *   completed withdrawals and settled deposits only, phones
+         *   masked server-side. Use this for production feeds.
          * ==========================================================
          */
+
+        const EP_FEED_MODE = 'demo';
+
+        // ---- DEMO MODE (simulated activity — never recorded anywhere) ----
+        const demoIndianPrefixes = [
+            '+91 98***', '+91 87***', '+91 70***',
+            '+91 91***', '+91 94***', '+91 88***'
+        ];
+
+        const demoIntlPrefixes = [
+            '+1 202***', '+44 79***', '+971 50***', '+65 91***',
+            '+61 41***', '+81 90***', '+234 80***', '+880 17***',
+            '+977 98***', '+94 77***'
+        ];
+
+        function demoRow(list, kind) {
+            // Distinct masked numbers inside the active feed: regenerate
+            // until this code+suffix pair is not already displayed.
+            for (let attempt = 0; attempt < 24; attempt++) {
+                const isIndian = Math.random() > 0.5;
+                const code = isIndian
+                    ? demoIndianPrefixes[Math.floor(Math.random() * demoIndianPrefixes.length)]
+                    : demoIntlPrefixes[Math.floor(Math.random() * demoIntlPrefixes.length)];
+                const num = String(Math.floor(1000 + Math.random() * 9000));
+                if (list.some(x => x.code === code && x.num === num)) continue;
+                let amount;
+                if (kind === 'withdrawals') {
+                    amount = isIndian
+                        ? '₹' + ((Math.floor(Math.random() * 40) + 1) * 1000)
+                            .toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                        : '$' + [10, 20, 25, 50, 100, 150, 200, 250, 300, 500][Math.floor(Math.random() * 10)].toFixed(2) + ' USDT';
+                } else {
+                    amount = isIndian
+                        ? '₹' + [100, 200, 500][Math.floor(Math.random() * 3)].toFixed(2)
+                        : '$' + [10, 20, 50][Math.floor(Math.random() * 3)].toFixed(2) + ' USDT';
+                }
+                return { code: code, num: num, amount: amount, time: 'Just now', isInr: isIndian };
+            }
+            return null;
+        }
+
+        function addDemoEntry(kind) {
+            const list = kind === 'withdrawals' ? liveWithdrawalsList : liveDepositsList;
+            const row = demoRow(list, kind);
+            if (!row) return;
+            list.unshift(row);                       // newest on top
+            while (list.length > 5) list.pop();      // max 5 visible
+            if (kind === 'withdrawals') renderWithdrawals();
+            else renderDeposits();
+        }
+
+        function enableDemoBadges() {
+            [
+                'withdrawals-feed-badge', 'withdrawals-feed-notice',
+                'deposits-feed-badge', 'deposits-feed-notice'
+            ].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.style.display = '';
+            });
+        }
 
         function feedTimeLabel(ts) {
             const t = Number(ts) || 0;
@@ -5225,7 +5301,7 @@
                 })
                 .then(data => {
                     const rows =
-                        data && Array.isArray(data.rows) ? data.rows : [];
+                        data && Array.isArray(data.rows) ? data.rows.slice(0, 5) : [];
 
                     const list = rows.map(row => ({
                         code: String(row.code || ''),
@@ -5264,7 +5340,7 @@
 
         /*
          * ==========================================================
-         * INITIAL RENDER
+         * INITIAL RENDER + LIVE INTERVALS (PRESERVED timings)
          * ==========================================================
          */
 
@@ -5272,30 +5348,30 @@
 
         renderDeposits();
 
-        // Load both genuine feeds immediately.
-        refreshLiveFeed('withdrawals');
-
-        refreshLiveFeed('deposits');
-
         updateCountryTime();
 
         updateDisplay();
 
         updateWithdrawalEligibilityUI();
 
-        /*
-         * ==========================================================
-         * LIVE INTERVALS
-         *
-         * PRESERVED.
-         * ==========================================================
-         */
+        if (EP_FEED_MODE === 'demo') {
+            // Clearly labelled simulated activity — client-side only.
+            enableDemoBadges();
+            addDemoEntry('withdrawals');
+            addDemoEntry('withdrawals');
+            addDemoEntry('deposits');
+            setInterval(() => addDemoEntry('withdrawals'), 5000);
+            setInterval(() => addDemoEntry('deposits'), 8000);
+        } else {
+            // Production: genuine database-backed feeds.
+            refreshLiveFeed('withdrawals');
 
-        // Genuine database feeds: Live Withdrawals refreshes every
-        // 5 seconds, Live Deposits every 8 seconds.
-        setInterval(() => refreshLiveFeed('withdrawals'), 5000);
+            refreshLiveFeed('deposits');
 
-        setInterval(() => refreshLiveFeed('deposits'), 8000);
+            setInterval(() => refreshLiveFeed('withdrawals'), 5000);
+
+            setInterval(() => refreshLiveFeed('deposits'), 8000);
+        }
 
     
         function openSupportChooser() {
