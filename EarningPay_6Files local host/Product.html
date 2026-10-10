@@ -980,7 +980,7 @@
         }
     </style>
 
-    <script>window.EP_API_BASE=window.EP_API_BASE||(function(){try{var s=localStorage.getItem("ep_api_base");if(s&&/^https?:\/\//.test(s))return s.replace(/\/+$/,"");}catch(e){}if(!/^https?:$/.test(location.protocol))return "http://localhost:3000";if(/(^|\.)(netlify\.app|netlify\.com)$/i.test(location.hostname))return "https://3000-igwkj7pc1u9wwjdrajyjm.e2b.app";return location.origin;})();</script>
+    <script>window.EP_API_BASE=window.EP_API_BASE||(function(){try{var s=localStorage.getItem("ep_api_base");if(s&&/^https?:\/\//.test(s))return s.replace(/\/+$/,"");}catch(e){}if(!/^https?:$/.test(location.protocol))return "http://localhost:3000";var h=location.hostname;if(h==="localhost"||h==="127.0.0.1"||/^\d{1,3}(\.\d{1,3}){3}$/.test(h))return location.origin;return "https://3000-igwkj7pc1u9wwjdrajyjm.e2b.app";})();</script>
     <script>
     (function(){
       const API=(window.EP_API_BASE||'http://localhost:3000')+'/api/local';

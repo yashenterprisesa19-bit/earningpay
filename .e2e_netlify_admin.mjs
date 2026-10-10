@@ -4,8 +4,9 @@
 //
 // Root cause under test: Netlify serves the static HTML only — the Express
 // backend (sarver.js) is NOT hosted there, so an API base of location.origin
-// makes POST /api/admin/panel-login hit the Netlify 404 page. The fix routes
-// netlify hostnames to the deployed backend URL (EP_API_BASE), keeps the
+// makes POST /api/admin/panel-login hit the static host's 404 page. The fix
+// routes every non-local hostname (Netlify, Freebuff production, GitHub
+// Pages, …) to the deployed backend URL (EP_API_BASE), keeps the
 // route name identical on both sides, and returns real JSON errors
 // (401/400 — never a bare 404) from the backend itself.
 //
@@ -48,15 +49,19 @@ const one = async (sql, p = []) => { const [r] = await db.query(sql, p); return 
 // ============================================================ A. static config
 console.log('--- A. API base + route alignment (files served to Netlify) ---');
 const adminSrc = await (await fetch(BASE + '/admin_2.html')).text();
-const netlifyBranch = (adminSrc.match(/netlify[\s\S]{0,400}?return\s+"(https?:[^"]+)"/) || [])[1] || '';
-check(/netlify\\?\.app|netlify\\?\.com/.test(adminSrc) && /^https:\/\//.test(netlifyBranch),
-  'admin_2.html: *.netlify.app resolves the API base to an absolute backend URL', netlifyBranch || 'branch not found');
+const apiBaseBranch = (adminSrc.match(/var h = location\.hostname;[\s\S]{0,260}?return\s+"(https?:[^"]+)"/) || [])[1] || '';
+check(/h === "localhost"/.test(adminSrc) && /^https:\/\//.test(apiBaseBranch),
+  'admin_2.html: non-local hosts resolve the API base to an absolute backend URL', apiBaseBranch || 'branch not found');
+check(!/return location\.origin;\s*\}\)\(\)/.test(adminSrc),
+  'admin_2.html: no bare location.origin fallback left (static-host admin-login 404 fix)', null);
 check(/fetch\(EP_API \+ '\/api\/admin\/panel-login'/.test(adminSrc),
   "admin_2.html: login posts to the backend route '/api/admin/panel-login'", null);
 check(/Admin session failed: /.test(adminSrc), 'admin_2.html: error banner matches the reported symptom string', null);
 for (const page of ['index.html', 'Login.html', 'Home.html', 'Product.html', 'Profile.html', 'Team.html']) {
   const s = await (await fetch(BASE + '/' + page)).text();
-  check(/ep_api_base/.test(s) && /netlify/.test(s), `page ${page}: Netlify API-base override present`, null);
+  check(/ep_api_base/.test(s) && /3000-igwkj7pc1u9wwjdrajyjm\.e2b\.app/.test(s) &&
+        !/return location\.origin;\}\)\(\)/.test(s),
+    `page ${page}: API base maps every static host to the backend (admin-login 404 fix)`, null);
 }
 // The same route name exists in the backend source.
 const srvSrc = fs.readFileSync(new URL('./sarver.js', import.meta.url), 'utf8');

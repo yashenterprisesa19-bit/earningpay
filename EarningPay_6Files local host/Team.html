@@ -540,7 +540,7 @@
     </style>
 
     <!-- Firebase JS SDK -->
-    <script>window.EP_API_BASE=window.EP_API_BASE||(function(){try{var s=localStorage.getItem("ep_api_base");if(s&&/^https?:\/\//.test(s))return s.replace(/\/+$/,"");}catch(e){}if(!/^https?:$/.test(location.protocol))return "http://localhost:3000";if(/(^|\.)(netlify\.app|netlify\.com)$/i.test(location.hostname))return "https://3000-igwkj7pc1u9wwjdrajyjm.e2b.app";return location.origin;})();</script><script>(function(){
+    <script>window.EP_API_BASE=window.EP_API_BASE||(function(){try{var s=localStorage.getItem("ep_api_base");if(s&&/^https?:\/\//.test(s))return s.replace(/\/+$/,"");}catch(e){}if(!/^https?:$/.test(location.protocol))return "http://localhost:3000";var h=location.hostname;if(h==="localhost"||h==="127.0.0.1"||/^\d{1,3}(\.\d{1,3}){3}$/.test(h))return location.origin;return "https://3000-igwkj7pc1u9wwjdrajyjm.e2b.app";})();</script><script>(function(){
 
   // Local Node/MySQL adapter (same shim as Home/Profile/Login/Product/index):
   // the Team page reads the signed-in user's real database record and the

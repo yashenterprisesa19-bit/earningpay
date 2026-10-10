@@ -1,14 +1,38 @@
-# EarningPay Android TEST APK — v1.1.1 (current)
+# EarningPay Android TEST APK — v1.2.0 (current)
 
 | Field | Value |
 | --- | --- |
-| APK version | 1.1.1 (versionCode 3) |
+| APK version | 1.2.0 (versionCode 4) |
 | Build type | **TEST build** — debug-signed, not for Play Store |
 | Build date | 2026-10-10 |
 | Package | `com.earningpay.app` |
 | Min / target SDK | Android 8.0 (API 26) / API 34 |
-| File | `EarningPay-TEST-v1.1.1.apk` (17,454,847 bytes ≈ 16.6 MB) |
-| SHA-256 | `fc7492cb4864720adbe6e8f0b98a5db0acd6f46d59f286e1cc8595ba0abb5fec` |
+| File | `EarningPay-TEST-v1.2.0.apk` (17,454,851 bytes ≈ 16.6 MB) |
+| SHA-256 | `f79daa69917c60d78e45558d71a660c846802587425cf0daad62a5d268b947a9` |
+
+## What's new in v1.2.0 (2026-10-10)
+
+- **Live offline handling** — a connectivity observer watches the network
+  the whole session: the moment the internet drops, the app flips to its
+  custom offline state (no raw connection/404 errors anywhere), and when it
+  returns the stored session's data refreshes automatically. Feed failures
+  caused by a dropped connection also raise the offline state. Friendly,
+  localized messages come from the API layer for every request failure.
+- **Password visibility toggles** — an eye icon on every password field of
+  the app (login "Password", register "Password" / "Create" and "Confirm
+  Password"), switching show/hide in place. The website's Login and
+  registration (index) pages got the same toggles in this release.
+- **Persistent session** (unchanged, verified): tokens live in
+  EncryptedSharedPreferences (Android Keystore, AES-256), a restart keeps
+  the user signed in until they explicitly log out, and only a real
+  401/403 from the backend ever clears the session — going offline never
+  logs the user out.
+- Platform fixes shipped with this build: homepage runs the **genuine**
+  live feeds (no simulated rows ever displayed), admin-panel API base no
+  longer resolves to a static host (fixes the HTTP 404 admin login), and
+  the database was reset to admin-only with zeroed dashboard metrics.
+- Verified: `assembleDebug` green, `aapt` badging reports versionCode 4 /
+  versionName 1.2.0.
 
 ## What's new in v1.1.1 (2026-10-10)
 
@@ -58,7 +82,7 @@
 
 1. Copy the APK to an Android device (Android 8.0+).
 2. Open the file and allow installation from unknown sources when prompted,
-   **or** install via adb: `adb install EarningPay-TEST-v1.1.1.apk`
+   **or** install via adb: `adb install EarningPay-TEST-v1.2.0.apk`
 3. Open **EarningPay**, register a new account (or use the test login below).
 
 ## Test login information (test environment only)

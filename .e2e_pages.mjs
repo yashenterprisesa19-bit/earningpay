@@ -59,5 +59,27 @@ async function runPage(page, marker, wait, withSession) {
 for (const [page, marker, wait] of PUBLIC) await runPage(page, marker, wait, false);
 for (const [page, marker, wait] of AUTHED) await runPage(page, marker, wait, true);
 
+// Password visibility toggles on the login and registration pages:
+// every password field must start hidden and flip show/hide on eye click.
+for (const [page, inputId, eyeId] of [
+  ['index.html', 'password', 'eye-create'],
+  ['index.html', 'confirmPassword', 'eye-confirm'],
+  ['Login.html', 'password', 'login-pass-eye']
+]) {
+  const p = await loadPage(page, { waitMs: 2500, stripImports: true });
+  const w = p.window;
+  const input = w.document.getElementById(inputId);
+  const eye = w.document.getElementById(eyeId);
+  check(!!input && !!eye, `${page}: #${inputId} has an eye toggle (#${eyeId})`, null);
+  if (input && eye) {
+    check(input.type === 'password', `${page}: #${inputId} starts hidden`, input.type);
+    eye.click();
+    check(input.type === 'text', `${page}: #${inputId} reveals after eye click`, input.type);
+    eye.click();
+    check(input.type === 'password', `${page}: #${inputId} hides after second eye click`, input.type);
+  }
+  p.dom.window.close();
+}
+
 console.log(`\nRESULT: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

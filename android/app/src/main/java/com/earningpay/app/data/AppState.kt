@@ -1,6 +1,10 @@
 package com.earningpay.app.data
 
 import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -32,6 +36,10 @@ data class LiveFeedRow(
 class AppState(app: Application) : AndroidViewModel(app) {
 
     val session = Session(app)
+
+    private val connectivityManager =
+        app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     var booted by mutableStateOf(false)
     var authorized by mutableStateOf(false)
@@ -66,6 +74,49 @@ class AppState(app: Application) : AndroidViewModel(app) {
 
     init {
         Api.baseUrl = session.baseUrl
+        observeConnectivity()
+    }
+
+    /**
+     * Live connectivity watch: flips the offline state the moment the
+     * internet drops or returns (instead of only after a failed call), so
+     * the custom offline states/alerts appear immediately. Coming back
+     * online automatically refreshes the stored session's data.
+     */
+    private fun observeConnectivity() {
+        offline = !isCurrentlyOnline()
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                val wasOffline = offline
+                offline = false
+                if (wasOffline && session.hasSession()) refreshAll()
+            }
+
+            override fun onLost(network: Network) {
+                offline = true
+            }
+        }
+        try {
+            connectivityManager.registerDefaultNetworkCallback(cb)
+            networkCallback = cb
+        } catch (e: Exception) {
+            // Callback registration is best-effort; call-level offline
+            // detection in Api still covers every request.
+        }
+    }
+
+    private fun isCurrentlyOnline(): Boolean = try {
+        connectivityManager.getNetworkCapabilities(connectivityManager.activeNetwork)
+            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    } catch (e: Exception) {
+        true
+    }
+
+    override fun onCleared() {
+        networkCallback?.let {
+            try { connectivityManager.unregisterNetworkCallback(it) } catch (e: Exception) { }
+        }
+        super.onCleared()
     }
 
     // ---------------------------------------------------------------- boot / session
@@ -217,10 +268,12 @@ class AppState(app: Application) : AndroidViewModel(app) {
             if (kind == "deposits") liveDeposits = capped else liveWithdrawals = capped
             feedLoading = false
             feedError = null
+            offline = false
         } catch (e: ApiException) {
             // Keep the last genuine rows; just surface the error state.
             feedLoading = false
             feedError = e.userMessage
+            if (e.offline) offline = true
         }
     }
 
