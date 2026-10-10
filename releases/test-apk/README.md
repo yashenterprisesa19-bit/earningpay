@@ -1,14 +1,32 @@
-# EarningPay Android TEST APK — v1.0.0
+# EarningPay Android TEST APK — v1.1.0 (current)
 
 | Field | Value |
 | --- | --- |
-| APK version | 1.0.0 (versionCode 1) |
+| APK version | 1.1.0 (versionCode 2) |
 | Build type | **TEST build** — debug-signed, not for Play Store |
-| Build date | 2026-10-09 |
+| Build date | 2026-10-10 |
 | Package | `com.earningpay.app` |
 | Min / target SDK | Android 8.0 (API 26) / API 34 |
-| File | `EarningPay-TEST-v1.0.0.apk` (17,837,670 bytes ≈ 17.0 MB) |
-| SHA-256 | `3fc3acbc3fe4bbad760b8eb681e6bf9c632c80639e0f856e04dfd33143ff4fa9` |
+| File | `EarningPay-TEST-v1.1.0.apk` (17,454,851 bytes ≈ 16.6 MB) |
+| SHA-256 | `a4f9096ff9e154476022e8c52298ff53cc884bf06e7afe02e89702336884167b` |
+
+## What's new in v1.1.0 (2026-10-10)
+
+- **Official logo everywhere** — the website's own SVG artwork (the exact
+  `aria-label="EarningPay logo"` vector from the site) converted path-for-path
+  and color-for-color: launcher icon, splash screen and in-app branding.
+- **Live Withdrawals restored** — genuine completed-withdrawal records from
+  `/api/home/live-feed`, refreshed every **5 seconds**, with server-masked
+  phones, loading / empty / error states. No fabricated or duplicate rows.
+- **Live Deposits restored** — genuine settled deposits from the same
+  endpoint, refreshed every **8 seconds**, per-row currency (INR stays ₹,
+  USDT stays $ USDT — never converted or mixed).
+- **Platform Highlights** — Active Users and Total Withdrawals straight from
+  the authoritative `platform_stats` row (completed withdrawals only;
+  pending/rejected/failed are never counted).
+- API contract suite extended (`.e2e_android.mjs` section 24) — live-feed
+  routes, 5s/8s timings, homepage sections and exact logo geometry are
+  asserted on every run.
 
 ## Backend / test environment
 
@@ -24,7 +42,7 @@
 
 1. Copy the APK to an Android device (Android 8.0+).
 2. Open the file and allow installation from unknown sources when prompted,
-   **or** install via adb: `adb install EarningPay-TEST-v1.0.0.apk`
+   **or** install via adb: `adb install EarningPay-TEST-v1.1.0.apk`
 3. Open **EarningPay**, register a new account (or use the test login below).
 
 ## Test login information (test environment only)

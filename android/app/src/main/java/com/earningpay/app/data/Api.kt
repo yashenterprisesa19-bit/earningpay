@@ -109,6 +109,14 @@ object Api {
     suspend fun team(uid: String, token: String): JSONObject =
         get("/api/team/" + java.net.URLEncoder.encode(uid, "UTF-8"), token)
 
+    /**
+     * GET /api/home/live-feed?kind=... — the SAME genuine live feed the
+     * website homepage uses: completed withdrawals (5s refresh) and settled
+     * deposits (8s refresh), masked server-side. Never fabricated data.
+     */
+    suspend fun liveFeed(kind: String, token: String): JSONObject =
+        get("/api/home/live-feed?kind=" + java.net.URLEncoder.encode(kind, "UTF-8"), token)
+
     /** POST /api/callable/:name — settleSuccessfulPayment / requestWithdrawal / getTeamStats. */
     suspend fun callable(name: String, data: JSONObject, token: String): JSONObject =
         post("/api/callable/$name", JSONObject().put("data", data), token)

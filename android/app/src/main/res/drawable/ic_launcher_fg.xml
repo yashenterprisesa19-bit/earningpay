@@ -1,38 +1,79 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher foreground: the OFFICIAL EarningPay logo (ep_logo.xml geometry,
+     verbatim from the website artwork) centered in the 108dp adaptive-icon
+     canvas at the safe-zone size (~66dp). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Electric-blue glow edge ring -->
-    <path
-        android:fillColor="#1677FF"
-        android:pathData="M34,14 H74 A20,20 0 0 1 94,34 V74 A20,20 0 0 1 74,94 H34 A20,20 0 0 1 14,74 V34 A20,20 0 0 1 34,14 Z" />
+    <group
+        android:scaleX="1.03"
+        android:scaleY="1.03"
+        android:translateX="21.05"
+        android:translateY="21.05">
 
-    <!-- Midnight navy tile -->
-    <path
-        android:fillColor="#061A4F"
-        android:pathData="M34,17 H74 A17,17 0 0 1 91,34 V74 A17,17 0 0 1 74,91 H34 A17,17 0 0 1 17,74 V34 A17,17 0 0 1 34,17 Z" />
+        <!-- Rounded midnight tile (rect 2,2 60x60 rx 17) with brand gradient -->
+        <path
+            android:pathData="M19,2 H45 A17,17 0 0 1 62,19 V45 A17,17 0 0 1 45,62 H19 A17,17 0 0 1 2,45 V19 A17,17 0 0 1 19,2 Z">
+            <aapt:attr xmlns:aapt="http://schemas.android.com/aapt" name="android:fillColor">
+                <gradient
+                    android:startX="2" android:startY="2"
+                    android:endX="62" android:endY="62"
+                    android:type="linear">
+                    <item android:offset="0" android:color="#FF0A225A" />
+                    <item android:offset="1" android:color="#FF030B2A" />
+                </gradient>
+            </aapt:attr>
+        </path>
 
-    <!-- Silver italic-style E -->
-    <path
-        android:fillColor="#F5F7FF"
-        android:pathData="M37,36 L54,36 L52,44 L44,44 L44,49 L51,49 L50,56 L44,56 L44,62 L53,62 L55,70 L37,70 Z" />
+        <!-- Glow edge (cyan → blue → purple) -->
+        <path
+            android:strokeWidth="3"
+            android:fillColor="#00000000"
+            android:pathData="M19,2 H45 A17,17 0 0 1 62,19 V45 A17,17 0 0 1 45,62 H19 A17,17 0 0 1 2,45 V19 A17,17 0 0 1 19,2 Z">
+            <aapt:attr xmlns:aapt="http://schemas.android.com/aapt" name="android:strokeColor">
+                <gradient
+                    android:startX="0" android:startY="0"
+                    android:endX="64" android:endY="64"
+                    android:type="linear">
+                    <item android:offset="0" android:color="#FF00D9FF" />
+                    <item android:offset="0.5" android:color="#FF1677FF" />
+                    <item android:offset="1" android:color="#FFA855F7" />
+                </gradient>
+            </aapt:attr>
+        </path>
 
-    <!-- Electric-blue P with counter -->
-    <path
-        android:fillColor="#2196FF"
-        android:fillType="evenOdd"
-        android:pathData="M56,36 L70,36 A9,9 0 0 1 70,54 L63,54 L63,70 L56,70 Z M63,42 L67.5,42 A3.5,3.5 0 0 1 67.5,49 L63,49 Z" />
+        <!-- Silver "E" -->
+        <path
+            android:fillColor="#FFF5F7FF"
+            android:pathData="M13,19 H29 V25 H19.5 V29.5 H28 V35.5 H19.5 V40 H29 V46 H13 Z" />
 
-    <!-- Rising cyan arrow through the P -->
-    <path
-        android:pathData="M60,64 L78,34"
-        android:strokeColor="#00D9FF"
-        android:strokeWidth="5"
-        android:strokeLineCap="round" />
-    <path
-        android:fillColor="#00D9FF"
-        android:pathData="M83,25 L84.5,38 L72,30 Z" />
+        <!-- Gradient "P" -->
+        <path
+            android:strokeWidth="6.5"
+            android:strokeLineCap="round"
+            android:fillColor="#00000000"
+            android:pathData="M35,46 V27 H44 A8.5,8.5 0 0 1 44,44 H35">
+            <aapt:attr xmlns:aapt="http://schemas.android.com/aapt" name="android:strokeColor">
+                <gradient
+                    android:startX="0" android:startY="64"
+                    android:endX="64" android:endY="0"
+                    android:type="linear">
+                    <item android:offset="0" android:color="#FF1677FF" />
+                    <item android:offset="1" android:color="#FFA855F7" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Rising cyan arrow -->
+        <path
+            android:strokeColor="#FF00D9FF"
+            android:strokeWidth="3.6"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:fillColor="#00000000"
+            android:pathData="M45,22 L54,13 M54,13 H47.5 M54,13 V19.5" />
+    </group>
 </vector>

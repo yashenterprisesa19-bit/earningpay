@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.Wallet
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -57,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.earningpay.app.data.AppState
+import com.earningpay.app.data.LiveFeedRow
 import com.earningpay.app.ui.EpCard
 import com.earningpay.app.ui.EpColors
 import com.earningpay.app.ui.EpTopBar
@@ -153,7 +155,10 @@ fun TabScaffold(
 
 @Composable
 fun HomeScreen(app: AppState, current: String, onNavigate: (String) -> Unit) {
-    LaunchedEffect(Unit) { if (app.user == null) app.refreshAll() }
+    LaunchedEffect(Unit) {
+        if (app.user == null) app.refreshAll()
+        app.startLiveFeeds()
+    }
     val context = LocalContext.current
 
     TabScaffold(current, onNavigate) { padding ->
@@ -246,6 +251,15 @@ fun HomeScreen(app: AppState, current: String, onNavigate: (String) -> Unit) {
             }
             Spacer(Modifier.height(16.dp))
 
+            // Genuine live feeds — the same backend data and refresh timings
+            // as the website homepage (withdrawals 5s, deposits 8s).
+            LiveFeedSection("LIVE WITHDRAWALS", app.liveWithdrawals, app.feedLoading, "No completed withdrawals yet")
+            LiveFeedSection("LIVE DEPOSITS", app.liveDeposits, app.feedLoading, "No deposits yet")
+            app.feedError?.let { msg ->
+                ErrorBanner(msg) { app.retryLiveFeeds() }
+                Spacer(Modifier.height(12.dp))
+            }
+
             // Authoritative stats
             SectionHeader("YOUR STATISTICS")
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -257,14 +271,15 @@ fun HomeScreen(app: AppState, current: String, onNavigate: (String) -> Unit) {
                 StatTile("Today Earning", app.displayAmount(app.jnum(app.user, "today_earning", "todayEarning")), Modifier.weight(1f))
                 StatTile("Monthly Earning", app.displayAmount(app.jnum(app.user, "monthly_earning", "monthlyEarning")), Modifier.weight(1f))
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(16.dp))
+
+            // Platform Highlights — authoritative database values only
+            // (Active Users + completed-only Total Withdrawals, the same
+            // figures the website homepage shows; Team stays in its tab).
+            SectionHeader("PLATFORM HIGHLIGHTS")
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 StatTile("Active Users", "%,d".format(app.activeUsers), Modifier.weight(1f))
-                StatTile(
-                    "Team",
-                    "${app.jnum(app.teamStats, "directTotal", "directTeam").toInt()}D / ${app.jnum(app.teamStats, "teamTotal", "totalTeam").toInt()}T",
-                    Modifier.weight(1f)
-                )
+                StatTile("Total Withdrawals", app.displayAmount(app.platformTotalWithdrawals), Modifier.weight(1f))
             }
             Spacer(Modifier.height(16.dp))
 
@@ -319,6 +334,101 @@ fun HomeScreen(app: AppState, current: String, onNavigate: (String) -> Unit) {
             )
         }
     }
+}
+
+/** Relative-time label identical to the website feed (Just now / min / hr / days). */
+fun feedTimeLabel(ts: Long): String {
+    if (ts <= 0L) return ""
+    val mins = (System.currentTimeMillis() - ts) / 60_000L
+    return when {
+        mins < 1 -> "Just now"
+        mins < 60 -> "$mins min ago"
+        mins < 1440 -> "${mins / 60} hr ago"
+        else -> "${mins / 1440} days ago"
+    }
+}
+
+/** Amount label with the row's OWN currency — INR stays ₹, USDT stays $ USDT (never converted or mixed). */
+fun feedAmountLabel(row: LiveFeedRow): String =
+    if (row.currency == "USDT") String.format(Locale.US, "$%.2f USDT", row.amount)
+    else String.format(Locale.US, "₹%,.2f", row.amount)
+
+/**
+ * Genuine database-backed live feed section (website parity): server-masked
+ * phone, relative time and per-row currency, with loading + honest empty
+ * states. Rows come straight from /api/home/live-feed — never fabricated.
+ */
+@Composable
+private fun LiveFeedSection(
+    title: String,
+    rows: List<LiveFeedRow>,
+    loading: Boolean,
+    emptyText: String
+) {
+    SectionHeader(title)
+    when {
+        rows.isNotEmpty() -> EpCard {
+            Column {
+                rows.forEachIndexed { index, row ->
+                    if (index > 0) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(Color(0x22164B9B))
+                        )
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .background(Color(0x14FFFFFF), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                row.code.removePrefix("+").take(2),
+                                color = EpColors.Sky,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                row.code + row.num,
+                                color = EpColors.TextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(feedTimeLabel(row.ts), color = EpColors.TextMuted, fontSize = 11.sp)
+                        }
+                        Text(
+                            feedAmountLabel(row),
+                            color = EpColors.Success,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+        loading -> EpCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(
+                    color = EpColors.Sky,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(10.dp))
+                Text("Loading live data…", color = EpColors.TextMuted, fontSize = 12.sp)
+            }
+        }
+        else -> EpCard {
+            Text(emptyText, color = EpColors.TextMuted, fontSize = 13.sp)
+        }
+    }
+    Spacer(Modifier.height(14.dp))
 }
 
 @Composable

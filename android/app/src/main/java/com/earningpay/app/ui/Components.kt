@@ -1,6 +1,7 @@
 package com.earningpay.app.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -305,82 +307,20 @@ fun CountryPicker(
             }
         }
     }
-}
-
-/**
- * Reproduction of the OFFICIAL EarningPay logo (no redesign): rounded
- * midnight-navy tile with a cyan → electric-blue → royal-purple glow edge,
- * the silver italic "E" + gradient "P" monogram, the rising cyan arrow, and
- * the EarningPay wordmark (white "Earning" + gradient "Pay").
+}/**
+ * The OFFICIAL EarningPay logo, used verbatim: the website's own SVG
+ * artwork (admin_2.html, viewBox 0 0 64 64) converted path-for-path and
+ * color-for-color to res/drawable/ep_logo.xml — never redrawn or
+ * approximated. Optionally followed by the EarningPay wordmark.
  */
 @Composable
 fun EpLogo(size: Dp = 96.dp, showWordmark: Boolean = true) {
-    val tileShape = RoundedCornerShape(size * 0.24f)
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            modifier = Modifier
-                .size(size)
-                .background(
-                    Brush.linearGradient(listOf(Color(0xFF0A225A), Color(0xFF061A4F))),
-                    tileShape
-                )
-                .border(
-                    (size * 0.035f).coerceAtLeast(2.dp),
-                    Brush.horizontalGradient(
-                        listOf(Color(0xFF00D9FF), Color(0xFF1677FF), Color(0xFF6A1BFF))
-                    ),
-                    tileShape
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "E",
-                    fontStyle = FontStyle.Italic,
-                    fontWeight = FontWeight.Black,
-                    fontSize = (size.value * 0.36f).sp,
-                    color = Color(0xFFF5F7FF)
-                )
-                Text(
-                    text = "P",
-                    fontWeight = FontWeight.Black,
-                    fontSize = (size.value * 0.36f).sp,
-                    style = TextStyle(
-                        brush = Brush.horizontalGradient(
-                            listOf(Color(0xFF1677FF), Color(0xFF6A1BFF))
-                        )
-                    )
-                )
-            }
-            // The rising cyan arrow that shoots out of the P to the top-right.
-            Canvas(modifier = Modifier.matchParentSize()) {
-                val w = size.toPx()
-                val start = Offset(w * 0.545f, w * 0.60f)
-                val end = Offset(w * 0.76f, w * 0.30f)
-                drawLine(
-                    color = Color(0xFF00D9FF),
-                    start = start,
-                    end = end,
-                    strokeWidth = w * 0.055f,
-                    cap = StrokeCap.Round
-                )
-                val dx = 0.582f; val dy = -0.813f   // unit direction of the shaft
-                val px = 0.813f; val py = 0.582f    // unit perpendicular
-                val tipX = end.x + dx * w * 0.085f
-                val tipY = end.y + dy * w * 0.085f
-                val b1x = end.x + px * w * 0.075f
-                val b1y = end.y + py * w * 0.075f
-                val b2x = end.x - px * w * 0.075f
-                val b2y = end.y - py * w * 0.075f
-                val head = Path().apply {
-                    moveTo(tipX, tipY)
-                    lineTo(b1x, b1y)
-                    lineTo(b2x, b2y)
-                    close()
-                }
-                drawPath(head, color = Color(0xFF00D9FF))
-            }
-        }
+        Image(
+            painter = painterResource(id = com.earningpay.app.R.drawable.ep_logo),
+            contentDescription = "EarningPay logo",
+            modifier = Modifier.size(size)
+        )
         if (showWordmark) {
             Spacer(Modifier.height(size * 0.14f))
             Row {

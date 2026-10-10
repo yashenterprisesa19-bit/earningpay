@@ -6,8 +6,22 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+
+/**
+ * One genuine live-feed row exactly as the backend returns it — masked
+ * phone (country code + first two digits + last four), amount, the row's
+ * OWN currency (INR or USDT, never converted) and the DB timestamp.
+ */
+data class LiveFeedRow(
+    val code: String,
+    val num: String,
+    val amount: Double,
+    val currency: String,
+    val ts: Long
+)
 
 /**
  * Single shared app state: session, authoritative backend data, and the
@@ -31,6 +45,16 @@ class AppState(app: Application) : AndroidViewModel(app) {
     var notifications by mutableStateOf<List<JSONObject>>(emptyList())
     var withdrawals by mutableStateOf<List<JSONObject>>(emptyList())
     var payments by mutableStateOf<List<JSONObject>>(emptyList())
+
+    // Genuine homepage live feeds — /api/home/live-feed, the exact same
+    // backend endpoint the website uses (completed withdrawals / settled
+    // deposits only, server-masked phones). Refreshed every 5s / 8s while
+    // the app is in the foreground; never fabricated locally.
+    var liveWithdrawals by mutableStateOf<List<LiveFeedRow>>(emptyList())
+    var liveDeposits by mutableStateOf<List<LiveFeedRow>>(emptyList())
+    var feedLoading by mutableStateOf(true)
+    var feedError by mutableStateOf<String?>(null)
+    private var feedsStarted = false
 
     var currency by mutableStateOf(session.currency)
         private set
@@ -135,6 +159,76 @@ class AppState(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---------------------------------------------------------------- live feeds
+
+    /**
+     * Starts the two genuine homepage feed loops (exact website timings):
+     * Live Withdrawals every 5 seconds, Live Deposits every 8 seconds.
+     * The loops live for the ViewModel's lifetime and are no-ops while
+     * logged out; a failed tick keeps the last genuine rows and surfaces
+     * the error state instead of inventing data.
+     */
+    fun startLiveFeeds() {
+        if (feedsStarted) return
+        feedsStarted = true
+        viewModelScope.launch {
+            while (true) {
+                fetchLiveFeed("withdrawals")
+                delay(5_000L)
+            }
+        }
+        viewModelScope.launch {
+            while (true) {
+                fetchLiveFeed("deposits")
+                delay(8_000L)
+            }
+        }
+    }
+
+    private suspend fun fetchLiveFeed(kind: String) {
+        if (!session.hasSession()) {
+            liveWithdrawals = emptyList()
+            liveDeposits = emptyList()
+            return
+        }
+        try {
+            val resp = Api.liveFeed(kind, session.token)
+            val rows = resp.optJSONArray("rows")
+            val out = ArrayList<LiveFeedRow>(rows?.length() ?: 0)
+            if (rows != null) {
+                for (i in 0 until rows.length()) {
+                    val r = rows.optJSONObject(i) ?: continue
+                    out.add(
+                        LiveFeedRow(
+                            code = jstr(r, "code"),
+                            num = jstr(r, "num"),
+                            amount = jnum(r, "amount"),
+                            currency = jstr(r, "currency").ifBlank { "INR" }
+                                .uppercase(java.util.Locale.US),
+                            ts = jnum(r, "ts").toLong()
+                        )
+                    )
+                }
+            }
+            if (kind == "deposits") liveDeposits = out else liveWithdrawals = out
+            feedLoading = false
+            feedError = null
+        } catch (e: ApiException) {
+            // Keep the last genuine rows; just surface the error state.
+            feedLoading = false
+            feedError = e.userMessage
+        }
+    }
+
+    /** Immediate retry after a feed error (the 5s/8s loops keep running). */
+    fun retryLiveFeeds() {
+        feedError = null
+        viewModelScope.launch {
+            fetchLiveFeed("withdrawals")
+            fetchLiveFeed("deposits")
+        }
+    }
+
     // ---------------------------------------------------------------- auth actions
 
     suspend fun loginEmail(identifier: String, password: String) {
@@ -172,6 +266,8 @@ class AppState(app: Application) : AndroidViewModel(app) {
         authorized = true
         offline = false
         errorMessage = null
+        feedLoading = true
+        feedError = null
         refreshAll()
     }
 
@@ -191,6 +287,10 @@ class AppState(app: Application) : AndroidViewModel(app) {
         lastOtp = ""
         offline = false
         errorMessage = null
+        liveWithdrawals = emptyList()
+        liveDeposits = emptyList()
+        feedLoading = true
+        feedError = null
         currency = "INR"
         booted = true
     }
@@ -261,6 +361,11 @@ class AppState(app: Application) : AndroidViewModel(app) {
     val currencySymbol: String get() = if (currency == "USDT") "$" else "₹"
 
     val activeUsers: Long get() = jnum(platform, "activeUsers", "active_users").toLong()
+
+    /** Authoritative platform total — the backend counts ONLY completed
+     *  withdrawals (pending/rejected/failed are never included). */
+    val platformTotalWithdrawals: Double
+        get() = jnum(platform, "total_withdrawals", "totalWithdrawals")
 
     val referralLink: String
         get() {

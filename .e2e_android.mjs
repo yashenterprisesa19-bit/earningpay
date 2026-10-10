@@ -434,6 +434,59 @@ console.log('== 23. Error responses never leak internals');
 }
 
 // ============================================================================
+console.log('== 24. Homepage live feeds + official logo (app <-> backend contract)');
+{
+  // Fresh session (tokA2 holds the logged-out token by design — section 22
+  // proved it is dead; the feed must reject it and accept a real session).
+  const dead = await j('GET', '/api/home/live-feed?kind=withdrawals', null, tokA2);
+  check(dead.status === 401, 'logged-out token rejected by the feed (session enforced)', dead.status);
+  const relogin = await j('POST', '/api/auth/login', { email: emailA, password: 'pass1234' });
+  check(relogin.status === 200 && !!relogin.d.token, 'section 24 setup: fresh session for feed checks', relogin.status);
+  const tokFeed = relogin.d.token;
+
+  // The app polls the SAME genuine feed the website homepage uses.
+  const feedW = await j('GET', '/api/home/live-feed?kind=withdrawals', null, tokFeed);
+  check(feedW.status === 200 && feedW.d.kind === 'withdrawals' && Array.isArray(feedW.d.rows),
+    'app route: live withdrawals feed responds', feedW.status);
+  const feedD = await j('GET', '/api/home/live-feed?kind=deposits', null, tokFeed);
+  check(feedD.status === 200 && feedD.d.kind === 'deposits' && Array.isArray(feedD.d.rows),
+    'app route: live deposits feed responds', feedD.status);
+  check((feedW.d.rows || []).every(r => /^\+\d{1,3} \d{2}\*\*\*$/.test(r.code) && /^\d{4}$/.test(r.num)),
+    'feed phones arrive server-masked', (feedW.d.rows || []).slice(0, 2));
+
+  // Source-level APK contract (the shipped app must contain these).
+  const apiSrc = fs.readFileSync('android/app/src/main/java/com/earningpay/app/data/Api.kt', 'utf8');
+  check(apiSrc.includes('/api/home/live-feed?kind='), 'Api.kt calls /api/home/live-feed', null);
+  const stateSrc = fs.readFileSync('android/app/src/main/java/com/earningpay/app/data/AppState.kt', 'utf8');
+  check(/delay\(5_000L\)/.test(stateSrc) && /delay\(8_000L\)/.test(stateSrc),
+    'AppState: 5s withdrawals / 8s deposits loops', null);
+  check(stateSrc.includes('pending/rejected/failed are never included'),
+    'AppState: platform total documented as completed-only', null);
+  const mainSrc = fs.readFileSync('android/app/src/main/java/com/earningpay/app/screens/MainScreens.kt', 'utf8');
+  check(mainSrc.includes('LIVE WITHDRAWALS') && mainSrc.includes('LIVE DEPOSITS') && mainSrc.includes('PLATFORM HIGHLIGHTS'),
+    'HomeScreen renders the homepage sections', null);
+  check(mainSrc.includes('No completed withdrawals yet') && mainSrc.includes('No deposits yet'),
+    'honest empty states present', null);
+
+  // Official logo: the vector drawable must carry the website SVG's exact
+  // geometry and brand colors (verbatim conversion, not a redraw).
+  const logo = fs.readFileSync('android/app/src/main/res/drawable/ep_logo.xml', 'utf8');
+  check(logo.includes('M13,19 H29 V25 H19.5 V29.5 H28 V35.5 H19.5 V40 H29 V46 H13 Z'),
+    'logo: exact official "E" path', null);
+  check(logo.includes('M35,46 V27 H44 A8.5,8.5 0 0 1 44,44 H35'),
+    'logo: exact official "P" path', null);
+  check(logo.includes('#FF00D9FF') && logo.includes('#FF1677FF') && logo.includes('#FFA855F7') &&
+        logo.includes('#FF0A225A') && logo.includes('#FF030B2A'),
+    'logo: official brand gradient colors', null);
+  const launcherFg = fs.readFileSync('android/app/src/main/res/drawable/ic_launcher_fg.xml', 'utf8');
+  check(launcherFg.includes('M13,19 H29 V25 H19.5 V29.5 H28 V35.5 H19.5 V40 H29 V46 H13 Z'),
+    'launcher icon uses the exact official logo geometry', null);
+  const adminSvg = fs.readFileSync('admin_2.html', 'utf8');
+  check(adminSvg.includes('aria-label="EarningPay logo"'),
+    'official logo source exists in the website artwork', null);
+}
+
+// ============================================================================
 await db.end();
 console.log('\n========================================');
 console.log(`ANDROID E2E RESULT: ${pass} passed, ${fail} failed`);

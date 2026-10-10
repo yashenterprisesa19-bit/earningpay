@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Official EarningPay logo — converted VERBATIM from the website's own
+     inline SVG artwork (admin_2.html, <svg viewBox="0 0 64 64"
+     role="img" aria-label="EarningPay logo">). Exact path geometry,
+     gradient stops and colors; not redrawn or approximated. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="64dp"
+    android:height="64dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+
+    <!-- Rounded midnight tile — rect x=2 y=2 w=60 h=60 rx=17, fill url(#epBg) -->
+    <path
+        android:pathData="M19,2 H45 A17,17 0 0 1 62,19 V45 A17,17 0 0 1 45,62 H19 A17,17 0 0 1 2,45 V19 A17,17 0 0 1 19,2 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="2"
+                android:startY="2"
+                android:endX="62"
+                android:endY="62"
+                android:type="linear">
+                <item android:offset="0" android:color="#FF0A225A" />
+                <item android:offset="1" android:color="#FF030B2A" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Glow edge — same rounded rect, stroke url(#epRing) width 3 -->
+    <path
+        android:strokeWidth="3"
+        android:fillColor="#00000000"
+        android:pathData="M19,2 H45 A17,17 0 0 1 62,19 V45 A17,17 0 0 1 45,62 H19 A17,17 0 0 1 2,45 V19 A17,17 0 0 1 19,2 Z">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="0"
+                android:startY="0"
+                android:endX="64"
+                android:endY="64"
+                android:type="linear">
+                <item android:offset="0" android:color="#FF00D9FF" />
+                <item android:offset="0.5" android:color="#FF1677FF" />
+                <item android:offset="1" android:color="#FFA855F7" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Silver italic-style "E" — fill #F5F7FF (exact path) -->
+    <path
+        android:fillColor="#FFF5F7FF"
+        android:pathData="M13,19 H29 V25 H19.5 V29.5 H28 V35.5 H19.5 V40 H29 V46 H13 Z" />
+
+    <!-- Gradient "P" arc — stroke url(#epP) width 6.5, round caps (exact path) -->
+    <path
+        android:strokeWidth="6.5"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M35,46 V27 H44 A8.5,8.5 0 0 1 44,44 H35">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="0"
+                android:startY="64"
+                android:endX="64"
+                android:endY="0"
+                android:type="linear">
+                <item android:offset="0" android:color="#FF1677FF" />
+                <item android:offset="1" android:color="#FFA855F7" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Rising cyan arrow — stroke #00D9FF width 3.6, round caps/joins (exact path) -->
+    <path
+        android:strokeColor="#FF00D9FF"
+        android:strokeWidth="3.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000"
+        android:pathData="M45,22 L54,13 M54,13 H47.5 M54,13 V19.5" />
+</vector>
