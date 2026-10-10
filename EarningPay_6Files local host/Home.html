@@ -1799,11 +1799,6 @@
 
             <div class="section-title">
                 Live Withdrawals
-                <span id="withdrawals-feed-badge" style="display:none;margin-left:8px;padding:2px 8px;border-radius:999px;background:rgba(245,158,11,.14);color:#f59e0b;font-size:9px;font-weight:800;letter-spacing:.08em;border:1px solid rgba(245,158,11,.4)">DEMO</span>
-            </div>
-
-            <div id="withdrawals-feed-notice" style="display:none;font-size:10px;font-weight:700;letter-spacing:.06em;color:#f59e0b;margin:0 0 8px">
-                DEMO / SIMULATED ACTIVITY — NOT REAL TRANSACTIONS
             </div>
 
             <div id="withdrawal-list"></div>
@@ -1817,11 +1812,6 @@
 
             <div class="section-title">
                 Live Deposits
-                <span id="deposits-feed-badge" style="display:none;margin-left:8px;padding:2px 8px;border-radius:999px;background:rgba(245,158,11,.14);color:#f59e0b;font-size:9px;font-weight:800;letter-spacing:.08em;border:1px solid rgba(245,158,11,.4)">DEMO</span>
-            </div>
-
-            <div id="deposits-feed-notice" style="display:none;font-size:10px;font-weight:700;letter-spacing:.06em;color:#f59e0b;margin:0 0 8px">
-                DEMO / SIMULATED ACTIVITY — NOT REAL TRANSACTIONS
             </div>
 
             <div id="deposit-list"></div>
@@ -5158,13 +5148,17 @@
          * LIVE FEEDS — CONFIGURABLE: DEMO vs REAL
          * ==========================================================
          * EP_FEED_MODE = 'demo'
-         *   Clearly labelled SIMULATED activity for UI demonstration —
-         *   the site's original Math.random() demo feed, restored and
-         *   isolated. Client-side only: demo entries are NEVER written
-         *   to MySQL, balances, commissions, payment/withdrawal
-         *   history or platform statistics, and never trigger
-         *   commissions. Refresh: withdrawals 5s, deposits 8s; newest
-         *   on top; max 5 visible per list; distinct masked suffixes.
+         *   SIMULATED activity for UI demonstration (badges/notices
+         *   removed from the UI by request) — the site's original
+         *   Math.random() demo feed, restored and isolated.
+         *   Client-side only: demo entries are NEVER written to MySQL,
+         *   balances, commissions, payment/withdrawal history or
+         *   platform statistics, and never trigger commissions.
+         *   Refresh: withdrawals 5s, deposits 8s; newest on top;
+         *   exactly 5 entries per list; distinct masked suffixes;
+         *   +91 rows use INR (withdrawals strictly ₹1,000-10,000,
+         *   deposits only ₹100/₹200), other codes use USDT
+         *   (withdrawals strictly $10-500, deposits only $10/$20).
          * EP_FEED_MODE = 'real'
          *   Genuine database records from GET /api/home/live-feed —
          *   completed withdrawals and settled deposits only, phones
@@ -5198,14 +5192,17 @@
                 if (list.some(x => x.code === code && x.num === num)) continue;
                 let amount;
                 if (kind === 'withdrawals') {
+                    // Indian (+91): INR strictly between 1,000 and 10,000.
+                    // International: USDT strictly between 10 and 500.
                     amount = isIndian
-                        ? '₹' + ((Math.floor(Math.random() * 40) + 1) * 1000)
+                        ? '₹' + ((Math.floor(Math.random() * 89) + 11) * 100)
                             .toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-                        : '$' + [10, 20, 25, 50, 100, 150, 200, 250, 300, 500][Math.floor(Math.random() * 10)].toFixed(2) + ' USDT';
+                        : '$' + (Math.floor(Math.random() * 489) + 11).toFixed(2) + ' USDT';
                 } else {
+                    // Indian (+91): only ₹100 or ₹200. International: only $10 or $20 USDT.
                     amount = isIndian
-                        ? '₹' + [100, 200, 500][Math.floor(Math.random() * 3)].toFixed(2)
-                        : '$' + [10, 20, 50][Math.floor(Math.random() * 3)].toFixed(2) + ' USDT';
+                        ? '₹' + [100, 200][Math.floor(Math.random() * 2)].toFixed(2)
+                        : '$' + [10, 20][Math.floor(Math.random() * 2)].toFixed(2) + ' USDT';
                 }
                 return { code: code, num: num, amount: amount, time: 'Just now', isInr: isIndian };
             }
@@ -5220,16 +5217,6 @@
             while (list.length > 5) list.pop();      // max 5 visible
             if (kind === 'withdrawals') renderWithdrawals();
             else renderDeposits();
-        }
-
-        function enableDemoBadges() {
-            [
-                'withdrawals-feed-badge', 'withdrawals-feed-notice',
-                'deposits-feed-badge', 'deposits-feed-notice'
-            ].forEach(id => {
-                const el = document.getElementById(id);
-                if (el) el.style.display = '';
-            });
         }
 
         function feedTimeLabel(ts) {
@@ -5355,11 +5342,10 @@
         updateWithdrawalEligibilityUI();
 
         if (EP_FEED_MODE === 'demo') {
-            // Clearly labelled simulated activity — client-side only.
-            enableDemoBadges();
-            addDemoEntry('withdrawals');
-            addDemoEntry('withdrawals');
-            addDemoEntry('deposits');
+            // Simulated activity — client-side only, never recorded anywhere.
+            // Exactly 5 entries per list at all times.
+            for (let i = 0; i < 5; i++) addDemoEntry('withdrawals');
+            for (let i = 0; i < 5; i++) addDemoEntry('deposits');
             setInterval(() => addDemoEntry('withdrawals'), 5000);
             setInterval(() => addDemoEntry('deposits'), 8000);
         } else {

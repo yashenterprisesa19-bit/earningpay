@@ -96,23 +96,26 @@ let homeA = await loadPage('Home.html', { token: tokA, user: userA, waitMs: 4500
   // personal dashboard starts at real zeros for a brand-new user
   check(/0/.test(String(textOf(w, 'total-balance') || '')), 'S5 A personal Total Balance shows 0', textOf(w, 'total-balance'));
   check(/0/.test(String(textOf(w, 'total-deposit') || '')), 'S5 A personal Total Deposit shows 0', textOf(w, 'total-deposit'));
-  // Live feeds run in the clearly-labelled DEMO mode (EP_FEED_MODE='demo'):
-  // simulated entries, visibly labelled, never written to the real ledgers.
+  // Live feeds run in DEMO mode (EP_FEED_MODE='demo'): simulated entries,
+  // never written to the real ledgers. DEMO badges/notices were removed
+  // from the UI by request and must not appear anywhere.
   const wdList = String(textOf(w, 'withdrawal-list') || '');
   check(!/sec ago/.test(wdList), 'S5 Live Withdrawals has NO legacy hardcoded rows', wdList.slice(0, 120));
   check(/EP_FEED_MODE = 'demo'/.test(homeA.html), 'S5 homepage feed mode is the labelled demo feed', null);
   const feedBadge = w.document.getElementById('withdrawals-feed-badge');
-  check(!!feedBadge && feedBadge.style.display !== 'none', 'S5 Live Withdrawals shows the DEMO badge', null);
-  const feedNotice = (w.document.getElementById('withdrawals-feed-notice') || {}).textContent || '';
-  check(/DEMO \/ SIMULATED ACTIVITY — NOT REAL TRANSACTIONS/.test(feedNotice), 'S5 Live Withdrawals labelled NOT REAL TRANSACTIONS', feedNotice.trim());
+  const feedNotice = w.document.getElementById('withdrawals-feed-notice');
+  check(!feedBadge && !feedNotice, 'S5 Live Withdrawals has NO DEMO badge/notice in the DOM', null);
   const wdItems = [...w.document.querySelectorAll('#withdrawal-list .withdrawal-item')];
-  check(wdItems.length >= 1 && wdItems.length <= 5, 'S5 demo withdrawal list holds 1-5 entries', wdItems.length);
+  check(wdItems.length === 5, 'S5 demo withdrawal list holds exactly 5 entries', wdItems.length);
   const wdPhones = wdItems.map(el => ((el.querySelector('.phone') || {}).textContent || '').trim());
   check(new Set(wdPhones).size === wdPhones.length, 'S5 demo withdrawal numbers distinct in the feed', wdPhones);
   const depList = String(textOf(w, 'deposit-list') || '');
   check(!/sec ago/.test(depList), 'S5 Live Deposits has NO legacy hardcoded rows', depList.slice(0, 120));
   const depBadge = w.document.getElementById('deposits-feed-badge');
-  check(!!depBadge && depBadge.style.display !== 'none', 'S5 Live Deposits shows the DEMO badge', null);
+  const depNotice = w.document.getElementById('deposits-feed-notice');
+  check(!depBadge && !depNotice, 'S5 Live Deposits has NO DEMO badge/notice in the DOM', null);
+  const depItems = [...w.document.querySelectorAll('#deposit-list .withdrawal-item')];
+  check(depItems.length === 5, 'S5 demo deposit list holds exactly 5 entries', depItems.length);
   // The demo feed must never write to the real financial tables.
   await waitMs(6000); // cover one withdrawal (5s) and one deposit (8s) tick
   const wdCountNow = Number((await one('SELECT COUNT(*) c FROM withdrawals')).c);
@@ -122,6 +125,15 @@ let homeA = await loadPage('Home.html', { token: tokA, user: userA, waitMs: 4500
   // body-wide fake markers from the old hardcoded lists
   const body = w.document.body.innerText || '';
   check(!/\+91 98\*\*\*1284|\+1 202\*\*\*5920/.test(body), 'S5 no legacy hardcoded identities rendered anywhere', null);
+  // Rendered-UI text only: the harness's innerText also exposes inline
+  // <script> sources, where DEMO appears in code comments/identifiers.
+  const visibleText = (() => {
+    const clone = w.document.body.cloneNode(true);
+    [...clone.querySelectorAll('script, style, noscript')].forEach(el => el.remove());
+    return clone.textContent || '';
+  })();
+  check(!/demo/i.test(visibleText), 'S5 no DEMO text visible anywhere on the homepage',
+    (visibleText.match(/.{0,40}demo.{0,40}/i) || [null])[0]);
 }
 
 // =====================================================================
@@ -168,7 +180,18 @@ const refOfA = String(rowA.referred_by_user_id || rowA.referred_by_uid || rowA.r
 const refRowA = refOfA ? await one('SELECT uid FROM users WHERE (auth_id=? OR uid=?) LIMIT 1', [refOfA, refOfA]) : null;
 const expectedRefUid = refRowA ? refRowA.uid : null;
 check(rcA[0] && rcA[0].referrer_uid === expectedRefUid, 'S13 commission credited to A real referrer', { got: rcA[0] && rcA[0].referrer_uid, expectedRefUid });
-check(rcA[0] && Number(rcA[0].commission) === 50 && Number(rcA[0].commission_rate) === 0.5, 'S14 ₹100 = 50% rule PRESERVED (₹50 @0.5)', rcA[0] && { c: rcA[0].commission, r: rcA[0].commission_rate });
+// Commission rule (sarver.js): the referrer is paid at their OWN locked
+// tier (permanent_commission_rate, set when they activated a package;
+// e.g. ₹200 → 0.6), falling back to the ₹100 package rate (0.5) when
+// the referrer has no locked tier. Expected value is derived with the
+// server's exact rule so the check stays valid whatever tier the admin
+// referrer currently holds (default tier asserts the ₹100 = 50% rule).
+const refTierRow = await one('SELECT permanent_commission_rate FROM users WHERE uid=?', [expectedRefUid]);
+const lockedTier = Number(refTierRow && refTierRow.permanent_commission_rate) || 0;
+const effRate = lockedTier ? (lockedTier > 1 ? lockedTier / 100 : lockedTier) : 0.5;
+check(rcA[0] && Number(rcA[0].commission_rate) === effRate && Number(rcA[0].commission) === 100 * effRate,
+  'S14 ₹100 purchase commission follows the referrer-tier rule (50% at default tier)',
+  rcA[0] && { c: rcA[0].commission, r: rcA[0].commission_rate, want: { c: 100 * effRate, r: effRate } });
 
 const refUserRow = await one('SELECT balance, total_earning FROM users WHERE uid=?', [expectedRefUid]);
 check(Number(refUserRow.balance) >= 50 && Number(refUserRow.total_earning) >= 50, 'S15 referrer balance/earnings updated', refUserRow);
@@ -318,7 +341,7 @@ homeA = await loadPage('Home.html', { token: tokA, user: userA, waitMs: 4500 });
   check(realFeed.status === 200 && (realFeed.d.rows || []).some(r => Number(r.amount) === 700),
     'S24 real live-feed API shows the genuine completed withdrawal', realFeed.d.rows);
   const s24Badge = w.document.getElementById('withdrawals-feed-badge');
-  check(!!s24Badge && s24Badge.style.display !== 'none', 'S24 homepage still clearly labelled DEMO', null);
+  check(!s24Badge, 'S24 homepage has no DEMO badge (removed by request)', null);
   homeA.dom.window.close();
 }
 
