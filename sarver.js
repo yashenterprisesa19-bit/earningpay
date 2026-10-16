@@ -1325,6 +1325,15 @@ app.post("/api/auth/login", async (req, res) => {
       if (user?.auth_id) authAccount = await getAuthAccountByUid(user.auth_id);
     }
     if (!authAccount || !verifyPassword(password, authAccount.password_hash)) {
+      // Security monitoring (U049): record the failed attempt so repeated
+      // guessing is visible in the audit trail. The attempted PASSWORD is
+      // never stored — only the identifier the caller typed and the source IP.
+      await logAdminAction({
+        adminUid: 'system',
+        action: 'login_failed',
+        referenceId: String(identifier).slice(0, 160),
+        metadata: { identifier: String(identifier).slice(0, 160), ip: String(req.ip || '').slice(0, 60) }
+      });
       return res.status(401).json({ error: "Invalid Email or Password.", code: "auth/invalid-credential" });
     }
 
@@ -3012,6 +3021,16 @@ app.post("/api/admin/panel-login", async (req, res) => {
       } catch (e) { console.error('secondary admin panel lookup:', e.message || e); }
     }
     if (!panelOk) {
+      // Security monitoring (U049): failed Admin Panel attempts are audited
+      // (identifier + IP only — never the attempted password), so brute-force
+      // probing of the panel is traceable in the same ledger as every other
+      // sensitive action.
+      await logAdminAction({
+        adminUid: 'system',
+        action: 'panel_login_failed',
+        referenceId: String(userId).slice(0, 160),
+        metadata: { userId: String(userId).slice(0, 160), ip: String(req.ip || '').slice(0, 60) }
+      });
       return res.status(401).json({ error: 'Galat User ID ya Password!' });
     }
     if (tokenSubject === BIP_JOIN_CODE) {

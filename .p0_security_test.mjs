@@ -16,7 +16,7 @@ async function register(tag) {
     body: JSON.stringify({ email, password: 'pass1234', name: 'P0 ' + tag, phone: '9876543210' })
   }).then(r => r.json());
   if (!r.token) throw new Error('register failed: ' + JSON.stringify(r).slice(0, 200));
-  return { uid: r.uid, token: r.token, H: { Authorization: 'Bearer ' + r.token, 'Content-Type': 'application/json' } };
+  return { uid: r.uid, token: r.token, email, H: { Authorization: 'Bearer ' + r.token, 'Content-Type': 'application/json' } };
 }
 const nodeGet = (path, H) => fetch(BASE + '/api/local/node?path=' + encodeURIComponent(path), { headers: H }).then(r => r.status === 200 ? r.json() : { __status: r.status });
 const nodeWrite = (path, method, value, H) => fetch(BASE + '/api/local/node?path=' + encodeURIComponent(path), { method, headers: H, body: JSON.stringify({ value }) }).then(r => r.status === 200 ? r.json() : { __status: r.status });
@@ -112,6 +112,23 @@ check(!titles.includes('P0 Targeted'), "targeted notification NOT visible to ano
 const nB = await nodeGet('notifications', B.H);
 const titlesB = Object.values(nB.value || {}).map(n => String(n.title || ''));
 check(titlesB.includes('P0 Targeted') && titlesB.includes('P0 Broadcast'), 'targeted user sees own + broadcast', titlesB);
+
+// --- 9. Failed-login security monitoring (audit trail, no secrets) -------
+const badLogin = await fetch(BASE + '/api/auth/login', { method: 'POST', headers: J, body: JSON.stringify({ email: A.email, password: 'wrong-password-xyz' }) });
+check(badLogin.status === 401, 'failed user login -> 401', badLogin.status);
+const badPanel = await fetch(BASE + '/api/admin/panel-login', { method: 'POST', headers: J, body: JSON.stringify({ userId: creds.email, password: 'wrong-panel-pw' }) });
+check(badPanel.status === 401, 'failed panel login -> 401', badPanel.status);
+const audit = await fetch(BASE + '/api/admin/audit-log?limit=300', { headers: AH }).then(r => r.json()).catch(() => ({ data: [] }));
+const arows = Array.isArray(audit.data) ? audit.data : [];
+const lfRows = arows.filter(x => String(x.action) === 'login_failed');
+const plfRows = arows.filter(x => String(x.action) === 'panel_login_failed');
+check(lfRows.some(x => String(x.metadata_json || '').includes(A.email)), 'failed user login is audited with the attempted identifier', lfRows.length);
+check(plfRows.length >= 1, 'failed Admin Panel login is audited', plfRows.length);
+check([...lfRows, ...plfRows].every(x => !String(x.metadata_json || '').includes('wrong-password-xyz') && !String(x.metadata_json || '').includes('wrong-panel-pw')),
+  'failed-login audit rows NEVER contain the attempted password', [...lfRows, ...plfRows].slice(0, 2).map(x => String(x.metadata_json).slice(0, 120)));
+// And the failed attempt changed nothing: A's session still works, no token issued.
+const badBody = await badLogin.clone().json().catch(() => ({}));
+check(!badBody.token, 'failed login issues no token', Object.keys(badBody));
 
 console.log(`\n=== P0 SECURITY: ${pass} passed, ${fail} failed ===`);
 process.exit(fail ? 1 : 0);

@@ -98,6 +98,25 @@ r = await j('POST', '/api/admin/backups/verify', { file: '../.env' }, T);
 check(r.status === 400, 'verify path traversal blocked (400)', r.status);
 r = await j('GET', '/api/admin/backups', null, T);
 check(r.status === 200 && r.d.data.backups.some(b => b.file === bfile), 'backup appears in list w/ hash', r.d.data.retentionKeep);
+// --- Backup status dashboard + retention pruning (U076/U079) ---------------
+// The list must report REAL state (count, retention, auto-backup flag), then
+// pruning must actually delete the oldest file once the count exceeds `keep`.
+check(typeof r.d.data.retentionKeep === 'number' && typeof r.d.data.autoBackup === 'boolean' && Array.isArray(r.d.data.backups),
+  'backup dashboard reports real retention + auto-backup state (no hardcoded success)', { keep: r.d.data.retentionKeep, auto: r.d.data.autoBackup, n: r.d.data.backups.length });
+const beforeFiles = r.d.data.backups.map(b => b.file);
+const autoBefore = r.d.data.autoBackup;
+const keepNow = Math.max(1, beforeFiles.length);
+const oldestBefore = beforeFiles.length ? beforeFiles[beforeFiles.length - 1] : null;
+await j('POST', '/api/admin/payment-options/update', { method: 'auto_backup', enabled: !!autoBefore, config: { keep: keepNow } }, T);
+r = await j('POST', '/api/admin/backups/create', null, T);
+check(r.status === 200 && !!r.d.data.file, 'extra backup created for the retention check', r.d.data);
+const newFile = r.d.data.file;
+r = await j('GET', '/api/admin/backups', null, T);
+const afterFiles = (r.d.data.backups || []).map(b => b.file);
+check(afterFiles.length === beforeFiles.length, `retention prunes back to keep=${keepNow} after one extra backup`, { before: beforeFiles.length, after: afterFiles.length });
+check(afterFiles.includes(newFile), 'newest backup survives retention pruning', afterFiles.slice(0, 2));
+check(!oldestBefore || !afterFiles.includes(oldestBefore), 'oldest backup is the one deleted when over the limit', { oldestBefore, after: afterFiles.length });
+await j('POST', '/api/admin/payment-options/update', { method: 'auto_backup', enabled: !!autoBefore, config: { keep: 14 } }, T);
 
 // ===========================================================================
 // MAINTENANCE / PAUSE TOGGLES (backend-enforced)
