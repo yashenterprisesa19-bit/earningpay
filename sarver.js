@@ -6,6 +6,8 @@ const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const mysql = require("mysql2/promise");
+const { execFile, spawn } = require("child_process");
+const zlib = require("zlib");
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -19,6 +21,31 @@ const USDT_TO_INR = 100;
 
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: "4mb" }));
+
+// -----------------------------------------------------------------------------
+// SYSTEM TOGGLES — owner-level switches stored in payment_options (audited).
+// maintenance_mode blocks every user-facing /api call (admin panel exempt so
+// the owner can always turn it back off). Defaults are OFF.
+// -----------------------------------------------------------------------------
+async function systemToggleEnabled(method) {
+  try {
+    await ensurePaymentTables();
+    const [rows] = await pool.query('SELECT enabled FROM payment_options WHERE method=? LIMIT 1', [String(method || '')]);
+    return !!(rows[0] && Number(rows[0].enabled));
+  } catch (e) { return false; } // fail open: a settings-read glitch must never lock the site
+}
+
+const MAINTENANCE_EXEMPT = /^\/api\/(admin\/|payment-options$|health$)/;
+app.use(async (req, res, next) => {
+  if (!req.path.startsWith('/api/')) return next();
+  if (MAINTENANCE_EXEMPT.test(req.path)) return next();
+  try {
+    if (await systemToggleEnabled('maintenance_mode')) {
+      return res.status(503).json({ error: 'Website maintenance mein hai — thodi der baad try karein. (Maintenance mode ON by Main Admin.)' });
+    }
+  } catch (e) {}
+  next();
+});
 
 const pool = mysql.createPool({
   host: process.env.DB_HOST || "127.0.0.1",
@@ -336,6 +363,21 @@ async function ensureWithdrawalQrColumn() {
   }
 }
 
+// Withdrawal fee audit columns (idempotent, same pattern as upi_qr). The fee
+// defaults to OFF, so these stay 0 until the admin enables a percent in
+// Payment Options.
+async function ensureWithdrawalFeeColumns() {
+  try {
+    const cols = await columns('withdrawals');
+    if (cols.has('fee_amount')) return;
+    await pool.query('ALTER TABLE withdrawals ADD COLUMN fee_amount DECIMAL(20,4) NOT NULL DEFAULT 0, ADD COLUMN net_amount DECIMAL(20,4) NOT NULL DEFAULT 0');
+    schemaCache.delete('withdrawals');
+    console.log('Added withdrawals.fee_amount/net_amount columns for fee accounting.');
+  } catch (e) {
+    console.error('withdrawals fee columns migration failed:', e.message || e);
+  }
+}
+
 // The live company_settlements table predates the `status` column that the
 // CREATE TABLE statement (and the Admin Settlement section) already expect.
 // Add it idempotently with the same value the settlement logic always writes.
@@ -560,8 +602,73 @@ const OWNER_FIELD_MAP = {
   payments: ['uid', 'user_id'],
   processed_payments: ['buyer_uid', 'buyer_id', 'uid'],
   deposits: ['uid', 'user_id'],
-  referral_commissions: ['referrer_uid', 'uid']
+  referral_commissions: ['referrer_uid', 'uid'],
+  // P0 SECURITY: every remaining cross-user table reachable through the node
+  // read API is owner-scoped for non-admin sessions.
+  notifications: ['user_id'],
+  agent_salary_history: ['uid'],
+  agent_daily_stats: ['uid'],
+  agent_applications: ['uid', 'user_id']
 };
+
+// P0 SECURITY: cross-user financial/config collections are admin-only reads.
+// (Auth tables and the audit ledger are not reachable through this API at all
+// — tableName() is a closed root whitelist — but the financial/config tables
+// below are.)
+const ADMIN_ONLY_READ_TABLES = new Set([
+  'company_settlements', 'agent_salary_backup', 'agent_salary_rules'
+]);
+
+// P0 SECURITY — non-admin writes to their own users/<uid> row are default-deny.
+// Only profile/payment details, legacy team/referral display mirrors and
+// value-checked agent-application fields pass through. Money, activation,
+// commission, agent approval, role and identity fields are admin/server-only.
+const OWN_WRITE_ALLOWED = new Set([
+  'nickname', 'user_nickname', 'bankDetails', 'holder', 'upi_id', 'upi_qr',
+  'usdt_address', 'usdt_network', 'usdt_qr_code',
+  'name', 'phone', 'photo', 'user_photo', 'display_name', 'profile_photo',
+  'directTeam', 'indirectTeam', 'totalTeam', 'activeDepositedReferrals',
+  'principal_unlock_eligible', 'principalUnlockEligible',
+  'referral_locked', 'referral_verified', 'referral_status',
+  'agent_requested_capacity', 'agentRequestedCapacity',
+  'agent_application_at', 'agentApplicationAt'
+]);
+const OWN_WRITE_IDENTITY_ONLY_IF_EMPTY = new Set(['uid', 'custom_uid', 'customUid', 'referral_code', 'referralCode', 'referralcode']);
+const OWN_WRITE_PENDING_STATUS = new Set(['agent_status', 'agentStatus', 'agent_application_status', 'agentApplicationStatus']);
+const OWN_WRITE_FINANCIAL_BACKFILL = new Set([
+  'balance', 'total_earning', 'earningmonth', 'today_earning', 'yesterday_earning',
+  'totaldeposit', 'isDeposited', 'total_deposit', 'totalBalance', 'totalbalance',
+  'balance_inr', 'balance_usdt', 'monthly_earning'
+]);
+function isFalsyBackfill(v) {
+  return v === 0 || v === '0' || v === false || v === null || v === undefined || v === '';
+}
+function filterOwnUserWrite(value, current) {
+  const out = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (k.startsWith('auth')) continue; // server-owned identity (also stripped above)
+    if (OWN_WRITE_ALLOWED.has(k)) { out[k] = v; continue; }
+    if (OWN_WRITE_IDENTITY_ONLY_IF_EMPTY.has(k)) {
+      const cur = current ? (current[k] !== undefined ? current[k] : current[String(k).toLowerCase()]) : null;
+      if (cur === null || cur === undefined || String(cur) === '') out[k] = v;
+      continue;
+    }
+    if (OWN_WRITE_PENDING_STATUS.has(k)) {
+      if (String(v).toLowerCase() === 'pending') out[k] = v;
+      continue;
+    }
+    if (OWN_WRITE_FINANCIAL_BACKFILL.has(k)) {
+      // Legacy first-time backfill (Login.html): may only fill a financial field that is currently NULL with a zero/false value.
+      // Existing amounts can never be changed by the row's own user.
+      const cur = current ? current[k] : null;
+      if ((cur === null || cur === undefined) && isFalsyBackfill(v)) out[k] = v;
+      continue;
+    }
+    // default deny: balance/money, activation, commission, earnings, agent
+    // approval/ID, salary, role, status and any unknown field.
+  }
+  return out;
+}
 
 function isOwnRow(ctx, table, row) {
   const fields = OWNER_FIELD_MAP[table];
@@ -597,9 +704,21 @@ async function readPath(path, query = {}, ctx = {}) {
 
   const table = tableName(root);
   if (!table) return null;
+  // P0 SECURITY: cross-user financial/config collections are admin-only.
+  if (ADMIN_ONLY_READ_TABLES.has(table) && !isAdminCtx(ctx)) return {};
   const cols = await columns(table);
 
   if (root === "platformStats" || root === "supportSettings") {
+    // Platform counters are definition-derived, never trusted as stored:
+    // recompute active users (existing isActiveUserRow definition) and total
+    // withdrawals (completed-only, INR/USDT mapped) from the tables before
+    // serving. The stored row is only a cache of this same computation —
+    // rows removed outside the API (e.g. direct SQL cleanup) would otherwise
+    // keep displaying stale or duplicated totals on the Home page until the
+    // next write happens to refresh them.
+    if (root === "platformStats") {
+      try { await refreshPlatformCounters(); } catch (e) { console.error('platformStats read refresh:', e.message || e); }
+    }
     const [rows] = await pool.query(`SELECT * FROM \`${table}\` LIMIT 1`);
     const row = rows[0] || null;
     // Nested reads (e.g. platformStats/totalWithdrawals) must return the field
@@ -614,6 +733,10 @@ async function readPath(path, query = {}, ctx = {}) {
       const [rows] = await pool.query("SELECT * FROM users");
       const out = {};
       rows.forEach(r => {
+        // P0 SECURITY: profiles are own-only for non-admin sessions. Team
+        // membership is served by /api/team (aggregates), referrals look up
+        // codes via referralCodeIndex, and admins use the admin data API.
+        if (!adminRead && !isSelfRead(ctx, r)) return;
         let row = normalizeUserRow(r);
         // Never leak one user's UPI/USDT details to another signed-in user.
         if (!adminRead) row = stripUserPaymentSecrets(row);
@@ -642,7 +765,12 @@ async function readPath(path, query = {}, ctx = {}) {
     const out = {};
     rows.forEach(r => {
       // Non-admins only ever receive their own rows from owner-scoped tables.
-      if (!adminRead && ownerFields && !isOwnRow(ctx, table, r)) return;
+      // Broadcast notifications (empty recipient) stay visible to every
+      // signed-in user — targeted rows remain owner-only.
+      if (!adminRead && ownerFields && !isOwnRow(ctx, table, r)) {
+        const isBroadcast = table === 'notifications' && (r.user_id === null || r.user_id === undefined || String(r.user_id) === '');
+        if (!isBroadcast) return;
+      }
       out[collectionMapKey(table, r)] = sanitizeReadRow(table, r, ctx);
     });
     return out;
@@ -872,6 +1000,49 @@ function isAdminUser(user) {
          String(user.role || '').toLowerCase() === 'admin';
 }
 
+// MAIN ADMIN = the platform owner identity only (UM0001 or the configured
+// BIP_AUTH_UID). Financial controls, payment settings, manual deposits,
+// commission reports and analytics are gated on this — backend-enforced, so
+// no secondary admin role (admin_users: user_management / support / admin)
+// can reach them through altered requests or direct API calls.
+function isMainAdminUser(user) {
+  if (!user) return false;
+  if (String(user.uid || user.custom_uid || '').toUpperCase() === 'UM0001') return true;
+  const envAuth = String(process.env.BIP_AUTH_UID || '').trim();
+  return envAuth !== '' && String(user.auth_id || '').trim() === envAuth;
+}
+
+// Secondary admin roles live in the owner-configured admin_users table
+// (role: admin | user_management | support). Fail-closed: unknown user, a
+// deactivated row or an unknown role all resolve to null.
+async function activeAdminRole(uid) {
+  if (!uid) return null;
+  try {
+    const [rows] = await pool.query(
+      "SELECT role, active FROM admin_users WHERE LOWER(user_id)=LOWER(?) LIMIT 1", [String(uid)]
+    );
+    if (!rows.length || !Number(rows[0].active)) return null;
+    const r = String(rows[0].role || '').toLowerCase();
+    return ['admin', 'user_management', 'support'].includes(r) ? r : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+// Main-Admin-only gate for financial controls (Phase 2 permission rules).
+async function requireMainAdmin(req, res, next) {
+  try {
+    const auth = await authFromRequest(req);
+    if (!auth?.user) return res.status(401).json({ error: 'Login required.' });
+    if (!isMainAdminUser(auth.user)) return res.status(403).json({ error: 'Main Admin authorization required.' });
+    req.auth = auth;
+    next();
+  } catch (e) {
+    console.error('main admin middleware error', e);
+    res.status(401).json({ error: 'Authentication failed.' });
+  }
+}
+
 // Resolves the platform Admin's public UID from the database (never hardcoded
 // into the UI): used by the Agent program so Profile can show the Admin ID.
 async function findAdminUid() {
@@ -888,9 +1059,21 @@ async function requireAdmin(req, res, next) {
   try {
     const auth = await authFromRequest(req);
     if (!auth?.user) return res.status(401).json({ error: 'Login required.' });
-    if (!isAdminUser(auth.user)) return res.status(403).json({ error: 'Admin authorization required.' });
-    req.auth = auth;
-    next();
+    if (isAdminUser(auth.user)) {
+      req.auth = auth;
+      req.auth.adminRole = 'main';
+      return next();
+    }
+    // Secondary admins (owner-configured admin_users rows) get general
+    // management endpoints only. Financial/Main-only endpoints sit behind
+    // requireMainAdmin and stay unreachable regardless of this role.
+    const secRole = await activeAdminRole(String(auth.user.uid || auth.user.custom_uid || auth.user.id || ''));
+    if (secRole) {
+      req.auth = auth;
+      req.auth.adminRole = secRole;
+      return next();
+    }
+    return res.status(403).json({ error: 'Admin authorization required.' });
   } catch (e) {
     console.error('admin middleware error', e);
     res.status(401).json({ error: 'Authentication failed.' });
@@ -1010,6 +1193,9 @@ async function insertUserProfile(authUid, email, body, customUid, referralCode, 
 
 app.post("/api/auth/register", async (req, res) => {
   try {
+    if (await systemToggleEnabled('pause_registrations')) {
+      return res.status(503).json({ error: 'Registration abhi band hai. (Registrations paused by Main Admin.)', code: 'system/registrations-paused' });
+    }
     const email = String(req.body?.email || "").trim().toLowerCase();
     const password = String(req.body?.password || "");
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return res.status(400).json({ error: "Please enter a valid email address.", code: "auth/invalid-email" });
@@ -1033,19 +1219,12 @@ app.post("/api/auth/register", async (req, res) => {
     await pool.query("INSERT INTO auth_accounts(uid,email,password_hash,created_at,updated_at) VALUES(?,?,?,NOW(),NOW())", [authUid, email, hashPassword(password)]);
     await insertUserProfile(authUid, email, req.body || {}, customUid, referralCode, referredBy);
     const token = await issueToken(authUid);
-    if (referredBy) {
-      try {
-        const referrerUser = await findUser(referredBy);
-        // Refresh the direct referrer AND every ancestor above it so indirect
-        // counters update immediately for the whole upline (A->B->C: after C
-        // registers, A's indirect count grows without a manual refresh).
-        if (referrerUser) await refreshUplineTeamStats(referrerUser);
-      } catch (e) { console.error("register team stats:", e.message || e); }
-    }
-    try {
-      const newUser = await findUser(authUid) || await findUser(customUid);
-      if (newUser) await saveTeamStats(newUser, await calculateTeamStats(newUser));
-    } catch (e) { console.error("register new user team stats:", e.message || e); }
+    // LIVE MODE (by request): registration performs NO team-stat writes and
+    // NO crediting of funds. New users start at zero balance and zero
+    // referrals; upline team/referral counters are never bumped automatically
+    // at signup. Team counts still derive from the real referral tree at read
+    // time (all registered referrals count), and settlement-time commission
+    // crediting (50%/60%) is unchanged.
     broadcastRealtime({ type: 'user.created', uid: customUid, authUid });
     res.json({ uid: customUid, authUid, email, token, referralCode, referredBy });
   } catch (e) {
@@ -1358,6 +1537,11 @@ app.post("/api/agent/apply", requireAuth, async (req, res) => {
   try {
     await ensureAuthTable();
     const user = req.auth.user;
+    // Admin accounts can never be agents — this also stops stray admin
+    // self-applications from cluttering (and confusing) the review list.
+    if (isAdminUser(user)) {
+      return res.status(403).json({ error: "Admin accounts cannot apply as agents." });
+    }
     const uid = user.uid || user.custom_uid || user.id;
     const name = req.body?.name || user.name || user.fullName || "";
     const phone = req.body?.phone || user.phone || user.mobile || "";
@@ -1539,24 +1723,40 @@ async function nodeWrite(req, res) {
     if (ADMIN_ONLY_WRITE_ROOTS.has(parts[0]) && !isAdminUser(req.auth && req.auth.user)) {
       return res.status(403).json({ error: "Admin authorization required." });
     }
-    if (parts[0] === "users" && parts[1]) {
+    if (parts[0] === "users") {
       const me = req.auth && req.auth.user;
-      const key = String(parts[1]);
-      const mine = [me && me.uid, me && me.custom_uid, me && me.customUID, me && me.auth_id, req.auth && req.auth.authUid]
-        .filter(v => v !== undefined && v !== null && String(v) !== "").map(String);
-      const isOwn = mine.includes(key);
-      if (!isAdminUser(me) && !isOwn) {
-        return res.status(403).json({ error: "Not authorized to modify this user record." });
+      const adminSession = isAdminUser(me);
+      if (!adminSession && !parts[1]) {
+        return res.status(403).json({ error: "Not authorized." });
       }
-      // The auth link is owned by the server: ignore any client-supplied
-      // identity field and stamp the row with the session's auth id.
-      if (isOwn && value && typeof value === "object" && req.auth && req.auth.authUid) {
-        value = Object.assign({}, value);
-        delete value.auth_id;
-        delete value.authId;
-        delete value.auth_uid;
-        delete value.authUid;
-        value.auth_id = String(req.auth.authUid);
+      if (parts[1]) {
+        const key = String(parts[1]);
+        const mine = [me && me.uid, me && me.custom_uid, me && me.customUID, me && me.auth_id, req.auth && req.auth.authUid]
+          .filter(v => v !== undefined && v !== null && String(v) !== "").map(String);
+        const isOwn = mine.includes(key);
+        if (!adminSession && !isOwn) {
+          return res.status(403).json({ error: "Not authorized to modify this user record." });
+        }
+        // P0 SECURITY: a non-admin session may only write the allow-listed
+        // profile fields of its OWN row (see filterOwnUserWrite). Financial,
+        // activation, commission, agent-approval and role fields are dropped.
+        // Filtering happens BEFORE the server stamps auth_id below so the
+        // stamped identity survives an otherwise-empty payload.
+        if (!adminSession && value && typeof value === "object") {
+          let current = null;
+          try { current = await findUser(key); } catch (e) { current = null; }
+          value = filterOwnUserWrite(value, current);
+        }
+        // The auth link is owned by the server: ignore any client-supplied
+        // identity field and stamp the row with the session's auth id.
+        if (isOwn && value && typeof value === "object" && req.auth && req.auth.authUid) {
+          value = Object.assign({}, value);
+          delete value.auth_id;
+          delete value.authId;
+          delete value.auth_uid;
+          delete value.authUid;
+          value.auth_id = String(req.auth.authUid);
+        }
       }
     }
     await writePath(req.query.path, req.method, value);
@@ -1765,85 +1965,28 @@ async function directActiveCount(referrer, db = pool) {
   return rows.filter(u => numeric(u.totaldeposit) > 0 || u.isDeposited === 1 || u.isDeposited === true || String(u.activation_status || "").toLowerCase() === "active").length;
 }
 
-async function unlockPrincipalIfEligible(user, db = pool) {
-  const currency = String(user.activation_currency || user.activationCurrency || "").toUpperCase();
-  if (currency !== "INR") return { unlocked: false, unlockAmount: 0 };
-  if (user.principal_unlocked === true || user.principalUnlocked === true || user.principal_unlocked === 1) return { unlocked: false, unlockAmount: 0 };
-  const active = await directActiveCount(user, db);
-  if (active < 30) return { unlocked: false, unlockAmount: 0 };
-  const amount = numeric(user.totaldeposit);
-  if (amount <= 0) return { unlocked: false, unlockAmount: 0 };
-  const next = {
-    totaldeposit: 0, totalDeposit: 0,
-    // Base on effectiveBalanceInr() so money parked in the USDT columns is
-    // carried into the unlocked balance instead of being left behind.
-    balance: effectiveBalanceInr(user) + amount,
-    principal_unlocked: true, principalUnlocked: true,
-    principal_unlock_amount: amount, principalUnlockAmount: amount,
-    principal_unlock_currency: "INR", principalUnlockCurrency: "INR",
-    principal_unlock_30_directs: true
-  };
-  await updateUserFields(user.auth_id || user.uid || user.id, next);
-  return { unlocked: true, unlockAmount: amount };
-}
-
-async function settleSuccessfulPayment(data, buyerUid, db = pool) {
-  const paymentId = String(data.paymentId || data.transactionId || "").trim();
-  const currency = String(data.currency || "INR").toUpperCase();
-  const packageAmount = numeric(data.packageAmount);
-  const packageName = String(data.packageName || "");
-  if (!paymentId) throw new Error("Payment ID is required.");
-  if (!(packageAmount > 0)) throw new Error("Package amount is invalid.");
-  if (!["INR","USDT"].includes(currency)) throw new Error("Unsupported currency.");
-
-  const pcols = await columns("processed_payments");
-  if (pcols.has("payment_id")) {
-    const [rows] = await db.query("SELECT * FROM processed_payments WHERE payment_id=? LIMIT 1", [paymentId]);
-    if (rows.length) return { duplicate: true, paymentId };
-  }
-
-  let buyer = await findUser(buyerUid);
-  if (!buyer) throw new Error("Logged-in user profile was not found.");
-
-  const rate = packageRate(currency, packageAmount);
-  if (!rate) throw new Error("Unsupported package amount.");
-
-  const now = new Date();
-  const depositValueInr = currency === "USDT" ? packageAmount * USDT_TO_INR : packageAmount;
-  const existingSuccessful = String(buyer.lastPaymentId || buyer.last_payment_id || "") === paymentId;
-
-  let buyerUpdates = {};
-  if (!existingSuccessful) {
-    buyerUpdates = {
-      totaldeposit: numeric(buyer.totaldeposit) + depositValueInr,
-      totalDeposit: numeric(buyer.totalDeposit) + depositValueInr,
-      isDeposited: true,
-      activation_status: "active",
-      activationStatus: "active",
-      activation_currency: currency,
-      activationCurrency: currency,
-      activation_package: packageAmount,
-      activationPackage: packageAmount,
-      activation_package_amount: packageAmount,
-      activationPackageAmount: packageAmount,
-      activation_package_name: packageName,
-      activationPackageName: packageName,
-      permanent_commission_rate: rate,
-      permanentCommissionRate: rate,
-      commissionRate: rate,
-      commission_rate: rate,
-      commissionTierLocked: true,
-      commission_tier_locked: true,
-      lastPaymentId: paymentId,
-      last_payment_id: paymentId,
-      lastTransactionId: paymentId,
-      last_transaction_id: paymentId,
-      activation_date: now.toISOString().slice(0,10),
-      activationDate: now.toISOString().slice(0,10)
-    };
-    buyer = await updateUserFields(buyerUid, buyerUpdates, db);
-  }
-
+// -----------------------------------------------------------------------------
+// AUTOMATIC PRINCIPAL UNLOCK — REMOVED (manual-only policy).
+// The helper that used to live here (unlockPrincipalIfEligible) executed on
+// every payment settlement for the buyer and their referrer. Its eligibility
+// rules are documented for reference and remain enforced where they still
+// apply: INR activation currency, principal not already unlocked, >= 30 active
+// direct depositors, principal amount > 0. Settlement no longer calls it — the
+// ONLY unlock execution path is POST /api/admin/unlock-principal (requireMain
+// Admin + confirmation + audit + idempotency). The withdrawal availability
+// threshold (activeDirect >= 30 ? balance : balance - principal) is untouched.
+// -----------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// SHARED REFERRAL-COMMISSION SERVICE — the ONE implementation of referral
+// commission rules, extracted verbatim from settleSuccessfulPayment so that
+// gateway settlements AND Main-Admin manual deposits share identical
+// eligibility checks, the existing 50%/60% rates (never a new rate), the
+// referrer wallet credit, the ledger insert and per-paymentId idempotency.
+// Returns { commission, referrerRate, referrer, isSelfReferral } — commission
+// is 0 when the referrer is ineligible, the referral is self-made, the rate
+// falls outside the existing buckets, or this paymentId was already credited.
+// ---------------------------------------------------------------------------
+async function creditReferralCommission({ buyer, buyerUid, currency, depositValueInr, packageAmount, packageName, paymentId, fallbackRate, now = new Date(), db = pool }) {
   let commission = 0;
   let referrerRate = 0;
   const referrer = await findReferrerFromBuyer(buyer);
@@ -1853,10 +1996,10 @@ async function settleSuccessfulPayment(data, buyerUid, db = pool) {
   );
   if (referrer && !isSelfReferral) {
     referrerRate = numeric(referrer.permanent_commission_rate ?? referrer.permanentCommissionRate ?? referrer.commission_rate ?? referrer.commissionRate);
-    
+
     // Fallback to current transaction package rate if referrer doesn't have one set
     if (!referrerRate) {
-      referrerRate = rate;
+      referrerRate = fallbackRate;
     } else if (referrerRate > 1) {
       referrerRate = referrerRate / 100;
     }
@@ -1921,10 +2064,95 @@ async function settleSuccessfulPayment(data, buyerUid, db = pool) {
       }
     }
   }
+  return { commission, referrerRate, referrer, isSelfReferral };
+}
+
+async function settleSuccessfulPayment(data, buyerUid, db = pool) {
+  const paymentId = String(data.paymentId || data.transactionId || "").trim();
+  const currency = String(data.currency || "INR").toUpperCase();
+  const packageAmount = numeric(data.packageAmount);
+  const packageName = String(data.packageName || "");
+  if (!paymentId) throw new Error("Payment ID is required.");
+  if (!(packageAmount > 0)) throw new Error("Package amount is invalid.");
+  if (!["INR","USDT"].includes(currency)) throw new Error("Unsupported currency.");
+
+  const pcols = await columns("processed_payments");
+  if (pcols.has("payment_id")) {
+    const [rows] = await db.query("SELECT * FROM processed_payments WHERE payment_id=? LIMIT 1", [paymentId]);
+    if (rows.length) return { duplicate: true, paymentId };
+  }
+
+  let buyer = await findUser(buyerUid);
+  if (!buyer) throw new Error("Logged-in user profile was not found.");
+
+  const rate = packageRate(currency, packageAmount);
+  if (!rate) throw new Error("Unsupported package amount.");
+
+  // Admin-managed availability (Admin Panel → Packages): when the catalog
+  // holds a row for this exact package and it is disabled, NEW purchases
+  // are refused. Historical settlements, commissions and payouts are never
+  // affected — this runs before any write, and packages that no longer have
+  // a catalog row keep the original built-in rate behaviour.
+  try {
+    await ensurePackagesTable();
+    const [pkgRows] = await pool.query("SELECT active FROM packages WHERE currency=? AND amount=? LIMIT 1", [currency, packageAmount]);
+    if (pkgRows.length && !Number(pkgRows[0].active)) throw new Error("This package is currently unavailable.");
+  } catch (e) {
+    if (String(e && e.message) === "This package is currently unavailable.") throw e;
+    console.error("package availability check:", e.message || e);
+  }
+
+  const now = new Date();
+  const depositValueInr = currency === "USDT" ? packageAmount * USDT_TO_INR : packageAmount;
+  const existingSuccessful = String(buyer.lastPaymentId || buyer.last_payment_id || "") === paymentId;
+
+  let buyerUpdates = {};
+  if (!existingSuccessful) {
+    buyerUpdates = {
+      totaldeposit: numeric(buyer.totaldeposit) + depositValueInr,
+      totalDeposit: numeric(buyer.totalDeposit) + depositValueInr,
+      isDeposited: true,
+      activation_status: "active",
+      activationStatus: "active",
+      activation_currency: currency,
+      activationCurrency: currency,
+      activation_package: packageAmount,
+      activationPackage: packageAmount,
+      activation_package_amount: packageAmount,
+      activationPackageAmount: packageAmount,
+      activation_package_name: packageName,
+      activationPackageName: packageName,
+      permanent_commission_rate: rate,
+      permanentCommissionRate: rate,
+      commissionRate: rate,
+      commission_rate: rate,
+      commissionTierLocked: true,
+      commission_tier_locked: true,
+      lastPaymentId: paymentId,
+      last_payment_id: paymentId,
+      lastTransactionId: paymentId,
+      last_transaction_id: paymentId,
+      activation_date: now.toISOString().slice(0,10),
+      activationDate: now.toISOString().slice(0,10)
+    };
+    buyer = await updateUserFields(buyerUid, buyerUpdates, db);
+  }
+
+  // ONE shared commission service (see creditReferralCommission above) —
+  // identical rules for every settlement source.
+  const { commission, referrerRate, referrer } = await creditReferralCommission({
+    buyer, buyerUid, currency, depositValueInr, packageAmount, packageName,
+    paymentId, fallbackRate: rate, now, db
+  });
 
   const activeDirects = referrer ? await directActiveCount(referrer, db) : 0;
-  const buyerUnlock = await unlockPrincipalIfEligible(buyer, db);
-  const refUnlock = referrer ? await unlockPrincipalIfEligible(referrer, db) : {unlocked:false,unlockAmount:0};
+  // MANUAL-ONLY PRINCIPAL UNLOCK (policy change): settlement no longer executes
+  // any automatic unlock for the buyer or the referrer. Principal is released
+  // ONLY through POST /api/admin/unlock-principal (Main Admin confirm + audit
+  // row + idempotency). The settlement record and response keep the exact same
+  // fields — they now always report unlocked=false / 0.
+  const buyerUnlock = { unlocked: false, unlockAmount: 0 };
+  const refUnlock = { unlocked: false, unlockAmount: 0 };
 
   if (pcols.has("payment_id")) {
     const obj = {
@@ -2430,7 +2658,43 @@ app.post("/api/callable/:name", requireAuth, async (req, res) => {
       if (!requestedUser) return res.status(404).json({ error: 'User profile not found.' });
       const sameUser = String(requestedUser.auth_id || requestedUser.uid || requestedUser.id) === String(authenticatedUser.auth_id || authenticatedUser.uid || authenticatedUser.id);
       if (!sameUser && !isAdminUser(authenticatedUser)) return res.status(403).json({ error: 'Not authorized for this user.' });
+      // LIVE/DEMO GATE: when the admin disables the demo checkout, the
+      // client-side settlement path is refused — deposits can then only
+      // enter through an admin-approved manual request (deposit review).
+      if (!isAdminUser(authenticatedUser)) {
+        const gateOpt = await paymentOption('demo_checkout');
+        if (gateOpt && !gateOpt.enabled) return res.status(403).json({ error: 'Online checkout is currently disabled. Please use the manual deposit option.' });
+      }
       return res.json({ data: await completeSettlement(data, requestedUser.uid || requestedUser.custom_uid || requestedUser.auth_id || requestedUser.id) });
+    }
+    if (name === 'submitDepositRequest') {
+      // Manual USDT (TRC20) deposit: the user claims a transfer and attaches
+      // the transaction hash; an admin approves it later from the panel.
+      if (!requestedUser) return res.status(404).json({ error: 'User profile not found.' });
+      const drSameUser = String(requestedUser.auth_id || requestedUser.uid || requestedUser.id) === String(authenticatedUser.auth_id || authenticatedUser.uid || authenticatedUser.id);
+      if (!drSameUser && !isAdminUser(authenticatedUser)) return res.status(403).json({ error: 'Not authorized for this user.' });
+      const drOpt = await paymentOption('usdt_trc20');
+      if (!drOpt || !drOpt.enabled) return res.status(403).json({ error: 'Manual USDT deposits are currently disabled.' });
+      const drPackageAmount = numeric(data.packageAmount);
+      const drPackageName = String(data.packageName || '').slice(0, 120);
+      const drTxHash = String(data.txHash || '').trim().slice(0, 160);
+      const drAmountSent = numeric(data.amountSent) > 0 ? numeric(data.amountSent) : null;
+      if (!packageRate('USDT', drPackageAmount)) return res.status(400).json({ error: 'Unsupported USDT package amount.' });
+      if (drTxHash.length < 8) return res.status(400).json({ error: 'A valid TRC20 transaction hash is required.' });
+      const drUid = String(requestedUser.uid || requestedUser.custom_uid || requestedUser.auth_id || requestedUser.id || '');
+      await ensurePaymentTables();
+      const drId = 'DR_' + crypto.randomBytes(10).toString('hex');
+      try {
+        await pool.query(
+          'INSERT INTO deposit_requests (id, uid, method, currency, package_amount, package_name, tx_hash, amount_sent, status, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
+          [drId, drUid, 'usdt_trc20', 'USDT', drPackageAmount, drPackageName, drTxHash, drAmountSent, 'pending', Date.now()]
+        );
+      } catch (e) {
+        if (e && e.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: 'This transaction hash was already submitted. Each TRC20 transfer can be used only once.' });
+        throw e;
+      }
+      broadcastRealtime({ type: 'deposit_request.created', uid: drUid, packageAmount: drPackageAmount });
+      return res.json({ data: { requestId: drId, status: 'pending', message: 'Deposit request submitted. It will be credited after admin review.' } });
     }
     if (name === 'getTeamStats') {
       const target = (requestedUid && isAdminUser(authenticatedUser)) ? requestedUser : authenticatedUser;
@@ -2438,6 +2702,9 @@ app.post("/api/callable/:name", requireAuth, async (req, res) => {
       const stats = await calculateTeamStats(target); await saveTeamStats(target, stats); return res.json({data:stats});
     }
     if (name === 'requestWithdrawal') {
+      if (await systemToggleEnabled('pause_withdrawals')) {
+        return res.status(403).json({ error: 'Withdrawals abhi roke gaye hain. (Withdrawals paused by Main Admin.)', code: 'system/withdrawals-paused' });
+      }
       // Existing withdrawal rules (mirrored from the client-side rules):
       // INR: 700-50000 (UPI or BANK), USDT: 10-500 (TRC20).
       // USDT-activated users may only withdraw USDT. Available balance =
@@ -2490,9 +2757,27 @@ app.post("/api/callable/:name", requireAuth, async (req, res) => {
         } catch (e) { console.error('saved upi_qr lookup:', e.message || e); }
       }
       const requestedInr = currency === 'USDT' ? amount * USDT_TO_INR : amount;
+      // WITHDRAWAL FEE (default OFF): admin-controlled percent from
+      // payment_options.withdrawal_fee. The full requested amount always
+      // leaves the user's balance; the fee is withheld from the payout
+      // (admin pays net = amount - fee). 0% or disabled → identical to the
+      // historic behaviour (fee 0, net = amount).
+      let feeInr = 0, feePct = 0;
+      try {
+        const feeOpt = await paymentOption('withdrawal_fee');
+        if (feeOpt && feeOpt.enabled) {
+          feePct = Math.min(100, Math.max(0, numeric(feeOpt.config && feeOpt.config.percent)));
+          if (feePct > 0) feeInr = Number((requestedInr * feePct / 100).toFixed(4));
+        }
+      } catch (e) { console.error('withdrawal fee lookup:', e.message || e); }
       const activeDirect = await directActiveCount(user);
       const balance = effectiveBalanceInr(user);
       const principal = numeric(user.totaldeposit);
+      // PRINCIPAL LOCK (unchanged rule): locked package principal lives in
+      // users.totaldeposit until 30 active direct depositors. Admin principal
+      // unlocks (POST /api/admin/unlock-principal) reduce totaldeposit itself,
+      // so the available calculation stays identical and the website/Android
+      // mirrors (balance - totaldeposit) remain consistent with the backend.
       const available = activeDirect >= 30 ? Math.max(0, balance) : Math.max(0, balance - principal);
       if (requestedInr > available) {
         const max = currency === 'USDT' ? (available / USDT_TO_INR).toFixed(2) + ' USDT' : '₹' + available.toFixed(2);
@@ -2506,6 +2791,7 @@ app.post("/api/callable/:name", requireAuth, async (req, res) => {
       );
       if (dupes.length) return fail('A duplicate pending withdrawal request already exists for this amount.');
       if (upiQr) await ensureWithdrawalQrColumn();
+      await ensureWithdrawalFeeColumns();
       const wcols = await columns('withdrawals');
       const ucols = await columns('users');
       const withdrawalId = 'WD_' + crypto.randomBytes(10).toString('hex');
@@ -2555,6 +2841,8 @@ app.post("/api/callable/:name", requireAuth, async (req, res) => {
           ifsc: method === 'BANK' ? bankIfsc : null,
           usdt_address: method === 'USDT_TRC20' ? usdtWallet : null,
           upi_qr: (upiQr || savedUpiQr) || null,
+          fee_amount: feeInr,
+          net_amount: Number((requestedInr - feeInr).toFixed(4)),
           status: 'pending',
           balance_deducted: 1,
           balance_refunded: 0,
@@ -2596,7 +2884,25 @@ app.post("/api/callable/:name", requireAuth, async (req, res) => {
       }
       try { await refreshPlatformCounters(); } catch (e) { console.error('withdrawal counters:', e.message || e); }
       broadcastRealtime({ type: 'withdrawal.created', uid: String(user.uid || ''), amount, currency, method });
-      return res.json({ data: { submitted: true, withdrawalId, message: 'Withdrawal request submitted.' } });
+      const netInr = Number((requestedInr - feeInr).toFixed(4));
+      const feeLabel = currency === 'USDT'
+        ? (feeInr / USDT_TO_INR).toFixed(2) + ' USDT'
+        : '\u20B9' + feeInr.toFixed(2);
+      const netLabel = currency === 'USDT'
+        ? netInr.toFixed(2) + ' USDT'
+        : '\u20B9' + netInr.toFixed(2);
+      return res.json({
+        data: {
+          submitted: true,
+          withdrawalId,
+          fee: feeInr,
+          feePercent: feePct,
+          netAmount: netInr,
+          message: feeInr > 0
+            ? `Withdrawal request submitted. Fee ${feeLabel} (${feePct}%) is deducted from the payout \u2014 you will receive ${netLabel}.`
+            : 'Withdrawal request submitted.'
+        }
+      });
     }
     if (name === 'companySettlement') {
       if (!isAdminUser(authenticatedUser)) return res.status(403).json({error:'Admin authorization required.'});
@@ -2618,7 +2924,7 @@ app.post("/api/callable/:name", requireAuth, async (req, res) => {
 app.get("/api/health", async (req,res)=>{
   try { await pool.query("SELECT 1"); res.json({ok:true,service:"EarningPay Node.js + MySQL"}); }
   catch(e){ res.status(500).json({ok:false,error:e.message}); }
-});app.get("/api/tables", async (req,res)=>{
+});app.get("/api/tables", requireMainAdmin, async (req,res)=>{
   try {
     const [rows] = await pool.query("SHOW TABLES");
     res.json(rows);
@@ -2653,23 +2959,67 @@ app.post("/api/admin/panel-login", async (req, res) => {
       // panel: a valid password from any other registered user must be
       // rejected here, otherwise ordinary users could obtain an admin
       // session by logging in with their own credentials.
+      //
+      // The gate is labelled "Admin User ID", so the platform admin's
+      // own identifiers are all accepted here — the bound auth email,
+      // the public UID (UM0001) or the internal auth uid — but they
+      // resolve to the SAME single bound auth account, and the password
+      // must still verify against its scrypt hash.
       try {
-        const [accs] = await pool.query('SELECT * FROM auth_accounts WHERE email=? LIMIT 1', [String(userId).toLowerCase()]);
         const admin = await findUser(BIP_JOIN_CODE);
         const adminAuthUid = String(admin && admin.auth_id || '').trim();
-        panelOk = accs.length === 1 &&
+        const ident = String(userId).trim();
+        let acc = null;
+        const [accs] = await pool.query('SELECT * FROM auth_accounts WHERE email=? LIMIT 1', [ident.toLowerCase()]);
+        if (accs.length === 1) acc = accs[0];
+        // Admin UID / auth-uid entry: resolve through the admin's own
+        // bound auth account only (no other account can match here).
+        if (!acc && adminAuthUid) {
+          const idc = ident.toUpperCase();
+          if (idc === String(BIP_JOIN_CODE).toUpperCase() || idc === adminAuthUid.toUpperCase()) {
+            const [rows] = await pool.query('SELECT * FROM auth_accounts WHERE uid=? LIMIT 1', [adminAuthUid]);
+            if (rows.length === 1) acc = rows[0];
+          }
+        }
+        panelOk = !!acc &&
           !!adminAuthUid &&
-          String(accs[0].uid) === adminAuthUid &&
-          verifyPassword(password, accs[0].password_hash);
+          String(acc.uid) === adminAuthUid &&
+          verifyPassword(password, acc.password_hash);
       } catch (e) { console.error('panel account lookup:', e.message || e); }
+    }
+    let tokenSubject = BIP_JOIN_CODE;
+    let panelRole = 'main';
+    if (!panelOk) {
+      // Secondary admins configured by the owner in admin_users (roles:
+      // user_management / support / admin) may open the panel with their own
+      // stored credentials. Rows without a password hash stay fail-closed and
+      // the Main Admin path above is unchanged. The session is bound to their
+      // OWN user id, so every Main-Admin-only financial endpoint still rejects
+      // them server-side via requireMainAdmin.
+      try {
+        const [sec] = await pool.query(
+          "SELECT * FROM admin_users WHERE active=1 AND (LOWER(user_id)=LOWER(?) OR LOWER(COALESCE(email,''))=LOWER(?)) LIMIT 1",
+          [userId, String(userId).toLowerCase()]
+        );
+        if (sec.length && sec[0].password_hash && verifyPassword(password, sec[0].password_hash)) {
+          const secUid = String(sec[0].user_id || '');
+          if (secUid && await findUser(secUid)) {
+            panelOk = true;
+            tokenSubject = secUid;
+            panelRole = String(sec[0].role || 'support').toLowerCase();
+          }
+        }
+      } catch (e) { console.error('secondary admin panel lookup:', e.message || e); }
     }
     if (!panelOk) {
       return res.status(401).json({ error: 'Galat User ID ya Password!' });
     }
-    const admin = await findUser(BIP_JOIN_CODE);
-    if (!admin) return res.status(500).json({ error: 'Platform admin account is missing.' });
-    const token = await issueToken(BIP_JOIN_CODE);
-    res.json({ success: true, token, uid: BIP_JOIN_CODE });
+    if (tokenSubject === BIP_JOIN_CODE) {
+      const admin = await findUser(BIP_JOIN_CODE);
+      if (!admin) return res.status(500).json({ error: 'Platform admin account is missing.' });
+    }
+    const token = await issueToken(tokenSubject);
+    res.json({ success: true, token, uid: tokenSubject, role: panelRole });
   } catch (e) {
     console.error('panel-login', e);
     res.status(500).json({ error: e.message || 'Admin panel login failed.' });
@@ -2679,7 +3029,7 @@ app.post("/api/admin/panel-login", async (req, res) => {
 // Withdrawal status transitions used by the Admin Panel. Rejecting /
 // cancelling a request that already deducted balance refunds it once
 // (balance_refunded guard) so the user's side reflects the decision.
-app.post("/api/admin/withdrawal-status", requireAdmin, async (req, res) => {
+app.post("/api/admin/withdrawal-status", requireMainAdmin, async (req, res) => {
   try {
     const id = String(req.body?.id || '').trim();
     const status = String(req.body?.status || '').toLowerCase();
@@ -2757,7 +3107,7 @@ app.post("/api/admin/withdrawal-status", requireAdmin, async (req, res) => {
 async function logAdminAction(entry) {
   try {
     const adminUid = String(entry.adminUid || "").trim() || "unknown";
-    await pool.query(
+    const [lr] = await pool.query(
       "INSERT INTO admin_action_ledger_v2 (admin_uid, action, target_uid, reference_id, amount, metadata_json, created_at) VALUES (?,?,?,?,?,?,?)",
       [
         adminUid,
@@ -2769,8 +3119,10 @@ async function logAdminAction(entry) {
         new Date()
       ]
     );
+    return (lr && lr.insertId) || null;
   } catch (e) {
     console.error("audit log write:", e.message || e);
+    return null;
   }
 }
 
@@ -2783,7 +3135,129 @@ app.get("/api/admin/audit-log", requireAdmin, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-app.post("/api/admin/adjust-funds", requireAdmin, async (req, res) => {
+// ---------------------------------------------------------------------------
+// ONE SHARED MANUAL-DEPOSIT SERVICE (Update 62 + Dashboard shortcut unification)
+// The Dashboard "Modify User Funds" control (/api/admin/adjust-funds) and the
+// Manual Deposits section (/api/admin/manual-deposits) both run through this
+// single function, so every admin credit lands in the SAME manual_deposits
+// table with the same row-locking transaction, ledger transaction, audit
+// trail, duplicate protection and referral-commission rules. Deductions
+// (action 'minus') keep their original business meaning: an audited balance
+// adjustment that never credits money, never creates a deposit record and
+// never earns commission.
+// ---------------------------------------------------------------------------
+async function applyAdminFundChange({ uid, field, currency, action, amount, reference, note, auditAction, adminUid, source }) {
+  const user = await findUser(uid);
+  if (!user) throw Object.assign(new Error('User not found.'), { expected: 404 });
+  const targetKey = String(user.uid || user.custom_uid || user.id);
+  await ensureManualDepositsTable();
+  const amountInr = currency === 'USDT' ? Number((amount * USDT_TO_INR).toFixed(4)) : Number(amount.toFixed(4));
+  // Reference / idempotency: the Manual Deposits section may supply a business
+  // reference; the Dashboard shortcut auto-generates an ADJ- one. Either way
+  // the FIRST record for a reference wins — replays never credit again.
+  const ref = action === 'add'
+    ? (String(reference || '').trim() ||
+       (source === 'dashboard'
+         ? 'ADJ-' + Date.now() + '-' + crypto.randomBytes(3).toString('hex')
+         : 'MD-' + Date.now() + '-' + crypto.randomBytes(4).toString('hex')))
+    : null;
+  if (ref) {
+    const [priorRows] = await pool.query('SELECT * FROM manual_deposits WHERE reference=? LIMIT 1', [ref]);
+    if (priorRows.length) return { success: true, duplicate: true, data: priorRows[0], uid: targetKey };
+  }
+  const mdId = 'MD_' + crypto.randomBytes(10).toString('hex');
+  const now = Date.now();
+  let prevValue = null, nextValue = null;
+  let commission = 0, commissionRate = 0;
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const cols = await columns('users');
+    const [[fresh]] = await conn.query(
+      'SELECT `balance`, `balance_usdt`, `usdt_balance`, `totaldeposit` FROM users WHERE `uid`=? FOR UPDATE',
+      [targetKey]
+    );
+    if (!fresh) throw Object.assign(new Error('User not found.'), { expected: 404 });
+    if (field === 'balance') {
+      prevValue = effectiveBalanceInr(fresh);
+      nextValue = action === 'add'
+        ? Number((prevValue + amountInr).toFixed(4))
+        : Math.max(0, Number((prevValue - amountInr).toFixed(4)));
+      const setCols = ['balance', 'balance_inr', 'totalbalance', 'balance_usdt'].filter(c => cols.has(c));
+      const values = { balance: nextValue, balance_inr: nextValue, totalbalance: nextValue, balance_usdt: Number((nextValue / USDT_TO_INR).toFixed(4)) };
+      await conn.query(
+        `UPDATE users SET ${setCols.map(c => `\`${c}\`=?`).join(',')} WHERE \`uid\`=?`,
+        [...setCols.map(c => values[c]), targetKey]
+      );
+    } else {
+      prevValue = numeric(fresh.totaldeposit);
+      nextValue = action === 'add'
+        ? Number((prevValue + amountInr).toFixed(4))
+        : Math.max(0, Number((prevValue - amountInr).toFixed(4)));
+      const setCols = ['totaldeposit', 'total_deposit', 'total_usdt_deposit'].filter(c => cols.has(c));
+      const values = { totaldeposit: nextValue, total_deposit: nextValue, total_usdt_deposit: Number((nextValue / USDT_TO_INR).toFixed(4)) };
+      await conn.query(
+        `UPDATE users SET ${setCols.map(c => `\`${c}\`=?`).join(',')} WHERE \`uid\`=?`,
+        [...setCols.map(c => values[c]), targetKey]
+      );
+    }
+    if (action === 'add') {
+      await conn.query(
+        'INSERT INTO manual_deposits (id, uid, field, action, amount, currency, amount_inr, reference, note, status, created_by, approved_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        [mdId, targetKey, field, 'add', amount, currency, amountInr, ref, note || null, 'completed', adminUid, adminUid, now]
+      );
+      // Genuine manual deposits (package-principal credits) follow the SAME
+      // referral-commission service as gateway settlements — eligibility, the
+      // existing 50%/60% rates and per-reference idempotency all come from
+      // that single implementation — and they run INSIDE this transaction so
+      // the deposit principal and the referrer's commission commit together
+      // or not at all. Wallet-balance credits and deductions never earn
+      // commission, and a duplicate reference can never double-credit.
+      if (field === 'deposit') {
+        const c = await creditReferralCommission({
+          buyer: user, buyerUid: targetKey, currency, depositValueInr: amountInr,
+          packageAmount: amount, packageName: 'Manual deposit',
+          paymentId: ref, fallbackRate: packageRate(currency, amount) || 0, db: conn
+        });
+        commission = c.commission;
+        commissionRate = c.referrerRate;
+      }
+    }
+    await conn.commit();
+  } catch (e) {
+    try { await conn.rollback(); } catch {}
+    if (e && e.code === 'ER_DUP_ENTRY' && ref) {
+      const [again] = await pool.query('SELECT * FROM manual_deposits WHERE reference=? LIMIT 1', [ref]);
+      if (again.length) return { success: true, duplicate: true, data: again[0], uid: targetKey };
+    }
+    throw e;
+  } finally {
+    try { conn.release(); } catch {}
+  }
+  const metadata = { currency, amount, requestedAmount: amount, field, action, source, previousInr: prevValue, newInr: nextValue };
+  if (action === 'add') metadata.manualDepositId = mdId;
+  if (commission > 0) { metadata.commission = commission; metadata.commissionRate = commissionRate; }
+  const ledgerId = await logAdminAction({
+    adminUid,
+    action: auditAction,
+    targetUid: targetKey,
+    ...(ref ? { referenceId: ref } : {}),
+    amount: amountInr,
+    metadata
+  });
+  if (action === 'add' && ledgerId) {
+    try { await pool.query('UPDATE manual_deposits SET ledger_id=? WHERE id=?', [ledgerId, mdId]); } catch (e) { console.error('manual deposit ledger link:', e.message || e); }
+  }
+  try { await refreshPlatformCounters(); } catch (e) { console.error('manual deposit counters:', e.message || e); }
+  let saved = null;
+  if (action === 'add') {
+    const [[row]] = await pool.query('SELECT * FROM manual_deposits WHERE id=?', [mdId]);
+    saved = row || null;
+  }
+  return { success: true, duplicate: false, data: saved, uid: targetKey, ledgerId, commission, commissionRate };
+}
+
+app.post("/api/admin/adjust-funds", requireMainAdmin, async (req, res) => {
   try {
     const uid = String(req.body?.uid || '').trim();
     const field = String(req.body?.field || 'balance');
@@ -2795,64 +3269,648 @@ app.post("/api/admin/adjust-funds", requireAdmin, async (req, res) => {
     if (!['INR', 'USDT'].includes(currency)) return res.status(400).json({ error: 'Currency must be INR or USDT.' });
     if (!['add', 'minus'].includes(action)) return res.status(400).json({ error: 'Action must be add or minus.' });
     if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: 'Please enter a valid amount.' });
+    // ONE SHARED MANUAL-DEPOSIT SERVICE — the Dashboard shortcut runs through
+    // the exact same backend service (records, ledger, audit, idempotency and
+    // referral-commission rules) as the Manual Deposits section.
+    const out = await applyAdminFundChange({
+      uid, field, currency, action, amount,
+      auditAction: `adjust_${field}_${action}`,
+      adminUid: String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || ""),
+      source: 'dashboard'
+    });
+    if (out.duplicate) return res.json({ success: true, duplicate: true, uid: out.uid, field, currency, action, amount, data: out.data });
+    broadcastRealtime({ type: 'admin.funds.adjusted', uid: out.uid, field, currency, action, amount });
+    res.json({ success: true, uid: out.uid, field, currency, action, amount, data: out.data || null });
+  } catch (e) {
+    if (e && e.expected) return res.status(Number(e.expected) > 100 ? Number(e.expected) : 400).json({ error: e.message });
+    console.error('admin adjust-funds', e);
+    res.status(500).json({ error: e.message || 'Unable to update user funds.' });
+  }
+});
+
+// -----------------------------------------------------------------------------
+// PRINCIPAL UNLOCK (Admin Panel) — THE ONLY unlock execution path. Manual
+// full/partial release of locked package-purchase principal (users.totaldeposit)
+// triggered exclusively by the Main Admin's confirmed click (automatic
+// settlement unlock has been removed). Eligibility rules are unchanged: INR
+// principal, amount must be valid and can never exceed what is still locked.
+// This NEVER creates money: it only reduces the locked principal, so
+// withdrawable balance grows by exactly the unlocked amount. The remaining
+// locked amount is re-read under a row lock (FOR UPDATE), which makes
+// repeated/concurrent requests idempotent-safe — a duplicate can never unlock
+// more than what is actually still locked.
+// -----------------------------------------------------------------------------
+app.post("/api/admin/unlock-principal", requireMainAdmin, async (req, res) => {
+  try {
+    const uid = String(req.body?.uid || '').trim();
+    const mode = String(req.body?.mode || 'partial').toLowerCase(); // full | partial
+    const reason = String(req.body?.reason || '').slice(0, 300);
+    const amount = Number(req.body?.amount);
+    const currency = String(req.body?.currency || 'INR').toUpperCase();
+    const reference = String(req.body?.reference || '').slice(0, 80);
+    if (!uid) return res.status(400).json({ error: 'User UID is required.' });
+    if (currency !== 'INR') return res.status(400).json({ error: 'Principal is stored in INR equivalent — unlock currency must be INR.' });
+    if (!['full', 'partial'].includes(mode)) return res.status(400).json({ error: 'Mode must be full or partial.' });
+    // IDEMPOTENCY: a client-generated reference replays the FIRST recorded
+    // result instead of unlocking again (double-click / retry safe).
+    if (reference) {
+      const [priorRows] = await pool.query(
+        "SELECT id, amount, metadata_json FROM admin_action_ledger_v2 WHERE action='principal_unlock' AND reference_id=? LIMIT 1",
+        [reference]
+      );
+      if (priorRows.length) {
+        let meta = {};
+        try { meta = JSON.parse(priorRows[0].metadata_json || '{}'); } catch {}
+        return res.json({
+          success: true, replay: true, uid: String(req.body.uid), mode: meta.mode || 'partial', currency: 'INR',
+          unlocked: Number(priorRows[0].amount) || 0,
+          lockedBefore: Number(meta.lockedBefore) || 0,
+          lockedAfter: Number(meta.lockedAfter) || 0,
+          cumulativeUnlocked: Number(meta.cumulativeUnlocked) || 0
+        });
+      }
+    }
     const user = await findUser(uid);
     if (!user) return res.status(404).json({ error: 'User not found.' });
     const targetKey = String(user.uid || user.custom_uid || user.id);
-    const deltaInr = currency === 'USDT' ? Number((amount * USDT_TO_INR).toFixed(4)) : Number(amount.toFixed(4));
-    let auditPrev = null, auditNext = null;
+    // NOTE: the old "active >= 30 → rejected, releases on next settlement"
+    // guard is gone together with the automatic unlock — with no settlement
+    // execution left, that deferral would lock eligible users out forever.
+    // The Main Admin can now release locked principal for any user; the
+    // 30-active-direct threshold still governs withdrawal availability only.
+    const adminUid = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
     const conn = await pool.getConnection();
+    let out;
     try {
       await conn.beginTransaction();
-      const cols = await columns('users');
-      const [[fresh]] = await conn.query('SELECT `balance`, `balance_usdt`, `usdt_balance`, `totaldeposit` FROM users WHERE `uid`=? FOR UPDATE', [targetKey]);
+      const [[fresh]] = await conn.query(
+        'SELECT `uid`, `totaldeposit`, `principal_unlock_amount` FROM users WHERE `uid`=? FOR UPDATE',
+        [targetKey]
+      );
       if (!fresh) throw new Error('User not found.');
-      if (field === 'balance') {
-        const currentInr = effectiveBalanceInr(fresh);
-        const nextInr = action === 'add'
-          ? Number((currentInr + deltaInr).toFixed(4))
-          : Math.max(0, Number((currentInr - deltaInr).toFixed(4)));
-        auditPrev = currentInr; auditNext = nextInr;
-        const setCols = ['balance', 'balance_inr', 'totalbalance', 'balance_usdt'].filter(c => cols.has(c));
-        const values = { balance: nextInr, balance_inr: nextInr, totalbalance: nextInr, balance_usdt: Number((nextInr / USDT_TO_INR).toFixed(4)) };
-        if (cols.has('totalBalance')) { /* legacy camel mirror if present */ }
-        await conn.query(
-          `UPDATE users SET ${setCols.map(c => `\`${c}\`=?`).join(',')} WHERE \`uid\`=?`,
-          [...setCols.map(c => values[c]), targetKey]
-        );
+      const lockedBefore = Math.max(0, numeric(fresh.totaldeposit));
+      const alreadyUnlocked = Math.max(0, numeric(fresh.principal_unlock_amount));
+      if (lockedBefore <= 0) throw new Error('No locked principal remains for this user.');
+      let unlockAmount;
+      if (mode === 'full') {
+        unlockAmount = lockedBefore;
       } else {
-        const currentInr = numeric(fresh.totaldeposit);
-        const nextInr = action === 'add'
-          ? Number((currentInr + deltaInr).toFixed(4))
-          : Math.max(0, Number((currentInr - deltaInr).toFixed(4)));
-        auditPrev = currentInr; auditNext = nextInr;
-        const setCols = ['totaldeposit', 'total_deposit', 'total_usdt_deposit'].filter(c => cols.has(c));
-        const values = { totaldeposit: nextInr, total_deposit: nextInr, total_usdt_deposit: Number((nextInr / USDT_TO_INR).toFixed(4)) };
-        await conn.query(
-          `UPDATE users SET ${setCols.map(c => `\`${c}\`=?`).join(',')} WHERE \`uid\`=?`,
-          [...setCols.map(c => values[c]), targetKey]
-        );
+        if (!Number.isFinite(amount) || amount <= 0) throw new Error('Please enter a valid unlock amount.');
+        unlockAmount = Number(amount.toFixed(2));
       }
+      if (!(unlockAmount > 0)) throw new Error('Unlock amount must be greater than zero.');
+      if (unlockAmount > lockedBefore) throw new Error('Unlock amount exceeds locked principal (\u20B9' + lockedBefore.toFixed(2) + ').');
+      const nextLocked = Math.max(0, Number((lockedBefore - unlockAmount).toFixed(4)));
+      const nextCumulative = Number((alreadyUnlocked + unlockAmount).toFixed(4));
+      const ucols = await columns('users');
+      const depCols = ['totaldeposit', 'total_deposit', 'total_usdt_deposit'].filter(c => ucols.has(c));
+      const setCols = [...depCols, 'principal_unlock_amount', 'principalUnlockAmount'].filter(c => ucols.has(c));
+      const values = {
+        totaldeposit: nextLocked,
+        total_deposit: nextLocked,
+        total_usdt_deposit: Number((nextLocked / USDT_TO_INR).toFixed(4)),
+        principal_unlock_amount: nextCumulative,
+        principalUnlockAmount: nextCumulative
+      };
+      await conn.query(
+        `UPDATE users SET ${setCols.map(c => `\`${c}\`=?`).join(',')} WHERE \`uid\`=?`,
+        [...setCols.map(c => values[c]), targetKey]
+      );
       await conn.commit();
+      out = { lockedBefore, unlocked: unlockAmount, lockedAfter: nextLocked, cumulativeUnlocked: nextCumulative };
     } catch (e) {
       try { await conn.rollback(); } catch {}
       throw e;
     } finally {
       try { conn.release(); } catch {}
     }
-    try { await refreshPlatformCounters(); } catch (e) { console.error('adjust counters:', e.message || e); }
-    broadcastRealtime({ type: 'admin.funds.adjusted', uid: targetKey, field, currency, action, amount });
+    try { await refreshPlatformCounters(); } catch (e) { console.error('unlock counters:', e.message || e); }
+    broadcastRealtime({ type: 'admin.principal.unlocked', uid: targetKey, amount: out.unlocked, lockedAfter: out.lockedAfter });
     await logAdminAction({
-      adminUid: String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || ""),
-      action: `adjust_${field}_${action}`,
+      adminUid,
+      action: 'principal_unlock',
       targetUid: targetKey,
-      amount: deltaInr,
-      metadata: { currency, requestedAmount: amount, field, action, previousInr: auditPrev, newInr: auditNext }
+      referenceId: reference || undefined,
+      amount: out.unlocked,
+      metadata: { mode, reason: reason || null, lockedBefore: out.lockedBefore, lockedAfter: out.lockedAfter, cumulativeUnlocked: out.cumulativeUnlocked, currency: 'INR' }
     });
-    res.json({ success: true, uid: targetKey, field, currency, action, amount });
+    res.json({ success: true, uid: targetKey, mode, currency: 'INR', ...out });
   } catch (e) {
-    console.error('admin adjust-funds', e);
-    res.status(500).json({ error: e.message || 'Unable to update user funds.' });
+    console.error('admin unlock-principal', e);
+    const msg = e.message || 'Unable to unlock principal.';
+    res.status(400).json({ error: msg });
   }
+});
+
+// =============================================================================
+// GROWTH & ENGAGEMENT — Premium/VIP memberships, Offers, Spin & Win
+//
+// All three features are admin-configurable and start EMPTY / disabled: they
+// never touch packages, pricing, commissions, referrals, withdrawals or the
+// settlement path. Mutations are Main-Admin-only (requireMainAdmin) and
+// audit-logged through the existing admin_action_ledger; panel reads use
+// requireAdmin; end-user endpoints use requireAuth. Tables are created lazily
+// (CREATE TABLE IF NOT EXISTS) — existing schema and rows are untouched.
+// =============================================================================
+
+let premiumSchemaUpgraded = false;
+async function ensurePremiumTables() {
+  await pool.query(`CREATE TABLE IF NOT EXISTS premium_plans (
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    name VARCHAR(120) NOT NULL,
+    tier VARCHAR(40) NOT NULL DEFAULT 'premium',
+    price_inr DECIMAL(12,2) NOT NULL DEFAULT 0,
+    price_usdt DECIMAL(12,4) NOT NULL DEFAULT 0,
+    duration_days INT NOT NULL DEFAULT 30,
+    benefits TEXT,
+    active TINYINT(1) NOT NULL DEFAULT 1,
+    display_order INT NOT NULL DEFAULT 0,
+    created_at BIGINT DEFAULT NULL,
+    updated_at BIGINT DEFAULT NULL,
+    PRIMARY KEY (id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS premium_memberships (
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    uid VARCHAR(255) NOT NULL,
+    plan_id INT UNSIGNED NOT NULL,
+    plan_name VARCHAR(120) NOT NULL,
+    duration_days INT NOT NULL DEFAULT 30,
+    starts_at BIGINT NOT NULL,
+    expires_at BIGINT NOT NULL,
+    status VARCHAR(32) NOT NULL DEFAULT 'active',
+    granted_by VARCHAR(255) DEFAULT NULL,
+    reason VARCHAR(300) DEFAULT NULL,
+    revoked_at BIGINT DEFAULT NULL,
+    revoked_by VARCHAR(255) DEFAULT NULL,
+    created_at BIGINT NOT NULL,
+    PRIMARY KEY (id),
+    KEY idx_pm_uid (uid),
+    KEY idx_pm_status (status)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  // Upgrade tables created before display_order existed (once per process).
+  if (!premiumSchemaUpgraded) {
+    const [cols] = await pool.query("SHOW COLUMNS FROM premium_plans LIKE 'display_order'");
+    if (!cols.length) await pool.query('ALTER TABLE premium_plans ADD COLUMN display_order INT NOT NULL DEFAULT 0 AFTER `active`');
+    premiumSchemaUpgraded = true;
+  }
+  // Seed the four standard plan SLOTS exactly once, and ONLY while the table
+  // is completely empty. Names and durations come from the product spec
+  // (Monthly 30d, Quarterly 90d, Half-Yearly 180d, Yearly 365d). Prices and
+  // benefits are left at 0/NULL on purpose: the original prices could not be
+  // recovered from any project file, database, backup or previous
+  // implementation, and inventing prices is forbidden — the Main Admin sets
+  // the real values from the panel without any code edit.
+  const seedNow = Date.now();
+  await pool.query(
+    `INSERT INTO premium_plans (name, tier, price_inr, price_usdt, duration_days, benefits, active, display_order, created_at, updated_at)
+     SELECT * FROM (
+       SELECT ? AS name, ? AS tier, 0 AS price_inr, 0 AS price_usdt, ? AS duration_days, NULL AS benefits, 1 AS active, ? AS display_order, ? AS created_at, ? AS updated_at
+       UNION ALL SELECT ?, ?, 0, 0, ?, NULL, 1, ?, ?, ?
+       UNION ALL SELECT ?, ?, 0, 0, ?, NULL, 1, ?, ?, ?
+       UNION ALL SELECT ?, ?, 0, 0, ?, NULL, 1, ?, ?, ?
+     ) seed WHERE NOT EXISTS (SELECT 1 FROM premium_plans LIMIT 1)`,
+    ['Monthly', 'monthly', 30, 10, seedNow, seedNow,
+     'Quarterly', 'quarterly', 90, 20, seedNow, seedNow,
+     'Half-Yearly', 'half-yearly', 180, 30, seedNow, seedNow,
+     'Yearly', 'yearly', 365, 40, seedNow, seedNow]
+  );
+}
+
+// User-facing status: the newest non-revoked membership that has not expired.
+async function activeMembershipFor(uid) {
+  const [rows] = await pool.query(
+    "SELECT * FROM premium_memberships WHERE uid=? AND status='active' AND expires_at > ? ORDER BY expires_at DESC LIMIT 1",
+    [String(uid), Date.now()]
+  );
+  return rows[0] || null;
+}
+
+// ---------------------------------------------------------------- USER READS
+app.get('/api/premium/plans', requireAuth, async (req, res) => {
+  try {
+    await ensurePremiumTables();
+    const [rows] = await pool.query('SELECT id, name, tier, price_inr, price_usdt, duration_days, benefits, active, display_order FROM premium_plans WHERE active=1 ORDER BY display_order ASC, id ASC');
+    res.json({ success: true, data: rows });
+  } catch (e) { res.status(500).json({ error: e.message || 'Premium plans unavailable.' }); }
+});
+
+app.get('/api/premium/status', requireAuth, async (req, res) => {
+  try {
+    await ensurePremiumTables();
+    const uid = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
+    const membership = await activeMembershipFor(uid);
+    res.json({ success: true, data: {
+      isPremium: !!membership,
+      membership: membership ? {
+        planName: membership.plan_name, planId: membership.plan_id,
+        startsAt: membership.starts_at, expiresAt: membership.expires_at,
+        daysLeft: Math.max(0, Math.ceil((Number(membership.expires_at) - Date.now()) / 86400000))
+      } : null
+    } });
+  } catch (e) { res.status(500).json({ error: e.message || 'Premium status unavailable.' }); }
+});
+
+// ---------------------------------------------------------------- PANEL READS
+app.get('/api/admin/premium', requireAdmin, async (req, res) => {
+  try {
+    await ensurePremiumTables();
+    const [plans] = await pool.query('SELECT * FROM premium_plans ORDER BY display_order ASC, id ASC');
+    const [memberships] = await pool.query('SELECT * FROM premium_memberships ORDER BY id DESC LIMIT 300');
+    res.json({ success: true, data: { plans, memberships } });
+  } catch (e) { res.status(500).json({ error: e.message || 'Premium data unavailable.' }); }
+});
+
+// ---------------------------------------------------- MAIN-ADMIN MUTATIONS
+app.post('/api/admin/premium/plan/save', requireMainAdmin, async (req, res) => {
+  try {
+    await ensurePremiumTables();
+    const id = Number(req.body?.id) || 0;
+    const name = String(req.body?.name || '').trim().slice(0, 120);
+    const tier = String(req.body?.tier || 'premium').trim().toLowerCase().slice(0, 40) || 'premium';
+    const priceInr = Math.max(0, Number(req.body?.priceInr) || 0);
+    const priceUsdt = Math.max(0, Number(req.body?.priceUsdt) || 0);
+    const durationDays = Math.round(Number(req.body?.durationDays) || 30);
+    const benefits = String(req.body?.benefits || '').slice(0, 2000);
+    const active = req.body?.active === undefined ? 1 : (req.body.active ? 1 : 0);
+    const displayOrder = Math.min(10000, Math.max(-10000, Math.round(Number(req.body?.displayOrder) || 0)));
+    if (!name) return res.status(400).json({ error: 'Plan name is required.' });
+    if (!(durationDays >= 1 && durationDays <= 3650)) return res.status(400).json({ error: 'Duration must be between 1 and 3650 days.' });
+    const now = Date.now();
+    let planId = id;
+    if (id) {
+      const [u] = await pool.query(
+        'UPDATE premium_plans SET name=?, tier=?, price_inr=?, price_usdt=?, duration_days=?, benefits=?, active=?, display_order=?, updated_at=? WHERE id=?',
+        [name, tier, priceInr, priceUsdt, durationDays, benefits, active, displayOrder, now, id]
+      );
+      if (!u.affectedRows) return res.status(404).json({ error: 'Plan not found.' });
+    } else {
+      const [ins] = await pool.query(
+        'INSERT INTO premium_plans (name, tier, price_inr, price_usdt, duration_days, benefits, active, display_order, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
+        [name, tier, priceInr, priceUsdt, durationDays, benefits, active, displayOrder, now, now]
+      );
+      planId = ins.insertId;
+    }
+    const adminUid = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
+    await logAdminAction({ adminUid, action: 'premium_plan_saved', targetUid: null, metadata: { planId, name, tier, durationDays, priceInr, priceUsdt, active, displayOrder } });
+    res.json({ success: true, id: planId });
+  } catch (e) { console.error('premium plan save', e); res.status(500).json({ error: e.message || 'Unable to save plan.' }); }
+});
+
+app.post('/api/admin/premium/grant', requireMainAdmin, async (req, res) => {
+  try {
+    await ensurePremiumTables();
+    const uid = String(req.body?.uid || '').trim();
+    const planId = Number(req.body?.planId) || 0;
+    const durationDays = Math.round(Number(req.body?.durationDays) || 0) || 0;
+    const reason = String(req.body?.reason || '').slice(0, 300);
+    const reference = String(req.body?.reference || '').slice(0, 80);
+    if (!uid) return res.status(400).json({ error: 'User UID is required.' });
+    // Idempotency: replay the first recorded grant for the same reference.
+    if (reference) {
+      const [prior] = await pool.query(
+        "SELECT id, metadata_json FROM admin_action_ledger_v2 WHERE action='premium_grant' AND reference_id=? LIMIT 1", [reference]
+      );
+      if (prior.length) {
+        let meta = {}; try { meta = JSON.parse(prior[0].metadata_json || '{}'); } catch {}
+        return res.json({ success: true, replay: true, uid, planId: meta.planId, expiresAt: meta.expiresAt });
+      }
+    }
+    const user = await findUser(uid);
+    if (!user) return res.status(404).json({ error: 'User not found.' });
+    const targetKey = String(user.uid || user.custom_uid || user.id);
+    const [planRows] = await pool.query('SELECT * FROM premium_plans WHERE id=? LIMIT 1', [planId]);
+    if (!planRows.length) return res.status(404).json({ error: 'Plan not found.' });
+    const plan = planRows[0];
+    if (!Number(plan.active)) return res.status(400).json({ error: 'This plan is inactive.' });
+    const days = durationDays >= 1 ? durationDays : Number(plan.duration_days) || 30;
+    if (days > 3650) return res.status(400).json({ error: 'Duration cannot exceed 3650 days.' });
+    const now = Date.now();
+    const expiresAt = now + days * 86400000;
+    const adminUid = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
+    const [ins] = await pool.query(
+      'INSERT INTO premium_memberships (uid, plan_id, plan_name, duration_days, starts_at, expires_at, status, granted_by, reason, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
+      [targetKey, planId, String(plan.name), days, now, expiresAt, 'active', adminUid, reason || null, now]
+    );
+    await logAdminAction({
+      adminUid, action: 'premium_grant', targetUid: targetKey, referenceId: reference || undefined,
+      metadata: { membershipId: ins.insertId, planId, planName: plan.name, durationDays: days, expiresAt, reason: reason || null }
+    });
+    broadcastRealtime({ type: 'premium.granted', uid: targetKey, planName: plan.name, expiresAt });
+    res.json({ success: true, membershipId: ins.insertId, uid: targetKey, planName: plan.name, expiresAt, days });
+  } catch (e) { console.error('premium grant', e); res.status(500).json({ error: e.message || 'Unable to grant membership.' }); }
+});
+
+app.post('/api/admin/premium/revoke', requireMainAdmin, async (req, res) => {
+  try {
+    await ensurePremiumTables();
+    const uid = String(req.body?.uid || '').trim();
+    const membershipId = Number(req.body?.membershipId) || 0;
+    const reason = String(req.body?.reason || '').slice(0, 300);
+    if (!uid) return res.status(400).json({ error: 'User UID is required.' });
+    const now = Date.now();
+    const adminUid = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
+    let sql = "UPDATE premium_memberships SET status='revoked', revoked_at=?, revoked_by=?, reason=? WHERE uid=? AND status='active'";
+    const params = [now, adminUid, reason || null, uid];
+    if (membershipId) { sql += ' AND id=?'; params.push(membershipId); }
+    const [u] = await pool.query(sql, params);
+    if (!u.affectedRows) return res.status(404).json({ error: 'No active membership found for this user.' });
+    await logAdminAction({ adminUid, action: 'premium_revoke', targetUid: uid, metadata: { revokedCount: u.affectedRows, membershipId: membershipId || null, reason: reason || null } });
+    broadcastRealtime({ type: 'premium.revoked', uid });
+    res.json({ success: true, revoked: u.affectedRows });
+  } catch (e) { console.error('premium revoke', e); res.status(500).json({ error: e.message || 'Unable to revoke membership.' }); }
+});
+
+// --------------------------------------------------------------------- OFFERS
+async function ensureOffersTable() {
+  await pool.query(`CREATE TABLE IF NOT EXISTS offers (
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    title VARCHAR(160) NOT NULL,
+    subtitle VARCHAR(300) NOT NULL DEFAULT '',
+    badge VARCHAR(60) NOT NULL DEFAULT '',
+    body TEXT,
+    starts_at BIGINT NOT NULL,
+    ends_at BIGINT NOT NULL,
+    active TINYINT(1) NOT NULL DEFAULT 1,
+    created_by VARCHAR(255) DEFAULT NULL,
+    created_at BIGINT NOT NULL,
+    updated_at BIGINT NOT NULL,
+    PRIMARY KEY (id),
+    KEY idx_offers_window (active, starts_at, ends_at)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+}
+
+app.get('/api/offers', requireAuth, async (req, res) => {
+  try {
+    await ensureOffersTable();
+    const now = Date.now();
+    const [rows] = await pool.query(
+      'SELECT id, title, subtitle, badge, body, starts_at, ends_at FROM offers WHERE active=1 AND starts_at <= ? AND ends_at >= ? ORDER BY ends_at ASC LIMIT 50',
+      [now, now]
+    );
+    res.json({ success: true, data: rows });
+  } catch (e) { res.status(500).json({ error: e.message || 'Offers unavailable.' }); }
+});
+
+app.get('/api/admin/offers', requireAdmin, async (req, res) => {
+  try {
+    await ensureOffersTable();
+    const [rows] = await pool.query('SELECT * FROM offers ORDER BY id DESC LIMIT 300');
+    res.json({ success: true, data: rows });
+  } catch (e) { res.status(500).json({ error: e.message || 'Offers unavailable.' }); }
+});
+
+app.post('/api/admin/offers/save', requireMainAdmin, async (req, res) => {
+  try {
+    await ensureOffersTable();
+    const id = Number(req.body?.id) || 0;
+    const title = String(req.body?.title || '').trim().slice(0, 160);
+    const subtitle = String(req.body?.subtitle || '').trim().slice(0, 300);
+    const badge = String(req.body?.badge || '').trim().slice(0, 60);
+    const body = String(req.body?.body || '').slice(0, 4000);
+    const startsAt = Number(req.body?.startsAt) || 0;
+    const endsAt = Number(req.body?.endsAt) || 0;
+    const active = req.body?.active === undefined ? 1 : (req.body.active ? 1 : 0);
+    if (!title) return res.status(400).json({ error: 'Offer title is required.' });
+    if (!(startsAt > 0 && endsAt > startsAt)) return res.status(400).json({ error: 'Offer window must end after it starts.' });
+    const now = Date.now();
+    const adminUid = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
+    let offerId = id;
+    if (id) {
+      const [u] = await pool.query(
+        'UPDATE offers SET title=?, subtitle=?, badge=?, body=?, starts_at=?, ends_at=?, active=?, updated_at=? WHERE id=?',
+        [title, subtitle, badge, body, startsAt, endsAt, active, now, id]
+      );
+      if (!u.affectedRows) return res.status(404).json({ error: 'Offer not found.' });
+    } else {
+      const [ins] = await pool.query(
+        'INSERT INTO offers (title, subtitle, badge, body, starts_at, ends_at, active, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
+        [title, subtitle, badge, body, startsAt, endsAt, active, adminUid, now, now]
+      );
+      offerId = ins.insertId;
+    }
+    await logAdminAction({ adminUid, action: 'offer_saved', targetUid: null, metadata: { offerId, title, active, startsAt, endsAt } });
+    res.json({ success: true, id: offerId });
+  } catch (e) { console.error('offer save', e); res.status(500).json({ error: e.message || 'Unable to save offer.' }); }
+});
+
+app.post('/api/admin/offers/delete', requireMainAdmin, async (req, res) => {
+  try {
+    await ensureOffersTable();
+    const id = Number(req.body?.id) || 0;
+    if (!id) return res.status(400).json({ error: 'Offer ID is required.' });
+    const [u] = await pool.query('DELETE FROM offers WHERE id=?', [id]);
+    if (!u.affectedRows) return res.status(404).json({ error: 'Offer not found.' });
+    const adminUid = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
+    await logAdminAction({ adminUid, action: 'offer_deleted', targetUid: null, metadata: { offerId: id } });
+    res.json({ success: true, deleted: u.affectedRows });
+  } catch (e) { console.error('offer delete', e); res.status(500).json({ error: e.message || 'Unable to delete offer.' }); }
+});
+
+// ------------------------------------------------------------------ SPIN & WIN
+// Daily spin wheel: admin defines the segments (label / prize / weight), the
+// daily limit and the master switch. DISABLED by default — until the Main
+// Admin creates segments and switches it on, every spin request is refused.
+// Prizes credit the user's existing balance only (no new rule touches
+// deposits, commissions or withdrawals) and each spin is recorded with uid,
+// day, segment and timestamp in spin_history.
+let spinSchemaUpgraded = false;
+async function ensureSpinTables() {
+  await pool.query(`CREATE TABLE IF NOT EXISTS spin_settings (
+    id TINYINT UNSIGNED NOT NULL,
+    enabled TINYINT(1) NOT NULL DEFAULT 0,
+    locked TINYINT(1) NOT NULL DEFAULT 0,
+    daily_limit INT NOT NULL DEFAULT 1,
+    updated_at BIGINT NOT NULL,
+    PRIMARY KEY (id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS spin_segments (
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    label VARCHAR(80) NOT NULL,
+    prize_inr DECIMAL(12,2) NOT NULL DEFAULT 0,
+    weight INT NOT NULL DEFAULT 1,
+    color VARCHAR(20) NOT NULL DEFAULT '#1677FF',
+    active TINYINT(1) NOT NULL DEFAULT 1,
+    sort_order INT NOT NULL DEFAULT 0,
+    created_at BIGINT NOT NULL,
+    PRIMARY KEY (id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS spin_history (
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    uid VARCHAR(255) NOT NULL,
+    spin_day DATE NOT NULL,
+    segment_id INT UNSIGNED DEFAULT NULL,
+    label VARCHAR(80) DEFAULT NULL,
+    prize_inr DECIMAL(12,2) NOT NULL DEFAULT 0,
+    balance_after DECIMAL(20,4) DEFAULT NULL,
+    created_at BIGINT NOT NULL,
+    PRIMARY KEY (id),
+    KEY idx_sh_uid_day (uid, spin_day)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+  // Upgrade tables created before the lock flag existed (once per process).
+  if (!spinSchemaUpgraded) {
+    const [cols] = await pool.query("SHOW COLUMNS FROM spin_settings LIKE 'locked'");
+    if (!cols.length) await pool.query('ALTER TABLE spin_settings ADD COLUMN locked TINYINT(1) NOT NULL DEFAULT 0 AFTER `enabled`');
+    spinSchemaUpgraded = true;
+  }
+  const [rows] = await pool.query('SELECT id FROM spin_settings WHERE id=1');
+  if (!rows.length) await pool.query('INSERT INTO spin_settings (id, enabled, locked, daily_limit, updated_at) VALUES (1, 0, 0, 1, ?)', [Date.now()]);
+}
+
+async function spinSettings() {
+  await ensureSpinTables();
+  const [rows] = await pool.query('SELECT * FROM spin_settings WHERE id=1 LIMIT 1');
+  const s = rows[0] || { enabled: 0, locked: 0, daily_limit: 1 };
+  return { enabled: !!Number(s.enabled), locked: !!Number(s.locked), dailyLimit: Math.max(1, Number(s.daily_limit) || 1) };
+}
+
+app.get('/api/spin/state', requireAuth, async (req, res) => {
+  try {
+    const st = await spinSettings();
+    const uid = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
+    const day = isoDate();
+    const [[cnt]] = await pool.query('SELECT COUNT(*) c FROM spin_history WHERE uid=? AND spin_day=?', [uid, day]);
+    const [segments] = await pool.query('SELECT id, label, prize_inr, color, sort_order FROM spin_segments WHERE active=1 ORDER BY sort_order ASC, id ASC');
+    const spinsToday = Number(cnt.c) || 0;
+    res.json({ success: true, data: {
+      enabled: st.enabled, locked: st.locked, dailyLimit: st.dailyLimit, segments,
+      spinsToday, remaining: Math.max(0, st.dailyLimit - spinsToday)
+    } });
+  } catch (e) { res.status(500).json({ error: e.message || 'Spin state unavailable.' }); }
+});
+
+app.post('/api/spin/spin', requireAuth, async (req, res) => {
+  const conn = await pool.getConnection();
+  try {
+    await ensureSpinTables();
+    const st = await spinSettings();
+    if (!st.enabled) return res.status(403).json({ error: 'Spin & Win is currently disabled.', code: 'spin/disabled' });
+    if (st.locked) return res.status(403).json({ error: 'Spin & Win is temporarily locked by administration. Thodi der baad try karein.', code: 'spin/locked' });
+    const uid = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
+    if (!uid) return res.status(404).json({ error: 'User profile not found.' });
+    await conn.beginTransaction();
+    // Lock THIS user's row: concurrent clicks serialize, so the per-day limit
+    // and the balance credit can never double-apply.
+    const [urows] = await conn.query('SELECT * FROM users WHERE `uid`=? FOR UPDATE', [uid]);
+    if (!urows.length) { const e = new Error('User profile not found.'); e.expected = 404; throw e; }
+    const fresh = urows[0];
+    const day = isoDate();
+    const [[cnt]] = await conn.query('SELECT COUNT(*) c FROM spin_history WHERE uid=? AND spin_day=?', [uid, day]);
+    if (Number(cnt.c) >= st.dailyLimit) {      const e = new Error('Daily spin limit reached. Kal phir se try karein. (Daily limit: ' + st.dailyLimit + ')');
+      e.expected = 429; throw e;
+    }
+    const [segs] = await conn.query('SELECT * FROM spin_segments WHERE active=1 AND weight > 0 ORDER BY sort_order ASC, id ASC');
+    if (!segs.length) { const e = new Error('No active spin segments are configured.'); e.expected = 403; throw e; }
+    // Server-side weighted pick — the client never chooses the outcome.
+    const totalWeight = segs.reduce((a, s) => a + Math.max(1, Number(s.weight) || 1), 0);
+    let roll = crypto.randomInt(1, totalWeight + 1);
+    let picked = segs[segs.length - 1];
+    for (const s of segs) {
+      roll -= Math.max(1, Number(s.weight) || 1);
+      if (roll <= 0) { picked = s; break; }
+    }
+    const prize = Math.max(0, Number(picked.prize_inr) || 0);
+    let balanceAfter = Math.max(0, numeric(fresh.balance));
+    if (prize > 0) {
+      balanceAfter = Number((effectiveBalanceInr(fresh) + prize).toFixed(4));
+      const ucols = await columns('users');
+      const bcols = ['balance', 'totalbalance', 'totalBalance'].filter(c => ucols.has(c));
+      if (bcols.length) {
+        await conn.query(`UPDATE users SET ${bcols.map(c => `\`${c}\`=?`).join(',')} WHERE \`uid\`=?`,
+          [...bcols.map(() => balanceAfter), uid]);
+      }
+    }
+    await conn.query(
+      'INSERT INTO spin_history (uid, spin_day, segment_id, label, prize_inr, balance_after, created_at) VALUES (?,?,?,?,?,?,?)',
+      [uid, day, picked.id, String(picked.label).slice(0, 80), prize, balanceAfter, Date.now()]
+    );
+    await conn.commit();
+    broadcastRealtime({ type: 'spin.completed', uid, label: picked.label, prizeInr: prize });
+    const spinsToday = (Number(cnt.c) || 0) + 1;
+    res.json({ success: true, data: {
+      segment: { id: picked.id, label: picked.label, prizeInr: prize, color: picked.color },
+      spinsToday, remaining: Math.max(0, st.dailyLimit - spinsToday), balance: balanceAfter
+    } });
+  } catch (e) {
+    try { await conn.rollback(); } catch {}
+    if (e && e.expected) return res.status(Number(e.expected)).json({ error: e.message });
+    console.error('spin', e);
+    res.status(500).json({ error: e.message || 'Unable to spin.' });
+  } finally {
+    try { conn.release(); } catch {}
+  }
+});
+
+app.get('/api/admin/spin', requireAdmin, async (req, res) => {
+  try {
+    await ensureSpinTables();
+    const st = await spinSettings();
+    const [segments] = await pool.query('SELECT * FROM spin_segments ORDER BY sort_order ASC, id ASC');
+    const [recent] = await pool.query('SELECT * FROM spin_history ORDER BY id DESC LIMIT 100');
+    res.json({ success: true, data: { settings: st, segments, recent } });
+  } catch (e) { res.status(500).json({ error: e.message || 'Spin data unavailable.' }); }
+});
+
+app.post('/api/admin/spin/settings', requireMainAdmin, async (req, res) => {
+  try {
+    await ensureSpinTables();
+    const enabled = !!req.body?.enabled;
+    const locked = !!req.body?.locked;
+    // Explicit values are validated (0 / >20 are rejected, not coerced);
+    // omitting the field keeps the default of 1.
+    const dailyLimit = (req.body?.dailyLimit === undefined || req.body?.dailyLimit === null)
+      ? 1 : Math.round(Number(req.body.dailyLimit));
+    if (!(dailyLimit >= 1 && dailyLimit <= 20)) return res.status(400).json({ error: 'Daily limit must be between 1 and 20.' });
+    if (enabled) {
+      const [[{ c }]] = await pool.query('SELECT COUNT(*) c FROM spin_segments WHERE active=1 AND weight > 0');
+      if (!Number(c)) return res.status(400).json({ error: 'Create at least one active segment before enabling Spin & Win.' });
+    }
+    await pool.query('UPDATE spin_settings SET enabled=?, locked=?, daily_limit=?, updated_at=? WHERE id=1', [enabled ? 1 : 0, locked ? 1 : 0, dailyLimit, Date.now()]);
+    const adminUid = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
+    await logAdminAction({ adminUid, action: 'spin_settings', targetUid: null, metadata: { enabled, locked, dailyLimit } });
+    res.json({ success: true, enabled, locked, dailyLimit });
+  } catch (e) { console.error('spin settings', e); res.status(500).json({ error: e.message || 'Unable to save spin settings.' }); }
+});
+
+app.post('/api/admin/spin/segment/save', requireMainAdmin, async (req, res) => {
+  try {
+    await ensureSpinTables();
+    const id = Number(req.body?.id) || 0;
+    const label = String(req.body?.label || '').trim().slice(0, 80);
+    const prizeInr = Math.max(0, Number(req.body?.prizeInr) || 0);
+    const weight = Math.round(Number(req.body?.weight) || 0);
+    const color = String(req.body?.color || '#1677FF').trim().slice(0, 20) || '#1677FF';
+    const active = req.body?.active === undefined ? 1 : (req.body.active ? 1 : 0);
+    const sortOrder = Math.round(Number(req.body?.sortOrder) || 0);
+    if (!label) return res.status(400).json({ error: 'Segment label is required.' });
+    if (!(weight >= 1 && weight <= 10000)) return res.status(400).json({ error: 'Weight must be between 1 and 10000.' });
+    if (prizeInr > 1000000) return res.status(400).json({ error: 'Prize cannot exceed 10,00,000 INR.' });
+    let segmentId = id;
+    if (id) {
+      const [u] = await pool.query('UPDATE spin_segments SET label=?, prize_inr=?, weight=?, color=?, active=?, sort_order=? WHERE id=?',
+        [label, prizeInr, weight, color, active, sortOrder, id]);
+      if (!u.affectedRows) return res.status(404).json({ error: 'Segment not found.' });
+    } else {
+      const [ins] = await pool.query('INSERT INTO spin_segments (label, prize_inr, weight, color, active, sort_order, created_at) VALUES (?,?,?,?,?,?,?)',
+        [label, prizeInr, weight, color, active, sortOrder, Date.now()]);
+      segmentId = ins.insertId;
+    }
+    const adminUid = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
+    await logAdminAction({ adminUid, action: 'spin_segment_saved', targetUid: null, metadata: { segmentId, label, prizeInr, weight, active } });
+    res.json({ success: true, id: segmentId });
+  } catch (e) { console.error('spin segment save', e); res.status(500).json({ error: e.message || 'Unable to save segment.' }); }
+});
+
+app.post('/api/admin/spin/segment/delete', requireMainAdmin, async (req, res) => {
+  try {
+    await ensureSpinTables();
+    const id = Number(req.body?.id) || 0;
+    if (!id) return res.status(400).json({ error: 'Segment ID is required.' });
+    const [u] = await pool.query('DELETE FROM spin_segments WHERE id=?', [id]);
+    if (!u.affectedRows) return res.status(404).json({ error: 'Segment not found.' });
+    const adminUid = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
+    await logAdminAction({ adminUid, action: 'spin_segment_deleted', targetUid: null, metadata: { segmentId: id } });
+    res.json({ success: true, deleted: u.affectedRows });
+  } catch (e) { console.error('spin segment delete', e); res.status(500).json({ error: e.message || 'Unable to delete segment.' }); }
 });
 
 // Admin notification publishing (Announcements tab).
@@ -2867,19 +3925,43 @@ app.post("/api/admin/notifications", requireAdmin, async (req, res) => {
   try {
     const message = String(req.body?.message || '').trim();
     if (!message) return res.status(400).json({ error: 'Please enter a notification message.' });
+    if (message.length > 2000) return res.status(400).json({ error: 'Message is too long (max 2000 characters).' });
+    const title = String(req.body?.title || '').trim() || 'EarningPay Update';
+    if (title.length > 255) return res.status(400).json({ error: 'Title is too long (max 255 characters).' });
+    // Channel: website | android | shared. Stored in the existing `type`
+    // column; 'shared' keeps the legacy 'announcement' value so every
+    // existing client and test keeps working unchanged.
+    const rawChannel = String(req.body?.channel || '').toLowerCase();
+    const channel = ['website', 'android'].includes(rawChannel) ? rawChannel : 'announcement';
+    // Audience: all users (broadcast row, user_id='') or selected UIDs
+    // (one row per user, visible only to that user — the same rule the
+    // existing per-user withdrawal notifications use).
+    const audience = String(req.body?.audience || '').toLowerCase() === 'selected' ? 'selected' : 'all';
+    let uids = [];
+    if (audience === 'selected') {
+      uids = [...new Set((Array.isArray(req.body?.uids) ? req.body.uids : [])
+        .map(u => String(u || '').trim()).filter(Boolean))];
+      if (!uids.length) return res.status(400).json({ error: 'Select at least one user for a targeted notification.' });
+      if (uids.length > 500) return res.status(400).json({ error: 'Too many recipients (max 500 per send).' });
+    }
     const now = Date.now();
-    const [r] = await pool.query(
-      'INSERT INTO notifications (user_id, title, message, status, type, timestamp) VALUES(?,?,?,?,?,?)',
-      ['', 'EarningPay Update', message, 'unread', 'announcement', now]
-    );
+    const recipients = audience === 'selected' ? uids : [''];
+    const ids = [];
+    for (const recipient of recipients) {
+      const [r] = await pool.query(
+        'INSERT INTO notifications (user_id, title, message, status, type, timestamp) VALUES(?,?,?,?,?,?)',
+        [recipient, title, message, 'unread', channel, now]
+      );
+      ids.push(r.insertId);
+    }
     await logAdminAction({
       adminUid: String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || ""),
       action: "notification_created",
-      referenceId: String(r.insertId),
-      metadata: { message: message.slice(0, 200) }
+      referenceId: String(ids[0]),
+      metadata: { title, channel: channel === 'announcement' ? 'shared' : channel, audience, recipients: recipients.length, message: message.slice(0, 200) }
     });
-    broadcastRealtime({ type: 'notification.created', message });
-    res.json({ success: true, id: r.insertId });
+    broadcastRealtime({ type: 'notification.created', message, channel: channel === 'announcement' ? 'shared' : channel, audience });
+    res.json({ success: true, id: ids[0], ids, channel: channel === 'announcement' ? 'shared' : channel, audience, recipients: recipients.length });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -2935,6 +4017,13 @@ app.put("/api/admin/support-settings", requireAdmin, async (req, res) => {
     if (!whatsapp || !telegram || !whatsappChannel || !telegramChannel) {
       return res.status(400).json({ error: 'Please fill all four support links.' });
     }
+    // Server-side validation: the WhatsApp value stays a short phone-style
+    // identifier; the other three must be https:// links. Nothing else about
+    // the existing settings format changes.
+    if (!/^[+0-9]{5,20}$/.test(whatsapp)) return res.status(400).json({ error: 'WhatsApp number must be 5-20 digits (optional + prefix).' });
+    if (!/^https:\/\/\S{5,300}$/.test(whatsappChannel)) return res.status(400).json({ error: 'WhatsApp channel must be an https:// link.' });
+    if (!/^https:\/\/\S{5,300}$/.test(telegram)) return res.status(400).json({ error: 'Telegram support must be an https:// link.' });
+    if (!/^https:\/\/\S{5,300}$/.test(telegramChannel)) return res.status(400).json({ error: 'Telegram channel must be an https:// link.' });
     const channels = JSON.stringify({ whatsappChannel, telegramChannel });
     const [rows] = await pool.query('SELECT id FROM support_settings ORDER BY id LIMIT 1');
     if (rows.length) {
@@ -2948,6 +4037,191 @@ app.put("/api/admin/support-settings", requireAdmin, async (req, res) => {
       metadata: { whatsapp, telegram, whatsappChannel, telegramChannel }
     });
     res.json({ success: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// -----------------------------------------------------------------------------
+// Public Support Settings — the SAME authoritative row the Admin Panel edits,
+// read-only for website pages and the Android app (contact links only; no
+// secrets). Screens fall back to their built-in defaults if this fails.
+// -----------------------------------------------------------------------------
+app.get("/api/support-settings", async (req, res) => {
+  try {
+    const [rows] = await pool.query('SELECT * FROM support_settings ORDER BY id LIMIT 1');
+    const row = rows[0] || null;
+    let channels = {};
+    try { channels = row && row.support_message ? (JSON.parse(row.support_message) || {}) : {}; } catch { channels = {}; }
+    res.json({
+      success: true,
+      data: {
+        whatsappSupport: (row && row.whatsapp) || SUPPORT_DEFAULTS.whatsappNumber,
+        whatsappNumber: (row && row.whatsapp) || SUPPORT_DEFAULTS.whatsappNumber,
+        whatsappChannel: channels.whatsappChannel || SUPPORT_DEFAULTS.whatsappChannel,
+        telegramSupport: (row && row.telegram) || SUPPORT_DEFAULTS.telegramSupport,
+        telegramChannel: channels.telegramChannel || SUPPORT_DEFAULTS.telegramChannel
+      }
+    });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// -----------------------------------------------------------------------------
+// Package Catalog — the packages table ALREADY exists (code/name/currency/
+// amount/commission_rate/course_file/active). The Admin Panel → Packages tab
+// manages it; the Product page (website) and the Android app read it. The four
+// official packages are seeded unchanged (same names, prices, commission rates
+// and course PDFs as the original hard-coded catalog); admins can edit display
+// fields and enable/disable availability, but commission_rate is financial
+// business rule and is never editable through the panel. Purchase validation
+// keeps the built-in rate table as fallback, so existing behaviour only
+// changes when an admin explicitly deactivates a package.
+// -----------------------------------------------------------------------------
+const OFFICIAL_PACKAGES = [
+  { code: 'starter-inr', name: 'Starter Pack', amount: 100, currency: 'INR', commission_rate: 0.5, course_file: 'EarningPay_STARTER_PACK_Course.pdf' },
+  { code: 'basic-inr', name: 'Basic Pack', amount: 200, currency: 'INR', commission_rate: 0.6, course_file: 'EarningPay_BASIC_PACK_Course.pdf' },
+  { code: 'starter-usdt', name: 'USDT Starter', amount: 10, currency: 'USDT', commission_rate: 0.5, course_file: 'EarningPay_USDT_STARTER_Course.pdf' },
+  { code: 'pro-usdt', name: 'USDT Pro', amount: 20, currency: 'USDT', commission_rate: 0.6, course_file: 'EarningPay_USDT_PRO_Course.pdf' }
+];
+
+async function ensurePackagesTable() {
+  await pool.query(`CREATE TABLE IF NOT EXISTS packages (
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    code VARCHAR(40) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    currency ENUM('INR','USDT') NOT NULL,
+    amount DECIMAL(20,4) NOT NULL,
+    commission_rate DECIMAL(5,4) NOT NULL,
+    course_file VARCHAR(255) DEFAULT NULL,
+    active TINYINT(1) NOT NULL DEFAULT 1,
+    created_at BIGINT DEFAULT NULL,
+    updated_at BIGINT DEFAULT NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_packages_code (code),
+    UNIQUE KEY uq_packages_currency_amount (currency, amount)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+  const [rows] = await pool.query('SELECT COUNT(*) AS c FROM packages');
+  if (numeric(rows[0] && rows[0].c) === 0) {
+    const now = Date.now();
+    for (const p of OFFICIAL_PACKAGES) {
+      await pool.query(
+        'INSERT INTO packages (code, name, currency, amount, commission_rate, course_file, active, created_at, updated_at) VALUES (?,?,?,?,?,?,1,?,?)',
+        [p.code, p.name, p.currency, p.amount, p.commission_rate, p.course_file, now, now]
+      );
+    }
+  }
+}
+
+app.get("/api/packages", async (req, res) => {
+  try {
+    await ensurePackagesTable();
+    const [rows] = await pool.query('SELECT * FROM packages ORDER BY id ASC');
+    res.json({ success: true, data: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post("/api/admin/packages", requireMainAdmin, async (req, res) => {
+  try {
+    const name = String(req.body?.name || '').trim();
+    const amount = Number(req.body?.amount ?? req.body?.price);
+    const currency = String(req.body?.currency || '').toUpperCase();
+    const commissionRate = Number(req.body?.commission_rate);
+    const courseFile = String(req.body?.course_file || '').trim();
+    if (!name || name.length > 100) return res.status(400).json({ error: 'Package name is required (max 100 characters).' });
+    if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: 'Package amount must be a positive number.' });
+    if (!['INR', 'USDT'].includes(currency)) return res.status(400).json({ error: 'Currency must be INR or USDT.' });
+    if (!Number.isFinite(commissionRate) || commissionRate <= 0 || commissionRate > 1) return res.status(400).json({ error: 'Commission rate must be between 0 and 1 (e.g. 0.5 = 50%).' });
+    if (courseFile && !/^[A-Za-z0-9_\- ]{1,180}\.pdf$/.test(courseFile)) return res.status(400).json({ error: 'Course file must be a plain .pdf file name.' });
+    await ensurePackagesTable();
+    let code = String(req.body?.code || '').trim().toLowerCase().replace(/[^a-z0-9-]/g, '-').slice(0, 40);
+    if (!code) code = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'pkg';
+    const [dupe] = await pool.query('SELECT id FROM packages WHERE code=? LIMIT 1', [code]);
+    if (dupe.length) code = code + '-' + Date.now().toString(36).slice(-5);
+    const now = Date.now();
+    let r;
+    try {
+      [r] = await pool.query(
+        'INSERT INTO packages (code, name, currency, amount, commission_rate, course_file, active, created_at, updated_at) VALUES (?,?,?,?,?,?,1,?,?)',
+        [code, name, currency, amount, commissionRate, courseFile || null, now, now]
+      );
+    } catch (e) {
+      if (String(e && e.message).includes('uq_packages_currency_amount')) {
+        return res.status(409).json({ error: 'Another package already uses this currency + amount.' });
+      }
+      throw e;
+    }
+    await logAdminAction({
+      adminUid: String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || ""),
+      action: "package_created", referenceId: String(r.insertId),
+      metadata: { code, name, amount, currency, commission_rate: commissionRate }
+    });
+    const [rows] = await pool.query('SELECT * FROM packages WHERE id=?', [r.insertId]);
+    res.json({ success: true, data: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.put("/api/admin/packages/:id", requireMainAdmin, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) return res.status(400).json({ error: 'Invalid package id.' });
+    await ensurePackagesTable();
+    const [existing] = await pool.query('SELECT * FROM packages WHERE id=? LIMIT 1', [id]);
+    if (!existing.length) return res.status(404).json({ error: 'Package not found.' });
+    const cur = existing[0];
+    const updates = {};
+    if (req.body?.name !== undefined) {
+      const name = String(req.body.name).trim();
+      if (!name || name.length > 100) return res.status(400).json({ error: 'Package name is required (max 100 characters).' });
+      updates.name = name;
+    }
+    if (req.body?.amount !== undefined || req.body?.price !== undefined) {
+      const amount = Number(req.body?.amount ?? req.body?.price);
+      if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: 'Package amount must be a positive number.' });
+      updates.amount = amount;
+    }
+    if (req.body?.currency !== undefined) {
+      const currency = String(req.body.currency).toUpperCase();
+      if (!['INR', 'USDT'].includes(currency)) return res.status(400).json({ error: 'Currency must be INR or USDT.' });
+      updates.currency = currency;
+    }
+    if (req.body?.course_file !== undefined) {
+      const courseFile = String(req.body.course_file).trim();
+      if (courseFile && !/^[A-Za-z0-9_\- ]{1,180}\.pdf$/.test(courseFile)) return res.status(400).json({ error: 'Course file must be a plain .pdf file name.' });
+      updates.course_file = courseFile || null;
+    }
+    if (req.body?.active !== undefined) updates.active = req.body.active ? 1 : 0;
+    if (req.body?.enabled !== undefined) updates.active = req.body.enabled ? 1 : 0;
+    // commission_rate is intentionally NOT updatable here: commission rules
+    // are established business rules and change only through a reviewed,
+    // code-level migration.
+    if (!Object.keys(updates).length) return res.status(400).json({ error: 'No valid fields to update.' });
+    updates.updated_at = Date.now();
+    try {
+      await pool.query(
+        `UPDATE packages SET ${Object.keys(updates).map(k => `\`${k}\`=?`).join(',')} WHERE id=?`,
+        [...Object.values(updates), id]
+      );
+    } catch (e) {
+      if (String(e && e.message).includes('uq_packages_currency_amount')) {
+        return res.status(409).json({ error: 'Another package already uses this currency + amount.' });
+      }
+      throw e;
+    }
+    await logAdminAction({
+      adminUid: String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || ""),
+      action: Object.keys(updates).every(k => ['active', 'updated_at'].includes(k)) ? "package_availability_changed" : "package_updated",
+      referenceId: String(id),
+      metadata: { before: { name: cur.name, amount: Number(cur.amount), currency: cur.currency, active: Number(cur.active) }, changes: Object.keys(updates).filter(k => k !== 'updated_at') }
+    });
+    const [rows] = await pool.query('SELECT * FROM packages WHERE id=?', [id]);
+    res.json({ success: true, data: rows[0] });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Course email logs (Admin Panel → Course Emails): every settled payment's
+// course-PDF delivery attempt, with a manual retry for failed rows.
+app.get("/api/admin/course-emails", requireAdmin, async (req, res) => {
+  try {
+    const [rows] = await pool.query('SELECT * FROM course_email_logs ORDER BY id DESC LIMIT 200');
+    res.json({ success: true, data: rows });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -3046,7 +4320,7 @@ app.post("/api/admin/agent-salary/check", requireAdmin, async (req, res) => {
   }
 });
 
-app.post("/api/admin/agent-salary/pay", requireAdmin, async (req, res) => {
+app.post("/api/admin/agent-salary/pay", requireMainAdmin, async (req, res) => {
   try {
     const uid = String(req.body?.uid || '').trim();
     if (!uid) return res.status(400).json({ error: 'User UID is required.' });
@@ -3119,6 +4393,867 @@ app.post("/api/agent/status", requireAuth, async (req, res) => {
   }
 });
 
+// -----------------------------------------------------------------------------
+// PAYMENT OPTIONS + MANUAL USDT (TRC20) DEPOSIT REVIEW
+// -----------------------------------------------------------------------------
+// Admin-managed switches for how users may pay for packages:
+//   demo_checkout — the client-side checkout that settles immediately
+//                   (sandbox/demo only until a live gateway is connected)
+//   usdt_trc20    — manual USDT transfer, reviewed and approved by an admin;
+//                   approval settles through the exact same settlement path
+//                   (commissions, activation, idempotency guards included).
+async function ensurePaymentTables() {
+  await pool.query(`CREATE TABLE IF NOT EXISTS payment_options (
+    method VARCHAR(64) NOT NULL,
+    enabled TINYINT(1) NOT NULL DEFAULT 0,
+    label VARCHAR(120) DEFAULT NULL,
+    config_json TEXT,
+    updated_at BIGINT DEFAULT NULL,
+    PRIMARY KEY (method)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS deposit_requests (
+    id VARCHAR(80) NOT NULL,
+    uid VARCHAR(128) NOT NULL,
+    method VARCHAR(32) NOT NULL DEFAULT 'usdt_trc20',
+    currency VARCHAR(16) NOT NULL,
+    package_amount DECIMAL(20,4) NOT NULL,
+    package_name VARCHAR(120) DEFAULT NULL,
+    tx_hash VARCHAR(160) NOT NULL,
+    amount_sent DECIMAL(20,6) DEFAULT NULL,
+    status VARCHAR(24) NOT NULL DEFAULT 'pending',
+    note VARCHAR(500) DEFAULT NULL,
+    settlement_error VARCHAR(500) DEFAULT NULL,
+    reviewed_by VARCHAR(128) DEFAULT NULL,
+    reviewed_at BIGINT DEFAULT NULL,
+    created_at BIGINT DEFAULT NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_deposit_requests_tx (method, tx_hash),
+    KEY idx_deposit_requests_status (status),
+    KEY idx_deposit_requests_uid (uid)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+  // Seed each default method if missing (INSERT IGNORE keeps this idempotent
+  // on databases created before a newer method existed).
+  const now = Date.now();
+  const defaults = [
+    ['demo_checkout', 1, 'Online Checkout (Demo)', '{}'],
+    ['usdt_trc20', 0, 'USDT Transfer (TRC20 \u2014 manual review)', '{}'],
+    ['withdrawal_fee', 0, 'Withdrawal Fee', JSON.stringify({ percent: 0 })],
+    // INR gateway: integration structure kept, live processing intentionally
+    // BLOCKED until official RuPayX documentation + credentials are verified.
+    ['rupayx_inr', 0, 'INR UPI (RuPayX) - BLOCKED: official docs/credentials required',
+      JSON.stringify({ status: 'blocked', reason: 'Official RuPayX API documentation and merchant credentials have not been provided. Live pay-in/pay-out stays disabled.' })],
+    // System toggles (Main Admin only; enforced on the backend).
+    ['maintenance_mode', 0, 'Maintenance Mode', '{}'],
+    ['pause_withdrawals', 0, 'Pause Withdrawals', '{}'],
+    ['pause_registrations', 0, 'Pause Registrations', '{}'],
+    ['auto_backup', 0, 'Automatic Backups', JSON.stringify({ keep: 14 })]
+  ];
+  for (const [dm, de, dl, dc] of defaults) {
+    await pool.query('INSERT IGNORE INTO payment_options (method, enabled, label, config_json, updated_at) VALUES (?,?,?,?,?)',
+      [dm, de, dl, dc, now]);
+  }
+}
+
+const PAYMENT_OPTION_METHODS = ['demo_checkout', 'usdt_trc20', 'withdrawal_fee'];
+// Owner-level system toggles reuse the same audited settings store.
+const SYSTEM_TOGGLE_METHODS = ['maintenance_mode', 'pause_withdrawals', 'pause_registrations', 'auto_backup', 'rupayx_inr'];
+
+async function paymentOption(method) {
+  await ensurePaymentTables();
+  const [rows] = await pool.query('SELECT * FROM payment_options WHERE method=? LIMIT 1', [String(method || '')]);
+  const row = rows[0] || null;
+  if (!row) return null;
+  let config = {};
+  try { config = row.config_json ? JSON.parse(row.config_json) : {}; } catch {}
+  return { method: String(row.method), enabled: !!Number(row.enabled), label: String(row.label || ''), config };
+}
+
+// Public: which payment methods are currently available (and, for manual
+// USDT, where to send the money). Only user-relevant config keys are exposed.
+app.get("/api/payment-options", async (req, res) => {
+  try {
+    await ensurePaymentTables();
+    // Users only ever see real user-facing methods (system toggles and the
+    // blocked RuPayX row stay admin-only).
+    const [rows] = await pool.query(
+      `SELECT method, enabled, label, config_json FROM payment_options WHERE method IN (${PAYMENT_OPTION_METHODS.map(() => '?').join(',')})`,
+      PAYMENT_OPTION_METHODS);
+    res.json({
+      success: true,
+      data: rows.map(r => {
+        let config = {};
+        try { config = r.config_json ? JSON.parse(r.config_json) : {}; } catch {}
+        const safe = {};
+        if (config.usdtAddress) safe.usdtAddress = String(config.usdtAddress);
+        if (config.percent !== undefined) safe.percent = numeric(config.percent);
+        return { method: String(r.method), enabled: !!Number(r.enabled), label: String(r.label || ''), config: safe };
+      })
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message || 'Failed to load payment options.' });
+  }
+});
+
+// Admin: enable/disable a method independently and edit its config
+// (e.g. the USDT TRC20 wallet address users must send to).
+app.post("/api/admin/payment-options/update", requireMainAdmin, async (req, res) => {
+  try {
+    const method = String(req.body?.method || '').trim();
+    if (!PAYMENT_OPTION_METHODS.includes(method) && !SYSTEM_TOGGLE_METHODS.includes(method)) return res.status(400).json({ error: 'Unknown payment method.' });
+    await ensurePaymentTables();
+    const existing = await paymentOption(method);
+    const enabled = req.body?.enabled === undefined ? (existing ? existing.enabled : false) : !!req.body.enabled;
+    const label = req.body?.label !== undefined
+      ? String(req.body.label).slice(0, 120)
+      : (existing ? existing.label : method);
+    const config = Object.assign({}, existing ? existing.config : {},
+      (req.body?.config && typeof req.body.config === 'object') ? req.body.config : {});
+    if (config.usdtAddress !== undefined) config.usdtAddress = String(config.usdtAddress).slice(0, 120);
+    if (method === 'withdrawal_fee' && config.percent !== undefined) {
+      const pct = Number(config.percent);
+      if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
+        return res.status(400).json({ error: 'Withdrawal fee percent must be between 0 and 100.' });
+      }
+      config.percent = pct;
+    }
+    await pool.query(
+      'INSERT INTO payment_options (method, enabled, label, config_json, updated_at) VALUES (?,?,?,?,?) ' +
+      'ON DUPLICATE KEY UPDATE enabled=VALUES(enabled), label=VALUES(label), config_json=VALUES(config_json), updated_at=VALUES(updated_at)',
+      [method, enabled ? 1 : 0, label, JSON.stringify(config), Date.now()]
+    );
+    await logAdminAction({
+      adminUid: String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || ''),
+      action: 'payment_option_updated',
+      targetUid: method,
+      referenceId: method,
+      amount: 0,
+      metadata: { enabled, label }
+    });
+    const updatedOpt = await paymentOption(method);
+    if (updatedOpt && updatedOpt.config) delete updatedOpt.config.api_token; // never expose gateway credentials
+    res.json({ success: true, data: updatedOpt });
+  } catch (e) {
+    console.error('payment option update', e);
+    res.status(500).json({ error: e.message || 'Update failed.' });
+  }
+});
+
+// Admin: review a manual deposit request. The pending \u2192 approved/rejected flip
+// is atomic (exactly-once), and approval then settles through the SAME
+// settlement pipeline as an online payment \u2014 idempotent on the deterministic
+// payment id, so re-approving replays instead of double-crediting.
+app.post("/api/admin/deposit-request/review", requireMainAdmin, async (req, res) => {
+  try {
+    const requestId = String(req.body?.requestId || '').trim();
+    const action = String(req.body?.action || '').toLowerCase();
+    const note = String(req.body?.note || '').slice(0, 500);
+    if (!requestId || !['approve', 'reject'].includes(action)) {
+      return res.status(400).json({ error: 'requestId and action (approve|reject) are required.' });
+    }
+    await ensurePaymentTables();
+    const adminUid = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
+    const now = Date.now();
+    let request = null;
+    let settleOutcome = null;
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      const [[row]] = await conn.query('SELECT * FROM deposit_requests WHERE id=? FOR UPDATE', [requestId]);
+      if (!row) throw Object.assign(new Error('Deposit request not found.'), { expected: 404 });
+      request = row;
+      if (String(row.status) === 'pending') {
+        const nextStatus = action === 'approve' ? 'approved' : 'rejected';
+        const [upd] = await conn.query(
+          'UPDATE deposit_requests SET status=?, note=?, reviewed_by=?, reviewed_at=?, settlement_error=NULL WHERE id=? AND status=?',
+          [nextStatus, note || null, adminUid, now, requestId, 'pending']
+        );
+        if (!upd.affectedRows) throw Object.assign(new Error('Deposit request is no longer pending.'), { expected: 409 });
+      } else if (action === 'approve' && String(row.status) !== 'approved') {
+        throw Object.assign(new Error(`Cannot approve a ${row.status} request.`), { expected: 409 });
+      } else if (action === 'reject' && String(row.status) !== 'rejected') {
+        throw Object.assign(new Error(`Cannot reject a ${row.status} request.`), { expected: 409 });
+      }
+      await conn.commit();
+    } catch (e) {
+      try { await conn.rollback(); } catch {}
+      throw e;
+    } finally {
+      try { conn.release(); } catch {}
+    }
+    if (action === 'approve') {
+      try {
+        settleOutcome = await completeSettlement({
+          paymentId: 'USDTDEP_' + requestId,
+          transactionId: String(request.tx_hash || ('USDTDEP_' + requestId)),
+          paymentStatus: 'successful',
+          currency: 'USDT',
+          packageAmount: Number(request.package_amount),
+          packageName: String(request.package_name || '')
+        }, String(request.uid));
+        await pool.query('UPDATE deposit_requests SET settlement_error=NULL, reviewed_by=?, reviewed_at=? WHERE id=?', [adminUid, now, requestId]);
+      } catch (e) {
+        await pool.query('UPDATE deposit_requests SET settlement_error=? WHERE id=?',
+          [String((e && e.message) || 'settlement failed').slice(0, 500), requestId]).catch(() => {});
+        return res.status(500).json({
+          error: 'Request approved but settlement failed: ' + ((e && e.message) || 'unknown'),
+          requestId
+        });
+      }
+    }
+    await logAdminAction({
+      adminUid,
+      action: action === 'approve' ? 'deposit_request_approved' : 'deposit_request_rejected',
+      targetUid: String(request.uid),
+      referenceId: requestId,
+      amount: numeric(request.package_amount),
+      metadata: { currency: request.currency, txHash: request.tx_hash, note: note || undefined, settled: !!(settleOutcome && settleOutcome.settled) }
+    });
+    broadcastRealtime({ type: 'deposit_request.' + (action === 'approve' ? 'approved' : 'rejected'), uid: String(request.uid), requestId });
+    const [[fresh]] = await pool.query('SELECT * FROM deposit_requests WHERE id=?', [requestId]);
+    res.json({ success: true, data: fresh, settlement: settleOutcome });
+  } catch (e) {
+    if (e && e.expected) return res.status(Number(e.expected) > 100 ? Number(e.expected) : 400).json({ error: e.message });
+    console.error('deposit request review', e);
+    res.status(500).json({ error: e.message || 'Review failed.' });
+  }
+});
+
+// =============================================================================
+// UPDATES 62/63/64 — MAIN-ADMIN-ONLY: MANUAL DEPOSITS, TODAY'S REGISTRATION &
+// DEPOSIT REPORT, COMMISSION MANAGEMENT (requireMainAdmin on every route)
+// =============================================================================
+// =============================================================================
+// RUPAYX / UPX INR GATEWAY ADAPTER — official docs verified at
+// https://rupayex.net/documentation (public): POST /api/create-order,
+// GET /api/order-status, POST /api/create-payout, GET /api/payout-status,
+// auth = X-Api-Token header, and NO webhook signature is defined — so payment
+// status must be verified by polling order-status, never trusted from a
+// browser redirect.
+//
+// DIAGNOSIS: no merchant credentials exist anywhere in this project (no
+// .env files, no stored API token), so live pay-in/pay-out stays BLOCKED
+// until the owner registers a merchant account and saves the token in
+// System Controls. This adapter is the complete safe integration structure:
+// Main-Admin-only settings, server-side-only token (stripped from every API
+// response, never logged), validation, error handling, and settlement that
+// runs ONLY through the existing trusted settleSuccessfulPayment service
+// (idempotent, commission + activation rules unchanged).
+// =============================================================================
+async function rupayxConfig() {
+  const opt = await paymentOption('rupayx_inr');
+  const cfg = (opt && opt.config) || {};
+  return {
+    baseUrl: String(cfg.base_url || 'https://rupayex.net/api').replace(/\/+$/, ''),
+    apiToken: String(cfg.api_token || ''),
+    liveEnabled: !!cfg.live_enabled,
+    mock: !!cfg.mock_mode
+  };
+}
+// Safe view for the admin UI — the token itself is NEVER serialized.
+function rupayxView(cfg) {
+  return {
+    baseUrl: cfg.baseUrl,
+    apiTokenSet: !!cfg.apiToken,
+    liveEnabled: !!cfg.liveEnabled,
+    mock: !!cfg.mock,
+    status: (cfg.liveEnabled && cfg.apiToken) ? 'configured' : 'blocked',
+    reason: 'Official documentation verified (rupayex.net/documentation). Live pay-in/pay-out stays disabled until a merchant API token is saved and live mode is switched on by the Main Admin.'
+  };
+}
+async function rupayxCall(cfg, method, path, body) {
+  const url = cfg.baseUrl + path;
+  const res = await fetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json', 'X-Api-Token': cfg.apiToken },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(15000)
+  });
+  const text = await res.text();
+  let data = null;
+  try { data = JSON.parse(text); } catch (e) { data = null; }
+  if (!res.ok && !data) throw Object.assign(new Error('RuPayX gateway error (HTTP ' + res.status + ').'), { expected: 502 });
+  return { httpStatus: res.status, data };
+}
+async function rupayxGuard() {
+  const cfg = await rupayxConfig();
+  if (!cfg.apiToken || !cfg.liveEnabled) {
+    throw Object.assign(new Error('RuPayX live INR payments are disabled. Save the merchant API token and switch live mode ON (Main Admin, System Controls) first.'), { expected: 503 });
+  }
+  return cfg;
+}
+
+// Main-Admin-only gateway configuration (token write-only).
+app.get("/api/admin/rupayx/settings", requireMainAdmin, async (req, res) => {
+  try { res.json({ success: true, data: rupayxView(await rupayxConfig()) }); }
+  catch (e) { res.status(500).json({ error: e.message || 'RuPayX settings unavailable.' }); }
+});
+app.post("/api/admin/rupayx/settings", requireMainAdmin, async (req, res) => {
+  try {
+    const opt = await paymentOption('rupayx_inr');
+    const cfg = Object.assign({}, opt ? opt.config : {});
+    if (req.body?.baseUrl !== undefined) {
+      const b = String(req.body.baseUrl || '').trim().replace(/\/+$/, '');
+      if (b) {
+        let u; try { u = new URL(b); } catch (e) { return res.status(400).json({ error: 'Base URL must be a valid URL (e.g. https://rupayex.net/api).' }); }
+        if (u.protocol !== 'http:' && u.protocol !== 'https:') return res.status(400).json({ error: 'Base URL must be http(s).' });
+        cfg.base_url = b;
+      }
+    }
+    let tokenChanged = false;
+    if (typeof req.body?.apiToken === 'string' && req.body.apiToken.length) {
+      cfg.api_token = req.body.apiToken.slice(0, 200);
+      tokenChanged = true;
+    }
+    if (req.body?.clearToken === true) { delete cfg.api_token; tokenChanged = true; }
+    if (req.body?.liveEnabled !== undefined) cfg.live_enabled = !!req.body.liveEnabled;
+    if (req.body?.mockMode !== undefined) cfg.mock_mode = !!req.body.mockMode;
+    if (cfg.live_enabled && !cfg.api_token) return res.status(400).json({ error: 'Save the RuPayX API token before enabling live mode.' });
+    await pool.query('UPDATE payment_options SET config_json=?, updated_at=? WHERE method=?', [JSON.stringify(cfg), Date.now(), 'rupayx_inr']);
+    await logAdminAction({
+      adminUid: String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || ''),
+      action: 'rupayx_settings_updated',
+      targetUid: 'rupayx_inr', referenceId: 'rupayx_inr', amount: 0,
+      // NEVER the token itself — only whether one exists.
+      metadata: { baseUrl: cfg.base_url || null, liveEnabled: !!cfg.live_enabled, mockMode: !!cfg.mock_mode, tokenSet: !!cfg.api_token, tokenChanged }
+    });
+    res.json({ success: true, data: rupayxView(await rupayxConfig()) });
+  } catch (e) {
+    console.error('rupayx settings', e && e.message ? e.message : e);
+    res.status(500).json({ error: e.message || 'RuPayX settings update failed.' });
+  }
+});
+
+// ---- USER PAY-IN: create a hosted checkout order -------------------------
+// Pending row first; the wallet is credited ONLY later, after a trusted
+// order-status poll through the existing settlement service.
+app.post("/api/rupayx/create-order", requireAuth, async (req, res) => {
+  try {
+    const amount = Number(req.body?.amount);
+    const packageName = String(req.body?.packageName || 'Package').slice(0, 80);
+    if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: 'Please enter a valid amount.' });
+    if (amount % 1 !== 0) return res.status(400).json({ error: 'RuPayX orders require a whole-rupee amount.' });
+    if (!packageRate('INR', amount)) return res.status(400).json({ error: 'Unsupported package amount.' });
+    const cfg = await rupayxGuard();
+    const buyer = req.auth.user;
+    const uid = String(buyer.uid || buyer.custom_uid || buyer.id || '');
+    if (!uid) return res.status(401).json({ error: 'Login required.' });
+    const orderId = 'RX' + Date.now() + crypto.randomBytes(4).toString('hex');
+    const redirectUrl = String(req.body?.redirectUrl || '').slice(0, 300) || `http://${req.get('host') || 'localhost'}/Product.html`;
+    try {
+      await pool.query(
+        'INSERT INTO payments (payment_id, uid, currency, package_amount, status, transaction_id, gateway_reference, extra_data) VALUES (?,?,?,?,?,?,?,?)',
+        [orderId, uid, 'INR', amount, 'pending', orderId, 'rupayx', JSON.stringify({ source: 'rupayx', redirect_url: redirectUrl })]
+      );
+    } catch (e) { if (!(e && e.code === 'ER_DUP_ENTRY')) throw e; }
+    // Official docs (rupayex.net/documentation): required body = user_token,
+    // amount, order_id, redirect_url; optional = customer_mobile, remark1.
+    // user_token is the merchant API token (docs: "Your API token").
+    const gw = await rupayxCall(cfg, 'POST', '/create-order', {
+      user_token: cfg.apiToken,
+      amount, order_id: orderId, redirect_url: redirectUrl,
+      remark1: 'EarningPay'
+    });
+    const d = gw.data || {};
+    const paymentUrl = String(d.payment_url || d.paymentUrl || '');
+    if (!paymentUrl) {
+      await pool.query("UPDATE payments SET status='failed', extra_data=? WHERE payment_id=? AND status='pending'",
+        [JSON.stringify({ source: 'rupayx', error: String(d.message || d.status || 'no payment_url').slice(0, 160) }), orderId]);
+      return res.status(502).json({ error: 'RuPayX did not return a payment URL' + (d.message ? ': ' + String(d.message).slice(0, 160) : '.') });
+    }
+    await pool.query('UPDATE payments SET extra_data=? WHERE payment_id=?',
+      [JSON.stringify({ source: 'rupayx', payment_url: paymentUrl.slice(0, 300), redirect_url: redirectUrl }), orderId]);
+    res.json({ success: true, data: { orderId, paymentUrl, amount, status: 'pending' } });
+  } catch (e) {
+    if (e && e.expected) return res.status(Number(e.expected) > 100 ? Number(e.expected) : 400).json({ error: e.message });
+    console.error('rupayx create-order', e && e.message ? e.message : e);
+    res.status(502).json({ error: 'Could not reach RuPayX right now. Please try again.' });
+  }
+});
+
+// ---- TRUSTED PAYMENT VERIFICATION (also the return/redirect target) -------
+// Status comes ONLY from polling the gateway with the secret token — the
+// redirect query string is never trusted (the provider defines no webhook
+// signature, and its own docs say to verify via the order-status API).
+app.get("/api/rupayx/order-status", requireAuth, async (req, res) => {
+  try {
+    const orderId = String(req.query?.order_id || '').trim().slice(0, 80);
+    if (!orderId) return res.status(400).json({ error: 'order_id is required.' });
+    const [rows] = await pool.query('SELECT * FROM payments WHERE payment_id=? LIMIT 1', [orderId]);
+    const row = rows[0];
+    if (!row) return res.status(404).json({ error: 'Order not found.' });
+    const me = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
+    if (String(row.uid) !== me && !isAdminUser(req.auth.user)) return res.status(403).json({ error: 'This order belongs to another user.' });
+    const cfg = await rupayxGuard();
+    // Docs request format: GET /api/order-status?user_token=xxx&order_id=xxx
+    const gw = await rupayxCall(cfg, 'GET', '/order-status?user_token=' + encodeURIComponent(cfg.apiToken) + '&order_id=' + encodeURIComponent(orderId));
+    const d = gw.data || {};
+    const st = String(d.payment_status || d.status || '').toUpperCase();
+    let settled = false, duplicate = false;
+    if (String(row.status).toLowerCase() === 'settled') {
+      settled = true; duplicate = true;
+    } else if (['SUCCESS', 'SUCCESSFUL', 'PAID', 'SETTLED', 'COMPLETED', 'CONFIRMED'].includes(st)) {
+      const settlement = await settleSuccessfulPayment({
+        paymentId: orderId,
+        transactionId: String(d.utr || orderId).slice(0, 200),
+        paymentStatus: 'successful',
+        currency: 'INR',
+        packageAmount: Number(row.package_amount),
+        packageName: 'RuPayX package'
+      }, String(row.uid));
+      duplicate = !!(settlement && settlement.duplicate);
+      settled = true;
+      // The pending order row already exists, so settlement did not insert a
+      // second payments row — mirror the settled values (incl. commission)
+      // onto it so dashboards and ledger reconciliation stay exact.
+      if (!duplicate) {
+        await pool.query("UPDATE payments SET status='settled', transaction_id=?, settled_at=?, commission=?, commission_rate=?, deposit_value_inr=? WHERE payment_id=?",
+          [String(d.utr || orderId).slice(0, 200), new Date(),
+           Number(settlement?.commission || 0), Number(settlement?.referrerRate || 0),
+           Number(settlement?.depositValueInr || Number(row.package_amount) || 0), orderId]);
+      }
+    } else if (['FAILED', 'EXPIRED', 'CANCELLED', 'CANCELED', 'DECLINED'].includes(st)) {
+      await pool.query("UPDATE payments SET status='failed', extra_data=? WHERE payment_id=? AND status<>'settled'",
+        [JSON.stringify({ source: 'rupayx', gateway_status: st }), orderId]);
+    }
+    res.json({ success: true, data: { orderId, gatewayStatus: st || 'UNKNOWN', settled, duplicate, utr: d.utr ? String(d.utr) : null, orderStatus: String(row.status) } });
+  } catch (e) {
+    if (e && e.expected) return res.status(Number(e.expected) > 100 ? Number(e.expected) : 400).json({ error: e.message });
+    console.error('rupayx order-status', e && e.message ? e.message : e);
+    res.status(502).json({ error: 'Could not verify the payment with RuPayX right now. Please try again.' });
+  }
+});
+
+// ---- PAYOUT ADAPTER (Main Admin, adapter only — withdrawal approval logic
+//      and limits stay exactly where they are today) ------------------------
+app.post("/api/admin/rupayx/payout", requireMainAdmin, async (req, res) => {
+  try {
+    const amount = Number(req.body?.amount);
+    const method = String(req.body?.method || '').toLowerCase();
+    if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: 'Payout amount must be positive.' });
+    if (!['bank', 'upi', 'crypto'].includes(method)) return res.status(400).json({ error: 'Method must be bank, upi or crypto.' });
+    // Official docs field names: bank = amount, method, account_holder,
+    // bank_name, account_number, ifsc_code (payout_id optional);
+    // UPI = amount, method, account_holder, upi_id — account_holder is
+    // required for UPI too.
+    const payload = { amount, method };
+    if (method === 'bank') {
+      const acc = String(req.body?.accountNumber || '').trim().slice(0, 34);
+      const ifsc = String(req.body?.ifsc || '').trim().slice(0, 20);
+      const bank = String(req.body?.bankName || '').trim().slice(0, 80);
+      const holder = String(req.body?.accountHolder || '').trim().slice(0, 120);
+      if (!acc || !ifsc || !holder || !bank) return res.status(400).json({ error: 'Bank payout needs accountNumber, ifsc, bankName and accountHolder.' });
+      payload.account_number = acc; payload.ifsc_code = ifsc; payload.bank_name = bank; payload.account_holder = holder;
+    } else if (method === 'upi') {
+      const upi = String(req.body?.upiId || '').trim().slice(0, 120);
+      const holder = String(req.body?.accountHolder || '').trim().slice(0, 120);
+      if (!upi || !holder) return res.status(400).json({ error: 'UPI payout needs upiId and accountHolder.' });
+      payload.upi_id = upi; payload.account_holder = holder;
+    } else {
+      const addr = String(req.body?.cryptoAddress || '').trim().slice(0, 200);
+      const net = String(req.body?.cryptoNetwork || 'TRC20').trim().slice(0, 20);
+      if (!addr) return res.status(400).json({ error: 'Crypto payout needs cryptoAddress.' });
+      payload.crypto_address = addr; payload.crypto_network = net;
+    }
+    if (req.body?.payoutId) payload.payout_id = String(req.body.payoutId).slice(0, 80);
+    const withdrawalId = req.body?.withdrawalId ? String(req.body.withdrawalId).slice(0, 80) : null;
+    const cfg = await rupayxGuard();
+    const gw = await rupayxCall(cfg, 'POST', '/create-payout', payload);
+    const d = gw.data || {};
+    // Audit WITHOUT any bank/UPI/crypto credentials.
+    await logAdminAction({
+      adminUid: String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || ''),
+      action: 'rupayx_payout_created',
+      targetUid: withdrawalId || 'rupayx',
+      referenceId: String(d.payout_id || payload.payout_id || '').slice(0, 80) || null,
+      amount, currency: 'INR',
+      metadata: { method, withdrawalId, gatewayPayoutId: d.payout_id ? String(d.payout_id) : null, gatewayStatus: String(d.status || ''), fee: d.fee !== undefined ? Number(d.fee) : null }
+    });
+    res.json({ success: true, data: d });
+  } catch (e) {
+    if (e && e.expected) return res.status(Number(e.expected) > 100 ? Number(e.expected) : 400).json({ error: e.message });
+    console.error('rupayx payout', e && e.message ? e.message : e);
+    res.status(502).json({ error: 'RuPayX payout request failed.' });
+  }
+});
+app.get("/api/admin/rupayx/payout-status", requireMainAdmin, async (req, res) => {
+  try {
+    const payoutId = String(req.query?.payout_id || '').trim().slice(0, 80);
+    if (!payoutId) return res.status(400).json({ error: 'payout_id is required.' });
+    const cfg = await rupayxGuard();
+    const gw = await rupayxCall(cfg, 'GET', '/payout-status?payout_id=' + encodeURIComponent(payoutId));
+    res.json({ success: true, data: gw.data || {} });
+  } catch (e) {
+    if (e && e.expected) return res.status(Number(e.expected) > 100 ? Number(e.expected) : 400).json({ error: e.message });
+    console.error('rupayx payout-status', e && e.message ? e.message : e);
+    res.status(502).json({ error: 'Could not reach RuPayX payout status right now.' });
+  }
+});
+
+// ---- WALLET BALANCE (documented: GET /api/wallet-balance) ---------------
+// Main Admin only — merchant funds info, never exposed to normal users.
+app.get("/api/admin/rupayx/wallet-balance", requireMainAdmin, async (req, res) => {
+  try {
+    const cfg = await rupayxGuard();
+    const gw = await rupayxCall(cfg, 'GET', '/wallet-balance');
+    res.json({ success: true, data: gw.data || {} });
+  } catch (e) {
+    if (e && e.expected) return res.status(Number(e.expected) > 100 ? Number(e.expected) : 400).json({ error: e.message });
+    console.error('rupayx wallet-balance', e && e.message ? e.message : e);
+    res.status(502).json({ error: 'Could not reach RuPayX wallet balance right now.' });
+  }
+});
+
+async function ensureManualDepositsTable() {
+  await pool.query(`CREATE TABLE IF NOT EXISTS manual_deposits (
+    id VARCHAR(64) NOT NULL,
+    uid VARCHAR(128) NOT NULL,
+    field VARCHAR(16) NOT NULL DEFAULT 'balance',
+    action VARCHAR(8) NOT NULL DEFAULT 'add',
+    amount DECIMAL(20,4) NOT NULL,
+    currency VARCHAR(16) NOT NULL DEFAULT 'INR',
+    amount_inr DECIMAL(20,4) NOT NULL,
+    reference VARCHAR(120) NOT NULL,
+    note VARCHAR(500) DEFAULT NULL,
+    status VARCHAR(24) NOT NULL DEFAULT 'completed',
+    ledger_id BIGINT DEFAULT NULL,
+    created_by VARCHAR(128) DEFAULT NULL,
+    approved_by VARCHAR(128) DEFAULT NULL,
+    created_at BIGINT DEFAULT NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_manual_deposits_ref (reference),
+    KEY idx_manual_deposits_uid (uid)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+}
+
+function epStartOfTodayMs() { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); }
+function epStartOfMonthMs() { const d = new Date(); d.setDate(1); d.setHours(0, 0, 0, 0); return d.getTime(); }
+function epReportStart(range) {
+  const r = String(range || 'today').toLowerCase();
+  if (r === 'month') return epStartOfMonthMs();
+  if (r === 'all') return 0;
+  return epStartOfTodayMs();
+}
+// Normalizes every created_at shape in this codebase: epoch ms, epoch seconds,
+// SQL DATETIME strings and JS Date objects.
+function epToMs(v) {
+  if (v == null || v === '') return null;
+  if (v instanceof Date) return isNaN(v.getTime()) ? null : v.getTime();
+  if (typeof v === 'number' || /^\d+$/.test(String(v))) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return null;
+    return n < 1e12 ? n * 1000 : n;
+  }
+  const t = Date.parse(String(v));
+  return isNaN(t) ? null : t;
+}
+// Successful deposit statuses — mirrors the Admin Panel's DONE set exactly;
+// pending/failed/reversed rows are never counted as successful deposits.
+const EP_DEPOSIT_DONE = new Set(['settled', 'success', 'successful', 'completed', 'complete', 'confirmed', 'approved', 'paid', 'done', 'processed']);
+
+// ---------- UPDATE 62: manual deposit entry (authorized, ledgered, dup-safe) ----------
+app.post("/api/admin/manual-deposits", requireMainAdmin, async (req, res) => {
+  try {
+    const uid = String(req.body?.uid || '').trim();
+    const currency = String(req.body?.currency || 'INR').toUpperCase();
+    const amount = Number(req.body?.amount);
+    const field = String(req.body?.field || 'balance');
+    const reference = String(req.body?.reference || '').trim().slice(0, 120);
+    const note = String(req.body?.note || '').slice(0, 500);
+    if (!uid) return res.status(400).json({ error: 'User UID is required.' });
+    if (!['INR', 'USDT'].includes(currency)) return res.status(400).json({ error: 'Currency must be INR or USDT.' });
+    if (!['balance', 'deposit'].includes(field)) return res.status(400).json({ error: 'Field must be balance or deposit.' });
+    if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: 'Please enter a valid amount.' });
+    // ONE SHARED MANUAL-DEPOSIT SERVICE — identical implementation, records,
+    // ledger flow, audit trail, duplicate protection and referral-commission
+    // rules as the Dashboard shortcut (adjust-funds).
+    const adminUid = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
+    const out = await applyAdminFundChange({
+      uid, field, currency, action: 'add', amount,
+      reference, note,
+      auditAction: `manual_deposit_${field}`,
+      adminUid, source: 'section'
+    });
+    if (out.duplicate) return res.json({ success: true, duplicate: true, data: out.data });
+    broadcastRealtime({ type: 'admin.manual_deposit', uid: out.uid, amount, currency, field });
+    res.json({ success: true, data: out.data || null });
+  } catch (e) {
+    if (e && e.expected) return res.status(Number(e.expected) > 100 ? Number(e.expected) : 400).json({ error: e.message });
+    console.error('manual deposit create', e);
+    res.status(500).json({ error: e.message || 'Manual deposit failed.' });
+  }
+});
+
+// ---------- SEARCHABLE REGISTERED-USER SELECTOR (Main Admin only) ----------
+// Server-side search + pagination for the Manual Deposits user picker, so the
+// admin selects a real registered user instead of typing a UID by hand.
+// Returns identity, join/referral data, registration date and a genuine
+// deposit-history summary computed from payments + manual_deposits.
+app.get("/api/admin/user-search", requireMainAdmin, async (req, res) => {
+  try {
+    const q = String(req.query?.q || '').trim().slice(0, 80);
+    const page = Math.max(1, parseInt(req.query?.page, 10) || 1);
+    const limit = Math.min(50, Math.max(1, parseInt(req.query?.limit, 10) || 10));
+    await ensureManualDepositsTable(); // live DBs that never recorded a manual deposit still have no table yet
+    const escLike = s => String(s).replace(/[\\%_]/g, m => '\\' + m);
+    const like = '%' + escLike(q) + '%';
+    const where = q
+      ? 'WHERE (u.uid LIKE ? OR u.name LIKE ? OR u.phone LIKE ? OR u.referral_code LIKE ? OR u.referred_by LIKE ?)'
+      : '';
+    const whereParams = q ? [like, like, like, like, like] : [];
+    const [[cnt]] = await pool.query(`SELECT COUNT(*) c FROM users u ${where}`, whereParams);
+    const [rows] = await pool.query(`
+      SELECT u.uid, u.name, u.phone, u.referral_code, u.referred_by, u.created_at,
+             u.totaldeposit, u.activation_status,
+             ru.name AS referrer_name,
+             (SELECT COUNT(*) FROM manual_deposits md
+               WHERE md.uid = u.uid AND md.field='deposit' AND LOWER(COALESCE(md.action,'add'))='add' AND LOWER(COALESCE(md.status,''))='completed') AS manual_count,
+             (SELECT COALESCE(SUM(md.amount_inr),0) FROM manual_deposits md
+               WHERE md.uid = u.uid AND md.field='deposit' AND LOWER(COALESCE(md.action,'add'))='add' AND LOWER(COALESCE(md.status,''))='completed') AS manual_inr,
+             (SELECT COUNT(*) FROM payments p
+               WHERE p.uid = u.uid AND LOWER(COALESCE(p.status,''))='settled') AS settled_count,
+             (SELECT COALESCE(SUM(CASE WHEN LOWER(COALESCE(p.currency,'INR'))='usdt' THEN p.package_amount ELSE 0 END),0) FROM payments p
+               WHERE p.uid = u.uid AND LOWER(COALESCE(p.status,''))='settled') AS settled_usdt,
+             (SELECT COALESCE(SUM(CASE WHEN LOWER(COALESCE(p.currency,'INR'))<>'usdt' THEN p.package_amount ELSE 0 END),0) FROM payments p
+               WHERE p.uid = u.uid AND LOWER(COALESCE(p.status,''))='settled') AS settled_inr,
+             (SELECT MAX(p.settled_at) FROM payments p
+               WHERE p.uid = u.uid AND LOWER(COALESCE(p.status,''))='settled') AS last_settled_at
+      FROM users u
+      LEFT JOIN users ru ON ru.uid = u.referred_by
+      ${where}
+      ORDER BY u.created_at DESC
+      LIMIT ? OFFSET ?`, [...whereParams, limit, (page - 1) * limit]);
+    const total = Number(cnt?.c || 0);
+    const users = rows.map(u => ({
+      uid: String(u.uid || ''),
+      name: String(u.name || ''),
+      phone: String(u.phone || ''),
+      referralCode: String(u.referral_code || ''),
+      referredBy: String(u.referred_by || ''),
+      referrerName: String(u.referrer_name || ''),
+      joinedAt: epToMs(u.created_at),
+      totaldeposit: Number(numeric(u.totaldeposit).toFixed(2)),
+      activationStatus: String(u.activation_status || ''),
+      deposits: {
+        settledCount: Number(u.settled_count) || 0,
+        settledInr: Number(Number(u.settled_inr || 0).toFixed(2)),
+        settledUsdt: Number(Number(u.settled_usdt || 0).toFixed(4)),
+        manualCount: Number(u.manual_count) || 0,
+        manualInr: Number(Number(u.manual_inr || 0).toFixed(2)),
+        lastAt: u.last_settled_at ? epToMs(u.last_settled_at) : null
+      }
+    }));
+    res.json({ success: true, data: { users, total, page, limit, hasMore: page * limit < total } });
+  } catch (e) {
+    console.error('user search', e);
+    res.status(500).json({ error: e.message || 'User search failed.' });
+  }
+});
+// ---------- UPDATE 63: registration & deposit report (Main Admin only) ----------
+// Real database records only: successful statuses, unique users,
+// INR/USDT totals separate, registrant vs older-user deposits split.
+app.get("/api/admin/registration-deposit-report", requireMainAdmin, async (req, res) => {
+  try {
+    const rawRange = String(req.query?.range || 'today').toLowerCase();
+    const range = ['today', 'month', 'all'].includes(rawRange) ? rawRange : 'today';
+    const start = epReportStart(range);
+    const [users] = await pool.query('SELECT uid, name, created_at FROM users WHERE created_at >= ? LIMIT 200000', [start]);
+    const depRows = [];
+    const pushDeps = (list, src) => {
+      for (const r of list) {
+        const ms = epToMs(r.created_at ?? r.createdAt ?? r.settled_at);
+        if (ms == null || ms < start) continue;
+        const uid = String(r.uid ?? r.buyer_uid ?? r.buyerUid ?? r.user_id ?? '');
+        if (!uid) continue;
+        const amt = Number(r.package_amount ?? r.packageAmount ?? r.amount ?? r.total ?? 0) || 0;
+        if (amt <= 0) continue;
+        const status = String(r.status ?? r.paymentStatus ?? 'successful');
+        if (!EP_DEPOSIT_DONE.has(status.toLowerCase())) continue;
+        const pid = String(r.payment_id ?? r.paymentId ?? r.transaction_id ?? r.transactionId ?? r.id ?? '');
+        depRows.push({ uid, ms, amt, currency: String(r.currency || r.currency_type || 'INR').toUpperCase(), status, pid, src });
+      }
+    };
+    try { pushDeps((await pool.query('SELECT * FROM payments LIMIT 200000'))[0], 'payments'); } catch (e) { console.error('report payments:', e.message || e); }
+    try { pushDeps((await pool.query('SELECT * FROM processed_payments LIMIT 200000'))[0], 'processed_payments'); } catch (e) { console.error('report processed:', e.message || e); }
+    try { pushDeps((await pool.query('SELECT * FROM deposits LIMIT 200000'))[0], 'deposits'); } catch (e) { console.error('report deposits:', e.message || e); }
+    // Genuine Main-Admin manual deposits of package principal are real deposits
+    // too — counted exactly once via their unique manual row (credits only,
+    // never deductions, never wallet-balance funding).
+    try { pushDeps((await pool.query('SELECT * FROM manual_deposits LIMIT 200000'))[0].filter(r => String(r.field) === 'deposit' && String(r.action || 'add').toLowerCase() === 'add' && String(r.status || '').toLowerCase() === 'completed'), 'manual_deposits'); } catch (e) { console.error('report manual:', e.message || e); }
+    // Same payment mirrored in two tables must count exactly once.
+    const seenDep = new Set();
+    const uniqueDeps = [];
+    for (const d of depRows) {
+      const key = d.pid ? (d.pid + '|' + d.uid) : (d.src + '|' + d.uid + '|' + d.ms + '|' + d.amt);
+      if (seenDep.has(key)) continue;
+      seenDep.add(key);
+      uniqueDeps.push(d);
+    }
+    const regSet = new Set(users.map(u => String(u.uid)));
+    const byUser = new Map();
+    for (const d of uniqueDeps) {
+      if (!byUser.has(d.uid)) byUser.set(d.uid, []);
+      byUser.get(d.uid).push(d);
+    }
+    let depositTotalInr = 0, depositTotalUsdt = 0, depositCount = 0;
+    let olderInr = 0, olderUsdt = 0, olderCount = 0;
+    const olderUsers = new Set();
+    for (const [uid, list] of byUser) {
+      const isRegistrant = regSet.has(uid);
+      if (!isRegistrant) olderUsers.add(uid);
+      for (const d of list) {
+        const isUsdt = d.currency === 'USDT';
+        if (isRegistrant) {
+          if (isUsdt) depositTotalUsdt += d.amt; else depositTotalInr += d.amt;
+          depositCount++;
+        } else {
+          if (isUsdt) olderUsdt += d.amt; else olderInr += d.amt;
+          olderCount++;
+        }
+      }
+    }
+    const depositedUsers = [...regSet].filter(uid => byUser.has(uid)).length;
+    const registered = users.length;
+    const rows = users.map(u => {
+      const list = byUser.get(String(u.uid)) || [];
+      return {
+        uid: String(u.uid),
+        name: String(u.name || ''),
+        registeredAt: epToMs(u.created_at),
+        depositCount: list.length,
+        totalInr: Number(list.filter(d => d.currency !== 'USDT').reduce((s, d) => s + d.amt, 0).toFixed(2)),
+        totalUsdt: Number(list.filter(d => d.currency === 'USDT').reduce((s, d) => s + d.amt, 0).toFixed(4)),
+        lastDepositAt: list.length ? Math.max(...list.map(d => d.ms)) : null,
+        currencies: [...new Set(list.map(d => d.currency))],
+        statuses: [...new Set(list.map(d => d.status))]
+      };
+    }).sort((a, b) => (b.registeredAt || 0) - (a.registeredAt || 0));
+    res.json({
+      success: true,
+      data: {
+        range, start, generatedAt: Date.now(),
+        registered,
+        depositedUsers,
+        notDeposited: Math.max(0, registered - depositedUsers),
+        conversionPct: registered ? Math.round((depositedUsers / registered) * 100) : 0,
+        depositCount,
+        depositTotalInr: Number(depositTotalInr.toFixed(2)),
+        depositTotalUsdt: Number(depositTotalUsdt.toFixed(4)),
+        olderDepositorUsers: olderUsers.size,
+        olderDepositCount: olderCount,
+        olderDepositTotalInr: Number(olderInr.toFixed(2)),
+        olderDepositTotalUsdt: Number(olderUsdt.toFixed(4)),
+        rows
+      }
+    });
+  } catch (e) {
+    console.error('registration deposit report', e);
+    res.status(500).json({ error: e.message || 'Report failed.' });
+  }
+});
+// ---------- UPDATE 64: commission management (Main Admin only) ----------
+// Built from the actual commission ledger (referral_commissions rows written
+// atomically with each settlement) — never from dashboard math.
+app.get("/api/admin/commission-report", requireMainAdmin, async (req, res) => {
+  try {
+    const rawRange = String(req.query?.range || 'today').toLowerCase();
+    const range = ['today', 'month', 'all'].includes(rawRange) ? rawRange : 'today';
+    const start = epReportStart(range);
+    const [rc] = await pool.query('SELECT * FROM referral_commissions LIMIT 200000');
+    const rows = rc.map(r => ({
+      paymentId: String(r.payment_id ?? r.paymentId ?? ''),
+      referrerUid: String(r.referrer_uid ?? r.referrerUid ?? ''),
+      buyerUid: String(r.buyer_uid ?? r.buyerUid ?? ''),
+      rate: Number(r.commission_rate ?? r.commissionRate ?? 0),
+      commission: Number(r.commission ?? 0),
+      currency: String(r.currency || 'INR').toUpperCase(),
+      packageAmount: Number(r.package_amount ?? r.packageAmount ?? 0),
+      depositValueInr: Number(r.deposit_value_inr ?? r.depositValueInr ?? 0),
+      createdAt: epToMs(r.created_at ?? r.createdAt)
+    }));
+    const inWindow = start === 0 ? rows : rows.filter(r => r.createdAt != null && r.createdAt >= start);
+    const sumOf = list => Number(list.reduce((s, r) => s + r.commission, 0).toFixed(2));
+    const todayStart = epStartOfTodayMs(), monthStart = epStartOfMonthMs();
+    const daily = (() => { const l = rows.filter(r => r.createdAt != null && r.createdAt >= todayStart); return { sum: sumOf(l), count: l.length }; })();
+    const monthly = (() => { const l = rows.filter(r => r.createdAt != null && r.createdAt >= monthStart); return { sum: sumOf(l), count: l.length }; })();
+    const allTime = { sum: sumOf(rows), count: rows.length };
+    const windowStat = { sum: sumOf(inWindow), count: inWindow.length };
+    // Existing business rates ONLY: 50% and 60% buckets (anything else is
+    // reported under 'other' so no new rate is ever invented here).
+    const byRate = { rate50: { sum: 0, count: 0 }, rate60: { sum: 0, count: 0 }, other: { sum: 0, count: 0 } };
+    for (const r of inWindow) {
+      const pct = Math.round(r.rate * 100);
+      const b = pct === 50 ? byRate.rate50 : (pct === 60 ? byRate.rate60 : byRate.other);
+      b.sum = Number((b.sum + r.commission).toFixed(2));
+      b.count++;
+    }
+    const agg = (list, keyFn) => {
+      const m = new Map();
+      for (const r of list) {
+        const k = keyFn(r);
+        const cur = m.get(k) || { count: 0, commission: 0, depositValueInr: 0 };
+        cur.count++;
+        cur.commission = Number((cur.commission + r.commission).toFixed(2));
+        cur.depositValueInr = Number((cur.depositValueInr + r.depositValueInr).toFixed(2));
+        m.set(k, cur);
+      }
+      return m;
+    };
+    const packageWise = [...agg(inWindow, r => r.currency + ':' + r.packageAmount).entries()]
+      .map(([k, v]) => { const i = k.indexOf(':'); return { currency: k.slice(0, i), packageAmount: Number(k.slice(i + 1)), ...v }; })
+      .sort((a, b) => b.commission - a.commission);
+    const currencyWise = [...agg(inWindow, r => r.currency).entries()]
+      .map(([k, v]) => ({ currency: k, ...v }));
+    const userMap = new Map();
+    for (const r of inWindow) {
+      const u = userMap.get(r.referrerUid) || { uid: r.referrerUid, count: 0, commission: 0, lastAt: 0 };
+      u.count++;
+      u.commission = Number((u.commission + r.commission).toFixed(2));
+      u.lastAt = Math.max(u.lastAt, r.createdAt || 0);
+      userMap.set(r.referrerUid, u);
+    }
+    const nameMap = {};
+    const uids = [...userMap.keys()].filter(Boolean);
+    if (uids.length) {
+      try {
+        const [ur] = await pool.query(`SELECT uid, name FROM users WHERE uid IN (${uids.map(() => '?').join(',')})`, uids);
+        for (const u of ur) nameMap[String(u.uid)] = String(u.name || '');
+      } catch (e) { console.error('commission report names:', e.message || e); }
+    }
+    const userWise = [...userMap.values()]
+      .map(u => ({ ...u, name: nameMap[u.uid] || '' }))
+      .sort((a, b) => b.commission - a.commission);
+    // Duplicate detection: the same payment id must never carry two ledger rows.
+    const pidCounts = new Map();
+    for (const r of rows) { if (!r.paymentId) continue; pidCounts.set(r.paymentId, (pidCounts.get(r.paymentId) || 0) + 1); }
+    const duplicates = [...pidCounts.entries()].filter(([, c]) => c > 1).map(([paymentId, count]) => ({ paymentId, count }));
+    // Reconciliation: gateway-linked ledger rows (referral_commissions joined to
+    // their payments order) vs payments.commission. Manual-deposit commissions
+    // have no gateway order by design, so they are reported separately and can
+    // neither fake a mismatch nor fake a match.
+    let referralSum = 0, paymentsSum = 0, manualSum = 0;
+    try { const [[p]] = await pool.query('SELECT COALESCE(SUM(commission),0) s FROM payments'); paymentsSum = Number(numeric(p.s).toFixed(2)); } catch (e) { console.error('commission reconcile:', e.message || e); }
+    try { const [[g]] = await pool.query('SELECT COALESCE(SUM(rc.commission),0) s FROM referral_commissions rc JOIN payments p ON p.payment_id = rc.payment_id'); referralSum = Number(numeric(g.s).toFixed(2)); } catch (e) { console.error('commission linked reconcile:', e.message || e); }
+    try { const [[m]] = await pool.query('SELECT COALESCE(SUM(rc.commission),0) s FROM referral_commissions rc LEFT JOIN payments p ON p.payment_id = rc.payment_id WHERE p.payment_id IS NULL'); manualSum = Number(numeric(m.s).toFixed(2)); } catch (e) { console.error('commission manual reconcile:', e.message || e); }
+    const difference = Number((referralSum - paymentsSum).toFixed(2));
+    const recent = inWindow.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 200);
+    res.json({
+      success: true,
+      data: {
+        range, start, generatedAt: Date.now(),
+        window: windowStat, daily, monthly, allTime, byRate,
+        packageWise, currencyWise, userWise, recent, duplicates,
+        failedOrReversed: {
+          count: 0,
+          note: 'Commission is credited inside the SAME transaction as its settlement — a failed or reversed settlement rolls the commission back and leaves no row. Failed/retry-required commission rows are therefore always zero by construction.'
+        },
+        reconciliation: { referralSum, paymentsSum, difference, matched: Math.abs(difference) < 0.01, manualSum, ledgerSum: allTime.sum }
+      }
+    });
+  } catch (e) {
+    console.error('commission report', e);
+    res.status(500).json({ error: e.message || 'Commission report failed.' });
+  }
+});
 app.get("/api/admin/all-data", requireAdmin, async (req,res)=>{
   try {
     const ctx = { authUid: req.auth && req.auth.authUid, user: req.auth && req.auth.user, isAdmin: true };
@@ -3153,6 +5288,22 @@ app.get("/api/admin/all-data", requireAdmin, async (req,res)=>{
       out.auditLog = auditRows;
       out.admin_audit = auditRows;
     } catch (e) { out.auditLog = []; }
+    // Payment options + manual deposit review queues for the Payments tab.
+    try {
+      await ensurePaymentTables();
+      await ensureManualDepositsTable();
+      const [optRows] = await pool.query('SELECT * FROM payment_options');
+      // Gateway credentials must NEVER reach the frontend: strip the RuPayX
+      // API token from every serialized response (admin panel included).
+      out.payment_options = optRows.map(o => {
+        if (String(o.method) !== 'rupayx_inr' || !o.config_json) return o;
+        try { const c = JSON.parse(o.config_json); delete c.api_token; return Object.assign({}, o, { config_json: JSON.stringify(c) }); } catch (e) { return o; }
+      });
+      const [drRows] = await pool.query('SELECT * FROM deposit_requests ORDER BY id DESC LIMIT 500');
+      out.deposit_requests = drRows;
+      const [mdRows] = await pool.query('SELECT * FROM manual_deposits ORDER BY created_at DESC, id DESC LIMIT 500');
+      out.manual_deposits = mdRows;
+    } catch (e) { out.payment_options = []; out.deposit_requests = []; out.manual_deposits = []; }
     res.json({ success: true, data: out });
   }catch(e){ res.status(500).json({error:e.message}); }
 });
@@ -3270,6 +5421,320 @@ app.use((err,req,res,next)=>{
     await ensureAgentLevelColumns();
     await seedAgentSalaryRules();
     await refreshPlatformCounters();
+// -----------------------------------------------------------------------------
+// SYSTEM HEALTH + DEPENDENCY CHECKS + DATA INTEGRITY (Main Admin only)
+// -----------------------------------------------------------------------------
+const BACKUP_DIR = path.join(__dirname, 'backups');
+function num(v) { const n = Number(v); return Number.isFinite(n) ? n : 0; }
+
+app.get("/api/admin/system-health", requireMainAdmin, async (req, res) => {
+  try {
+    const t0 = Date.now();
+    const [[dbv]] = await pool.query('SELECT VERSION() v');
+    const latencyMs = Date.now() - t0;
+    const countOf = async t => { try { const [[r]] = await pool.query(`SELECT COUNT(*) c FROM \`${t}\``); return num(r.c); } catch (e) { return -1; } };
+    const counts = {};
+    for (const t of ['users', 'payments', 'withdrawals', 'referral_commissions', 'manual_deposits', 'deposit_requests']) counts[t] = await countOf(t);
+    // Integrity checks — cheap, real, ledger-based.
+    const integrity = {};
+    try { const [[r]] = await pool.query('SELECT COUNT(*) c FROM users WHERE `balance` < 0'); integrity.negativeBalances = num(r.c); } catch (e) { integrity.negativeBalances = -1; }
+    try { const [[r]] = await pool.query('SELECT COUNT(*) c FROM (SELECT payment_id FROM payments GROUP BY payment_id HAVING COUNT(*)>1) d'); integrity.duplicatePaymentIds = num(r.c); } catch (e) { integrity.duplicatePaymentIds = -1; }
+    try { const [[r]] = await pool.query('SELECT COUNT(*) c FROM manual_deposits WHERE ledger_id IS NULL'); integrity.manualDepositsWithoutLedger = num(r.c); } catch (e) { integrity.manualDepositsWithoutLedger = -1; }
+    let refSum = 0, paySum = 0, manualCom = 0;
+    try { const [[r]] = await pool.query('SELECT COALESCE(SUM(rc.commission),0) s FROM referral_commissions rc JOIN payments p ON p.payment_id = rc.payment_id'); refSum = num(r.s); } catch (e) {}
+    try { const [[r]] = await pool.query('SELECT COALESCE(SUM(commission),0) s FROM payments'); paySum = num(r.s); } catch (e) {}
+    try { const [[r]] = await pool.query('SELECT COALESCE(SUM(rc.commission),0) s FROM referral_commissions rc LEFT JOIN payments p ON p.payment_id = rc.payment_id WHERE p.payment_id IS NULL'); manualCom = num(r.s); } catch (e) {}
+    integrity.commissionLedgerDiff = Number((refSum - paySum).toFixed(2));
+    integrity.commissionLedgerMatched = Math.abs(integrity.commissionLedgerDiff) < 0.01;
+    integrity.gatewayCommissionSum = Number(refSum.toFixed(2));
+    integrity.manualCommissionSum = Number(manualCom.toFixed(2));
+    // Backup state.
+    let backupFiles = [], lastBackupAt = 0;
+    try { backupFiles = fs.readdirSync(BACKUP_DIR).filter(f => f.endsWith('.sql.gz')); for (const f of backupFiles) lastBackupAt = Math.max(lastBackupAt, fs.statSync(path.join(BACKUP_DIR, f)).mtimeMs); } catch (e) {}
+    // Dependency checks from package.json (what production must provide).
+    let deps = {};
+    try { deps = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).dependencies || {}; } catch (e) {}
+    const depStatus = {};
+    for (const d of Object.keys(deps)) { try { require.resolve(d); depStatus[d] = 'ok'; } catch (e) { depStatus[d] = 'missing'; } }
+    res.json({ success: true, data: {
+      server: { uptimeSec: Math.round(process.uptime()), node: process.version, memMb: Math.round(process.memoryUsage().heapUsed / 1048576) },
+      database: { version: String(dbv?.v || ''), latencyMs, name: process.env.DB_NAME || 'earningpay_local' },
+      counts, integrity, dependencies: depStatus,
+      backups: { count: backupFiles.length, lastBackupAt, dir: 'backups/' }
+    } });
+  } catch (e) { res.status(500).json({ error: e.message || 'Health check failed.' }); }
+});
+// -----------------------------------------------------------------------------
+// DAILY REPORT SNAPSHOTS (scheduled-report history; first write of the day wins)
+// -----------------------------------------------------------------------------
+async function ensureDailySnapshot() {
+  try {
+    await pool.query(`CREATE TABLE IF NOT EXISTS report_snapshots (
+      id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+      day DATE NOT NULL UNIQUE,
+      registered_today INT NOT NULL DEFAULT 0,
+      deposits_inr DECIMAL(20,4) NOT NULL DEFAULT 0,
+      deposits_usdt DECIMAL(20,4) NOT NULL DEFAULT 0,
+      commission_paid DECIMAL(20,4) NOT NULL DEFAULT 0,
+      withdrawals_paid DECIMAL(20,4) NOT NULL DEFAULT 0,
+      users_total INT NOT NULL DEFAULT 0,
+      created_at BIGINT NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+    const [[dup]] = await pool.query('SELECT COUNT(*) c FROM report_snapshots WHERE day=CURDATE()');
+    if (num(dup.c) > 0) return;
+    const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
+    const g = async (sql, p) => { try { const [[r]] = await pool.query(sql, p); return num(Object.values(r)[0]); } catch (e) { return 0; } };
+    const reg = await g('SELECT COUNT(*) c FROM users WHERE created_at >= ?', [dayStart.getTime()]);
+    const depInr = await g("SELECT COALESCE(SUM(package_amount),0) c FROM payments WHERE status='settled' AND currency<>'USDT' AND settled_at>=?", [dayStart]);
+    const depUsdt = await g("SELECT COALESCE(SUM(package_amount),0) c FROM payments WHERE status='settled' AND currency='USDT' AND settled_at>=?", [dayStart]);
+    const com = await g('SELECT COALESCE(SUM(commission),0) c FROM referral_commissions WHERE created_at>=?', [dayStart.getTime()]);
+    const wd = await g('SELECT COALESCE(SUM(amount),0) c FROM withdrawals WHERE LOWER(status) IN (\'approved\',\'completed\',\'paid\') AND created_at>=?', [dayStart.getTime()]);
+    const ut = await g('SELECT COUNT(*) c FROM users');
+    await pool.query('INSERT IGNORE INTO report_snapshots (day, registered_today, deposits_inr, deposits_usdt, commission_paid, withdrawals_paid, users_total, created_at) VALUES (CURDATE(),?,?,?,?,?,?,?)',
+      [reg, depInr, depUsdt, com, wd, ut, Date.now()]);
+  } catch (e) { console.error('daily snapshot:', e.message || e); }
+}
+app.get("/api/admin/report-snapshots", requireMainAdmin, async (req, res) => {
+  try {
+    await ensureDailySnapshot();
+    const [rows] = await pool.query('SELECT * FROM report_snapshots ORDER BY day DESC LIMIT 31');
+    res.json({ success: true, data: rows.map(r => ({ day: r.day instanceof Date ? r.day.toISOString().slice(0, 10) : String(r.day).slice(0, 10), registered: num(r.registered_today), depositsInr: num(r.deposits_inr), depositsUsdt: num(r.deposits_usdt), commissionPaid: num(r.commission_paid), withdrawalsPaid: num(r.withdrawals_paid), usersTotal: num(r.users_total) })) });
+  } catch (e) { res.status(500).json({ error: e.message || 'Snapshots failed.' }); }
+});
+// -----------------------------------------------------------------------------
+// ALERTS CENTER — derived from real data (no extra tables, nothing invented)
+// -----------------------------------------------------------------------------
+app.get("/api/admin/alerts", requireMainAdmin, async (req, res) => {
+  try {
+    await ensurePaymentTables();
+    await ensureDailySnapshot();
+    const alerts = [];
+    const g = async (sql, p) => { try { const [[r]] = await pool.query(sql, p); return num(Object.values(r)[0]); } catch (e) { return 0; } };
+    const day = 86400000;
+    const pendingReq = await g("SELECT COUNT(*) c FROM deposit_requests WHERE LOWER(status)='pending'");
+    const oldReq = await g("SELECT COUNT(*) c FROM deposit_requests WHERE LOWER(status)='pending' AND created_at<?", [Date.now() - day]);
+    if (pendingReq) alerts.push({ id: 'deposit-requests', severity: oldReq ? 'high' : 'info', title: `${pendingReq} deposit request(s) pending review`, detail: oldReq ? `${oldReq} request(s) are older than 24 hours.` : 'Review the USDT/manual deposit queue.' });
+    const pendWd = await g("SELECT COUNT(*) c FROM withdrawals WHERE LOWER(status)='pending'");
+    const oldWd = await g("SELECT COUNT(*) c FROM withdrawals WHERE LOWER(status)='pending' AND created_at<?", [Date.now() - 2 * day]);
+    if (pendWd) alerts.push({ id: 'withdrawals', severity: oldWd ? 'high' : 'info', title: `${pendWd} withdrawal(s) pending`, detail: oldWd ? `${oldWd} pending for more than 48 hours.` : 'Approve or reject from the Withdrawals tab.' });
+    const errReq = await g("SELECT COUNT(*) c FROM deposit_requests WHERE settlement_error IS NOT NULL AND settlement_error<>''");
+    if (errReq) alerts.push({ id: 'settlement-errors', severity: 'high', title: `${errReq} deposit request(s) with settlement errors`, detail: 'Open the Deposit Requests tab and re-settle or investigate.' });
+    const neg = await g('SELECT COUNT(*) c FROM users WHERE `balance`<0');
+    if (neg) alerts.push({ id: 'negative-balance', severity: 'high', title: `${neg} user(s) with negative balance`, detail: 'Ledger inconsistency — investigate before payouts.' });
+    const dupTx = await g('SELECT COUNT(*) c FROM (SELECT transaction_id FROM payments WHERE transaction_id IS NOT NULL AND transaction_id<>\'\' GROUP BY transaction_id HAVING COUNT(*)>1) d');
+    if (dupTx) alerts.push({ id: 'duplicate-tx', severity: 'high', title: `${dupTx} duplicate transaction id(s) in payments`, detail: 'Possible double-settlement — reconcile immediately.' });
+    let refSum = 0, paySum = 0, manualCom = 0;
+    try { const [[r]] = await pool.query('SELECT COALESCE(SUM(rc.commission),0) s FROM referral_commissions rc JOIN payments p ON p.payment_id = rc.payment_id'); refSum = num(r.s); } catch (e) {}
+    try { const [[r]] = await pool.query('SELECT COALESCE(SUM(commission),0) s FROM payments'); paySum = num(r.s); } catch (e) {}
+    try { const [[r]] = await pool.query('SELECT COALESCE(SUM(rc.commission),0) s FROM referral_commissions rc LEFT JOIN payments p ON p.payment_id = rc.payment_id WHERE p.payment_id IS NULL'); manualCom = num(r.s); } catch (e) {}
+    if (Math.abs(refSum - paySum) >= 0.01) alerts.push({ id: 'commission-recon', severity: 'high', title: 'Commission ledger does not match payments', detail: `Gateway-linked referral_commissions ${refSum} vs payments.commission ${paySum} (manual-deposit commission ${manualCom} tracked separately).` });
+    let lastBackupAt = 0;
+    try { for (const f of fs.readdirSync(BACKUP_DIR)) if (f.endsWith('.sql.gz')) lastBackupAt = Math.max(lastBackupAt, fs.statSync(path.join(BACKUP_DIR, f)).mtimeMs); } catch (e) {}
+    if (lastBackupAt && Date.now() - lastBackupAt > 2 * day) alerts.push({ id: 'stale-backup', severity: 'medium', title: 'Last database backup is older than 48 hours', detail: 'Create a backup from the Backups & Recovery tab.' });
+    if (await systemToggleEnabled('maintenance_mode')) alerts.push({ id: 'maintenance', severity: 'medium', title: 'Maintenance mode is ON', detail: 'Users are blocked from all user APIs until it is switched off.' });
+    res.json({ success: true, data: { alerts, generatedAt: Date.now() } });
+  } catch (e) { res.status(500).json({ error: e.message || 'Alerts failed.' }); }
+});
+// -----------------------------------------------------------------------------
+// PROFIT & LOSS — real ledger rows only, INR and USDT kept separate
+// -----------------------------------------------------------------------------
+app.get("/api/admin/profit-loss", requireMainAdmin, async (req, res) => {
+  try {
+    const raw = String(req.query?.range || 'month').toLowerCase();
+    const range = ['today', 'month', 'all'].includes(raw) ? raw : 'month';
+    const start = range === 'all' ? 0 : (range === 'today' ? new Date(new Date().setHours(0, 0, 0, 0)).getTime() : new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime());
+    const g = async (sql, p) => { try { const [[r]] = await pool.query(sql, p); return num(Object.values(r)[0]); } catch (e) { return 0; } };
+    const s = start ? new Date(start) : new Date(0);
+    const depInr = await g("SELECT COALESCE(SUM(package_amount),0) c FROM payments WHERE status='settled' AND currency<>'USDT' AND settled_at>=?", [s]);
+    const depUsdt = await g("SELECT COALESCE(SUM(package_amount),0) c FROM payments WHERE status='settled' AND currency='USDT' AND settled_at>=?", [s]);
+    const comInr = await g("SELECT COALESCE(SUM(commission),0) c FROM referral_commissions WHERE currency<>'USDT' AND created_at>=?", [start]);
+    const comUsdt = await g("SELECT COALESCE(SUM(commission),0) c FROM referral_commissions WHERE currency='USDT' AND created_at>=?", [start]);
+    const wdStat = "LOWER(status) IN ('approved','completed','paid')";
+    const wdInr = await g(`SELECT COALESCE(SUM(amount),0) c FROM withdrawals WHERE ${wdStat} AND currency<>'USDT' AND created_at>=?`, [start]);
+    const wdUsdt = await g(`SELECT COALESCE(SUM(amount),0) c FROM withdrawals WHERE ${wdStat} AND currency='USDT' AND created_at>=?`, [start]);
+    const salInr = await g("SELECT COALESCE(SUM(salary),0) c FROM agent_salary_history WHERE currency<>'USDT' AND created_at>=?", [start]);
+    const salUsdt = await g("SELECT COALESCE(SUM(salary),0) c FROM agent_salary_history WHERE currency='USDT' AND created_at>=?", [start]);
+    res.json({ success: true, data: {
+      range, start,
+      deposits: { inr: depInr, usdt: depUsdt },
+      commissionsPaid: { inr: comInr, usdt: comUsdt },
+      withdrawalsPaid: { inr: wdInr, usdt: wdUsdt },
+      salaryPaid: { inr: salInr, usdt: salUsdt },
+      netInr: Number((depInr - comInr - wdInr - salInr).toFixed(2)),
+      netUsdt: Number((depUsdt - comUsdt - wdUsdt - salUsdt).toFixed(4)),
+      note: 'Net = settled deposits - commissions credited - approved withdrawal payouts - agent salary paid. USDT shown separately (not converted).'
+    } });
+  } catch (e) { res.status(500).json({ error: e.message || 'P&L failed.' }); }
+});
+// -----------------------------------------------------------------------------
+// DATA RETENTION REPORT — dry-run counts only, NOTHING is ever deleted here
+// -----------------------------------------------------------------------------
+app.get("/api/admin/retention-report", requireMainAdmin, async (req, res) => {
+  try {
+    const day = 86400000, now = Date.now();
+    const report = {};
+    const countEpoch = async (t, col) => { const o = {}; for (const d of [30, 90, 180]) { try { const [[r]] = await pool.query(`SELECT COUNT(*) c FROM \`${t}\` WHERE \`${col}\`<?`, [now - d * day]); o[`olderThan${d}d`] = num(r.c); } catch (e) { o[`olderThan${d}d`] = -1; } } return o; };
+    const countDate = async t => { const o = {}; for (const d of [30, 90, 180]) { try { const [[r]] = await pool.query(`SELECT COUNT(*) c FROM \`${t}\` WHERE \`created_at\`<?`, [new Date(now - d * day)]); o[`olderThan${d}d`] = num(r.c); } catch (e) { o[`olderThan${d}d`] = -1; } } return o; };
+    report.payments = await countDate('payments');
+    report.withdrawals = await countEpoch('withdrawals', 'created_at');
+    report.referral_commissions = await countEpoch('referral_commissions', 'created_at');
+    report.deposit_requests = await countEpoch('deposit_requests', 'created_at');
+    report.manual_deposits = await countEpoch('manual_deposits', 'created_at');
+    report.audit_ledger = await countDate('admin_action_ledger_v2');
+    res.json({ success: true, data: { report, note: 'Dry-run report only. Koi record delete nahi hota. Deletion policy owner approval ke saath alag se lagu hoga.' } });
+  } catch (e) { res.status(500).json({ error: e.message || 'Retention report failed.' }); }
+});
+// -----------------------------------------------------------------------------
+// BACKUP & RECOVERY (Main Admin only) — mysqldump to ./backups + sha256 integrity
+// Restore always targets a SCRATCH database first; production restore is a
+// documented manual step (see recovery instructions in the Admin Panel).
+// -----------------------------------------------------------------------------
+const DB_NAME = process.env.DB_NAME || 'earningpay_local';
+function mysqlCliArgs(extra) {
+  return ['--host=' + (process.env.DB_HOST || '127.0.0.1'), '--port=' + String(process.env.DB_PORT || 3306),
+    '--user=' + (process.env.DB_USER || 'root'), '--single-transaction', '--routines', '--triggers', '--no-tablespaces'].concat(extra || []);
+}
+function mysqlImportArgs(extra) {
+  return ['--host=' + (process.env.DB_HOST || '127.0.0.1'), '--port=' + String(process.env.DB_PORT || 3306),
+    '--user=' + (process.env.DB_USER || 'root')].concat(extra || []);
+}
+function mysqlCliEnv() { const env = Object.assign({}, process.env); if (process.env.DB_PASSWORD) env.MYSQL_PWD = String(process.env.DB_PASSWORD); return env; }
+function sha256File(f) { return crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex'); }
+async function createBackup(adminUid, source) {
+  if (!fs.existsSync(BACKUP_DIR)) fs.mkdirSync(BACKUP_DIR, { recursive: true });
+  const name = `earningpay_${DB_NAME}_${new Date().toISOString().replace(/[:.]/g, '-')}.sql`;
+  const tmpSql = path.join(BACKUP_DIR, name);
+  const gz = tmpSql + '.gz';
+  await new Promise((resolve, reject) => execFile('mysqldump', mysqlCliArgs(['--result-file=' + tmpSql, DB_NAME]), { maxBuffer: 256 * 1024 * 1024 }, (e, so, se) => e ? reject(new Error(se || e.message)) : resolve()));
+  fs.writeFileSync(gz, zlib.gzipSync(fs.readFileSync(tmpSql)));
+  fs.unlinkSync(tmpSql);
+  const hash = sha256File(gz);
+  fs.writeFileSync(gz + '.sha256', hash);
+  await logAdminAction({ adminUid, action: 'backup_create', entity: 'backup', entityId: path.basename(gz), amount: 0, currency: 'INR', referenceId: hash.slice(0, 16), before: '{}', after: JSON.stringify({ file: path.basename(gz) }), status: 'success' }).catch(() => {});
+  // Retention: keep the newest N backups only (default 14).
+  let keep = 14;
+  try { const opt = await paymentOption('auto_backup'); keep = Math.max(1, num(opt && opt.config && opt.config.keep) || 14); } catch (e) {}
+  try {
+    const files = fs.readdirSync(BACKUP_DIR).filter(f => f.endsWith('.sql.gz')).sort();
+    while (files.length > keep) { const old = files.shift(); try { fs.unlinkSync(path.join(BACKUP_DIR, old)); fs.unlinkSync(path.join(BACKUP_DIR, old + '.sha256')); } catch (e) {} }
+  } catch (e) {}
+  return { file: path.basename(gz), sha256: hash, bytes: fs.statSync(gz).size };
+}
+app.get("/api/admin/backups", requireMainAdmin, async (req, res) => {
+  try {
+    const files = fs.existsSync(BACKUP_DIR) ? fs.readdirSync(BACKUP_DIR).filter(f => f.endsWith('.sql.gz')).sort().reverse() : [];
+    const list = files.map(f => { const st = fs.statSync(path.join(BACKUP_DIR, f)); let hash = ''; try { hash = fs.readFileSync(path.join(BACKUP_DIR, f + '.sha256'), 'utf8').trim(); } catch (e) {} return { file: f, bytes: st.size, createdAt: Math.round(st.mtimeMs), sha256: hash }; });
+    let keep = 14; try { const opt = await paymentOption('auto_backup'); keep = Math.max(1, num(opt && opt.config && opt.config.keep) || 14); } catch (e) {}
+    const auto = await systemToggleEnabled('auto_backup');
+    res.json({ success: true, data: { backups: list, retentionKeep: keep, autoBackup: auto, dir: 'backups/' } });
+  } catch (e) { res.status(500).json({ error: e.message || 'Backup list failed.' }); }
+});
+app.post("/api/admin/backups/create", requireMainAdmin, async (req, res) => {
+  try {
+    const adminUid = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
+    const out = await createBackup(adminUid, 'manual');
+    res.json({ success: true, data: out });
+  } catch (e) { res.status(500).json({ error: 'Backup failed: ' + (e.message || e) }); }
+});
+function importDumpToScratch(file, scratchDb) {
+  return new Promise(async (resolve, reject) => {
+    try {
+      await pool.query(`DROP DATABASE IF EXISTS \`${scratchDb}\``);
+      await pool.query(`CREATE DATABASE \`${scratchDb}\` CHARACTER SET utf8mb4`);
+      const child = spawn('mysql', mysqlImportArgs([scratchDb]), { env: mysqlCliEnv() });
+      const gz = fs.createReadStream(path.join(BACKUP_DIR, file));
+      const unzip = zlib.createGunzip();
+      let errBuf = '';
+      child.stderr.on('data', d => { errBuf += String(d).slice(0, 500); });
+      child.on('error', reject);
+      child.on('close', code => code === 0 ? resolve() : reject(new Error(errBuf || ('mysql exited ' + code))));
+      // Guard every stream: an early mysql exit must reject, never crash the server.
+      gz.on('error', e => { try { child.kill('SIGKILL'); } catch (e2) {} reject(e); });
+      unzip.on('error', e => { try { child.kill('SIGKILL'); } catch (e2) {} reject(e); });
+      child.stdin.on('error', () => {});
+      gz.pipe(unzip).pipe(child.stdin);
+    } catch (e) { reject(e); }
+  });
+}
+const SAFE_BACKUP_FILE = f => /^[\w.-]+\.sql\.gz$/.test(String(f || ''));
+const SCRATCH_DB = 'earningpay_restore_check';
+
+app.post("/api/admin/backups/verify", requireMainAdmin, async (req, res) => {
+  try {
+    const file = String(req.body?.file || '');
+    if (!SAFE_BACKUP_FILE(file)) return res.status(400).json({ error: 'Invalid backup file name.' });
+    const full = path.join(BACKUP_DIR, file);
+    if (!fs.existsSync(full)) return res.status(404).json({ error: 'Backup not found.' });
+    let expected = ''; try { expected = fs.readFileSync(full + '.sha256', 'utf8').trim(); } catch (e) {}
+    const actual = sha256File(full);
+    const checksumOk = !!expected && expected === actual;
+    let importOk = false, counts = {}, error = '';
+    try {
+      await importDumpToScratch(file, SCRATCH_DB);
+      importOk = true;
+      const conn = await mysql.createConnection({
+        host: process.env.DB_HOST || '127.0.0.1', port: Number(process.env.DB_PORT || 3306),
+        user: process.env.DB_USER || 'root', password: process.env.DB_PASSWORD || '',
+        database: SCRATCH_DB, decimalNumbers: true
+      });
+      for (const t of ['users', 'payments', 'withdrawals', 'referral_commissions']) { try { const [[r]] = await conn.query(`SELECT COUNT(*) c FROM \`${t}\``); counts[t] = num(r.c); } catch (e) { counts[t] = -1; } }
+      await conn.end();
+      const src = {};
+      for (const t of Object.keys(counts)) { try { const [[r]] = await pool.query(`SELECT COUNT(*) c FROM \`${t}\``); src[t] = num(r.c); } catch (e) { src[t] = -1; } }
+      counts.source = src;
+    } catch (e) { error = String(e.message || e).slice(0, 300); }
+    const adminUid = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
+    await logAdminAction({ adminUid, action: 'backup_verify', entity: 'backup', entityId: file, amount: 0, currency: 'INR', referenceId: actual.slice(0, 16), before: '{}', after: JSON.stringify({ checksumOk, importOk }), status: checksumOk && importOk ? 'success' : 'failed' }).catch(() => {});
+    res.json({ success: true, data: { file, checksumOk, importOk, counts, error, integrity: checksumOk && importOk } });
+  } catch (e) { res.status(500).json({ error: e.message || 'Verify failed.' }); }
+});
+app.post("/api/admin/backups/restore", requireMainAdmin, async (req, res) => {
+  try {
+    const file = String(req.body?.file || '');
+    if (!SAFE_BACKUP_FILE(file)) return res.status(400).json({ error: 'Invalid backup file name.' });
+    if (String(req.body?.confirm || '') !== 'RESTORE') return res.status(400).json({ error: "Type RESTORE in the confirm field to restore into the scratch database." });
+    const full = path.join(BACKUP_DIR, file);
+    if (!fs.existsSync(full)) return res.status(404).json({ error: 'Backup not found.' });
+    await importDumpToScratch(file, SCRATCH_DB);
+    const counts = {};
+    const conn = await mysql.createConnection({
+      host: process.env.DB_HOST || '127.0.0.1', port: Number(process.env.DB_PORT || 3306),
+      user: process.env.DB_USER || 'root', password: process.env.DB_PASSWORD || '',
+      database: SCRATCH_DB, decimalNumbers: true
+    });
+    const [[tcount]] = await conn.query('SELECT COUNT(*) c FROM information_schema.TABLES WHERE TABLE_SCHEMA=?', [SCRATCH_DB]);
+    for (const t of ['users', 'payments', 'withdrawals', 'referral_commissions', 'manual_deposits']) { try { const [[r]] = await conn.query(`SELECT COUNT(*) c FROM \`${t}\``); counts[t] = num(r.c); } catch (e) { counts[t] = -1; } }
+    await conn.end();
+    const adminUid = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
+    await logAdminAction({ adminUid, action: 'backup_restore_scratch', entity: 'backup', entityId: file, amount: 0, currency: 'INR', referenceId: SCRATCH_DB, before: '{}', after: JSON.stringify(counts), status: 'success' }).catch(() => {});
+    res.json({ success: true, data: { file, restoredInto: SCRATCH_DB, tables: num(tcount.c), counts,
+      note: 'Restore SCRATCH database me hua — production DB (earningpay_local) ko kabhi overwrite nahi kiya. Production recovery ke liye Backups tab ki recovery instructions dekhein.' } });
+  } catch (e) { res.status(500).json({ error: 'Restore failed: ' + (e.message || e) }); }
+});
+app.get("/api/admin/backups/download", requireMainAdmin, async (req, res) => {
+  try {
+    const file = String(req.query?.file || '');
+    if (!SAFE_BACKUP_FILE(file)) return res.status(400).json({ error: 'Invalid backup file name.' });
+    const full = path.join(BACKUP_DIR, file);
+    if (!fs.existsSync(full)) return res.status(404).json({ error: 'Backup not found.' });
+    res.download(full);
+  } catch (e) { res.status(500).json({ error: e.message || 'Download failed.' }); }
+});
+// Automatic backups: hourly check; runs at most once per 24h when enabled.
+let autoBackupRunning = false;
+const autoBackupTimer = setInterval(async () => {
+  if (autoBackupRunning) return;
+  try {
+    if (!(await systemToggleEnabled('auto_backup'))) return;
+    autoBackupRunning = true;
+    let newest = 0;
+    if (fs.existsSync(BACKUP_DIR)) for (const f of fs.readdirSync(BACKUP_DIR)) if (f.endsWith('.sql.gz')) newest = Math.max(newest, fs.statSync(path.join(BACKUP_DIR, f)).mtimeMs);
+    if (Date.now() - newest > 24 * 3600 * 1000) await createBackup('auto_backup', 'auto');
+  } catch (e) { console.error('auto backup:', e.message || e); }
+  finally { autoBackupRunning = false; }
+}, 60 * 60 * 1000);
+try { if (autoBackupTimer && typeof autoBackupTimer.unref === 'function') autoBackupTimer.unref(); } catch (e) {}
+// -----------------------------------------------------------------------------
     app.listen(PORT,HOST,()=>console.log(`EarningPay Node.js + MySQL server running at http://${HOST}:${PORT}`));
   }catch(e){
     console.error("Unable to start EarningPay server:",e);

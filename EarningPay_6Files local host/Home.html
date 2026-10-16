@@ -1486,6 +1486,64 @@
     setPersistence(){return Promise.resolve();},
     signOut(){currentUser=null;localStorage.removeItem(AUTH_KEY);notify();return Promise.resolve();}
   };
+  /*
+   * REALTIME: Server-Sent Events -> instant refetch of active listeners.
+   * The existing 2s polling in Ref.on() stays as the fallback refresh, so a
+   * dropped stream (network loss, server restart, expired token) never leaves
+   * stale figures on screen. Events only trigger re-reads of authoritative
+   * data through the existing listener `run()` functions — no event payload
+   * is ever rendered directly.
+   */
+  (function(){
+    if (typeof EventSource === 'undefined') return;
+    var sse = null, pending = null, retryTimer = null, retryDelay = 1000, currentToken = null;
+    function readToken(){
+      try { var s = JSON.parse(localStorage.getItem(AUTH_KEY) || 'null'); return s && s.token ? String(s.token) : null; }
+      catch (e) { return null; }
+    }
+    function refetchAll(){
+      // Debounce so bursts (one settlement emits several events) collapse
+      // into a single authoritative re-read per listener.
+      if (pending) return;
+      pending = setTimeout(function(){
+        pending = null;
+        for (var ent of listeners.values()) { try { ent.run(); } catch (e) { console.error(e); } }
+      }, 150);
+    }
+    function closeStream(){ try { if (sse) { sse.close(); sse = null; } } catch (e) {} }
+    function scheduleReconnect(){
+      if (retryTimer) return;
+      retryTimer = setTimeout(function(){ retryTimer = null; connect(); }, retryDelay);
+      retryDelay = Math.min(retryDelay * 2, 30000); // capped exponential backoff
+    }
+    function connect(){
+      var t = readToken();
+      currentToken = t;
+      if (!t) { closeStream(); return; }          // logged out: no stream
+      closeStream();
+      try {
+        sse = new EventSource(ROOT_API + '/realtime/stream?token=' + encodeURIComponent(t));
+      } catch (e) { scheduleReconnect(); return; }
+      sse.onopen = function(){ retryDelay = 1000; if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; } };
+      sse.onmessage = function(ev){
+        var data; try { data = JSON.parse(ev.data); } catch (e) { return; }
+        if (!data || !data.type || data.type === 'connected') return;
+        refetchAll();
+      };
+      sse.onerror = function(){ closeStream(); scheduleReconnect(); };
+    }
+    // Reconnect when the session changes (login/logout) or connectivity
+    // returns. Skip when the token is unchanged so one session never holds
+    // two live streams open.
+    auth.onAuthStateChanged(function(){ if (readToken() !== currentToken) connect(); });
+    window.addEventListener('online', function(){ refetchAll(); connect(); });
+    document.addEventListener('visibilitychange', function(){
+      if (document.hidden) return;
+      refetchAll(); // refresh possibly stale data on return
+      if (!sse || sse.readyState === EventSource.CLOSED) connect();
+    });
+    connect();
+  })();
   async function createUserWithEmailAndPassword(a,email,password){
     const d=await authRegister(email,password);currentUser=userFrom(d);
     localStorage.setItem(AUTH_KEY,JSON.stringify(currentUser));notify();return {user:currentUser};
@@ -1823,7 +1881,29 @@
              PLATFORM HIGHLIGHTS
              ====================================================== -->
 
-        <div class="platform-highlights">
+        <!-- ============ SPIN & WIN — visible only while Main Admin has it enabled ============ -->
+<section id="ep-spin-card" style="display:none;margin:26px auto;max-width:560px;padding:18px;border-radius:18px;background:linear-gradient(135deg,rgba(10,22,60,.95),rgba(26,10,58,.95));border:1px solid rgba(212,175,55,.45);box-shadow:0 14px 40px rgba(0,0,0,.55),0 0 34px rgba(106,27,255,.18);position:relative;overflow:hidden">
+  <div style="position:absolute;top:0;bottom:0;left:-40%;width:40%;background:linear-gradient(115deg,transparent,rgba(255,255,255,.06),transparent);animation:epShineSweep 4.5s linear infinite;pointer-events:none"></div>
+  <div style="display:flex;align-items:center;gap:16px">
+    <div id="ep-spin-mini" style="width:78px;height:78px;border-radius:50%;flex:0 0 auto;border:3px solid #D4AF37;background:conic-gradient(#1677FF 0deg 120deg,#20D6A3 120deg 240deg,#6A1BFF 240deg 360deg);box-shadow:0 0 18px rgba(212,175,55,.35);position:relative;animation:epMiniWobble 3.2s ease-in-out infinite">
+      <div style="position:absolute;top:-10px;left:50%;transform:translateX(-50%);width:0;height:0;border-left:7px solid transparent;border-right:7px solid transparent;border-top:11px solid #F3E5AB"></div>
+      <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#F3E5AB;font-size:20px">★</div>
+    </div>
+    <div style="flex:1;min-width:0">
+      <div style="font-family:Cinzel,serif;font-size:11px;letter-spacing:.35em;color:#D4AF37;font-weight:700">SPIN &amp; WIN</div>
+      <div style="color:#F5F7FF;font-size:17px;font-weight:800;margin-top:2px">Daily Lucky Wheel</div>
+      <div id="ep-spin-teaser" style="color:#AAB8D6;font-size:11px;margin-top:3px">Spin the daily wheel and win instant cash prizes!</div>
+      <span id="ep-spin-badge" style="display:inline-block;margin-top:8px;font-size:10px;font-weight:700;color:#03152B;background:linear-gradient(135deg,#D4AF37,#F3E5AB);border-radius:99px;padding:3px 10px">LOADING…</span>
+    </div>
+    <button id="ep-spin-cta" onclick="epOpenSpin()" style="border:0;border-radius:12px;padding:12px 16px;background:linear-gradient(135deg,#1677FF,#6A1BFF);color:#fff;font-weight:800;font-size:12px;cursor:pointer;box-shadow:0 8px 22px rgba(22,119,255,.35);white-space:nowrap">SPIN →</button>
+  </div>
+</section>
+<style>
+@keyframes epShineSweep{0%{transform:translateX(0)}100%{transform:translateX(350%)}}
+@keyframes epMiniWobble{0%,100%{transform:rotate(0)}50%{transform:rotate(10deg)}}
+</style>
+
+<div class="platform-highlights">
 
             <div class="highlights-heading">
 
@@ -2108,6 +2188,27 @@
 
     </div>
 
+
+    <!-- ==========================================================
+         SPIN & WIN OVERLAY (opened from the Home spin card)
+         ========================================================== -->
+
+    <div id="epSpinOverlay" class="modal" style="display:none;position:fixed;inset:0;z-index:20000;background:rgba(2,6,20,.82);backdrop-filter:blur(6px);align-items:center;justify-content:center">
+        <div style="width:min(92vw,380px);border-radius:22px;padding:22px 18px;background:linear-gradient(160deg,#0A1638,#150A38);border:1px solid rgba(212,175,55,.5);box-shadow:0 30px 80px rgba(0,0,0,.7),0 0 50px rgba(106,27,255,.25);position:relative;text-align:center">
+            <span onclick="epCloseSpin()" style="position:absolute;top:10px;right:16px;cursor:pointer;color:#8898b8;font-size:22px;line-height:1">&times;</span>
+            <div style="font-family:Cinzel,serif;letter-spacing:.3em;font-size:11px;color:#D4AF37;font-weight:700">SPIN &amp; WIN</div>
+            <div style="position:relative;width:270px;height:270px;margin:16px auto 6px">
+                <div style="position:absolute;inset:-12px;border-radius:50%;background:radial-gradient(circle,rgba(212,175,55,.22),transparent 68%);pointer-events:none"></div>
+                <div id="ep-spin-wheel" style="width:270px;height:270px;border-radius:50%;border:5px solid #D4AF37;box-shadow:0 0 26px rgba(212,175,55,.4),inset 0 0 22px rgba(0,0,0,.5);transition:transform 5s cubic-bezier(.12,.61,.27,1);background:#06122e;overflow:hidden"></div>
+                <div style="position:absolute;top:-13px;left:50%;transform:translateX(-50%);z-index:5;width:0;height:0;border-left:12px solid transparent;border-right:12px solid transparent;border-top:20px solid #F3E5AB;filter:drop-shadow(0 2px 4px rgba(0,0,0,.6))"></div>
+                <div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:4;width:58px;height:58px;border-radius:50%;background:linear-gradient(135deg,#D4AF37,#8a6b1d);border:3px solid #F3E5AB;display:flex;align-items:center;justify-content:center;color:#150A38;font-size:22px;box-shadow:0 4px 14px rgba(0,0,0,.5)">★</div>
+            </div>
+            <div id="ep-spin-wheel-info" style="font-size:11px;color:#AAB8D6;min-height:16px">Loading…</div>
+            <button id="ep-spin-wheel-btn" onclick="epDoSpin()" disabled style="margin-top:10px;width:100%;border:0;border-radius:14px;padding:14px;background:linear-gradient(135deg,#1677FF,#6A1BFF);color:#fff;font-weight:900;font-size:14px;letter-spacing:.08em;cursor:pointer;box-shadow:0 10px 26px rgba(22,119,255,.4)">SPIN NOW</button>
+            <div id="ep-spin-wheel-result" style="margin-top:12px;min-height:46px;border-radius:14px;padding:10px;font-size:13px;color:#F3E5AB;background:rgba(3,11,42,.55);border:1px solid rgba(22,75,155,.5);display:flex;align-items:center;justify-content:center"></div>
+            <div style="margin-top:8px;font-size:9px;color:#7182A8">Server decides the winner — prizes are credited to your balance instantly.</div>
+        </div>
+    </div>
 
     <!-- ==========================================================
          WITHDRAWAL MODAL
@@ -2962,6 +3063,8 @@
          * ==========================================================
          */
 
+        // DEPRECATED — intentionally unused (see initFirebaseData listener).
+        // Kept for reference only: the backend now owns the earnings rollover.
         async function checkAndRolloverEarnings(user, data) {
 
             if (!user || !data) {
@@ -3179,10 +3282,15 @@
                         );
 
 
-                        checkAndRolloverEarnings(
-                            user,
-                            data
-                        );
+                        // Daily/monthly earnings rollover is authoritative in
+                        // the backend (sarver.js maintains today_earning_date
+                        // and monthly_earning_month on the users table on every
+                        // read and commission). The legacy client-side rollover
+                        // wrote only Firebase-era keys (lastresetdate,
+                        // earningmonth, todayearning, ...) that no longer exist
+                        // as DB columns, so every snapshot silently re-fired it
+                        // -> constant no-op writes + broadcast storm. Removed;
+                        // no financial value was ever affected by those writes.
 
                     };
 
@@ -3258,6 +3366,29 @@
 
                                     const notif =
                                         data[key];
+
+                                    // Visibility: broadcast rows (user_id
+                                    // empty) plus THIS user's own rows only.
+                                    // Other users' personal notifications
+                                    // (e.g. withdrawal updates) never render
+                                    // here, and Android-channel-only rows
+                                    // stay off the website. Shared (legacy
+                                    // 'announcement') and website rows show.
+                                    const rowUser = String(notif.user_id || notif.userId || '').trim();
+                                    const rowType = String(notif.type || notif.channel || '').toLowerCase();
+                                    if (rowType === 'android') {
+                                        return;
+                                    }
+                                    if (rowUser) {
+                                        let myId = '';
+                                        try {
+                                            const sAuth = JSON.parse(localStorage.getItem('earningpay_local_auth') || 'null');
+                                            myId = String((sAuth && (sAuth.uid || sAuth.authUid)) || '').toUpperCase();
+                                        } catch (eAuth) {}
+                                        if (!myId || rowUser.toUpperCase() !== myId) {
+                                            return;
+                                        }
+                                    }
 
 
                                     const title =
@@ -5148,17 +5279,18 @@
          * LIVE FEEDS — CONFIGURABLE: DEMO vs REAL
          * ==========================================================
          * EP_FEED_MODE = 'demo'
-         *   SIMULATED activity for UI demonstration (badges/notices
-         *   removed from the UI by request) — the site's original
-         *   Math.random() demo feed, restored and isolated.
-         *   Client-side only: demo entries are NEVER written to MySQL,
-         *   balances, commissions, payment/withdrawal history or
-         *   platform statistics, and never trigger commissions.
+         *   SIMULATED activity for UI display (no badges/notices or any
+         *   demo indicators in the UI by request) — client-side only:
+         *   demo entries are NEVER written to MySQL, balances,
+         *   commissions, payment/withdrawal history or platform
+         *   statistics, and never trigger commissions.
          *   Refresh: withdrawals 5s, deposits 8s; newest on top;
-         *   exactly 5 entries per list; distinct masked suffixes;
-         *   +91 rows use INR (withdrawals strictly ₹1,000-10,000,
-         *   deposits only ₹100/₹200), other codes use USDT
-         *   (withdrawals strictly $10-500, deposits only $10/$20).
+         *   6 withdrawal rows / 5 deposit rows (the ORIGINAL layout from
+         *   the first shipped Home.html, commit ff08f49); distinct
+         *   masked suffixes; +91 rows use INR (withdrawals
+         *   (rand*45+5)*100 = ₹500-4,900, deposits only ₹100/₹200),
+         *   other codes use USDT (withdrawals rand*90+10 = $10-99,
+         *   deposits only $10/$20) — the ORIGINAL amount rules.
          * EP_FEED_MODE = 'real'
          *   Genuine database records from GET /api/home/live-feed —
          *   completed withdrawals and settled deposits only, phones
@@ -5166,10 +5298,13 @@
          * ==========================================================
          */
 
-        // Live deployment runs the GENUINE database-backed feed: only real,
-        // successful transactions are ever displayed (no auto-generated rows).
-        // The demo branch above stays available behind this switch.
-        const EP_FEED_MODE = 'real';
+        // Display mode: the SIMULATED activity feed with the ORIGINAL
+        // shipped layout and amount rules (restored from the first
+        // Home.html, commit ff08f49: 6 withdrawal rows / 5 deposit rows,
+        // original INR/USDT ranges). Client-side display only — never
+        // recorded anywhere. The genuine database-backed branch ('real')
+        // stays available behind this same switch.
+        const EP_FEED_MODE = 'demo';
 
         // ---- DEMO MODE (simulated activity — never recorded anywhere) ----
         const demoIndianPrefixes = [
@@ -5179,8 +5314,7 @@
 
         const demoIntlPrefixes = [
             '+1 202***', '+44 79***', '+971 50***', '+65 91***',
-            '+61 41***', '+81 90***', '+234 80***', '+880 17***',
-            '+977 98***', '+94 77***'
+            '+61 41***', '+81 90***'
         ];
 
         function demoRow(list, kind) {
@@ -5195,17 +5329,18 @@
                 if (list.some(x => x.code === code && x.num === num)) continue;
                 let amount;
                 if (kind === 'withdrawals') {
-                    // Indian (+91): INR strictly between 1,000 and 10,000.
-                    // International: USDT strictly between 10 and 500.
+                    // ORIGINAL rules (recovered from commit ff08f49):
+                    // Indian (+91): (rand*45+5)*100 = ₹500-4,900 INR.
+                    // International: rand*90+10 = $10-99 USDT.
                     amount = isIndian
-                        ? '₹' + ((Math.floor(Math.random() * 89) + 11) * 100)
-                            .toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-                        : '$' + (Math.floor(Math.random() * 489) + 11).toFixed(2) + ' USDT';
+                        ? '₹' + ((Math.floor(Math.random() * 45) + 5) * 100).toFixed(2)
+                        : '$' + (Math.floor(Math.random() * 90) + 10).toFixed(2) + ' USDT';
                 } else {
-                    // Indian (+91): only ₹100 or ₹200. International: only $10 or $20 USDT.
+                    // ORIGINAL rules: Indian (+91) only ₹100 or ₹200;
+                    // international only $10 or $20 USDT.
                     amount = isIndian
-                        ? '₹' + [100, 200][Math.floor(Math.random() * 2)].toFixed(2)
-                        : '$' + [10, 20][Math.floor(Math.random() * 2)].toFixed(2) + ' USDT';
+                        ? '₹' + (Math.random() > 0.5 ? 100 : 200).toFixed(2)
+                        : '$' + (Math.random() > 0.5 ? 10 : 20).toFixed(2) + ' USDT';
                 }
                 return { code: code, num: num, amount: amount, time: 'Just now', isInr: isIndian };
             }
@@ -5216,8 +5351,9 @@
             const list = kind === 'withdrawals' ? liveWithdrawalsList : liveDepositsList;
             const row = demoRow(list, kind);
             if (!row) return;
+            const cap = kind === 'withdrawals' ? 6 : 5; // ORIGINAL: 6 withdrawals / 5 deposits
             list.unshift(row);                       // newest on top
-            while (list.length > 5) list.pop();      // max 5 visible
+            while (list.length > cap) list.pop();    // exact rows per section
             if (kind === 'withdrawals') renderWithdrawals();
             else renderDeposits();
         }
@@ -5346,8 +5482,9 @@
 
         if (EP_FEED_MODE === 'demo') {
             // Simulated activity — client-side only, never recorded anywhere.
-            // Exactly 5 entries per list at all times.
-            for (let i = 0; i < 5; i++) addDemoEntry('withdrawals');
+            // Exactly 6 withdrawal rows and 5 deposit rows at all times
+            // (the ORIGINAL shipped counts).
+            for (let i = 0; i < 6; i++) addDemoEntry('withdrawals');
             for (let i = 0; i < 5; i++) addDemoEntry('deposits');
             setInterval(() => addDemoEntry('withdrawals'), 5000);
             setInterval(() => addDemoEntry('deposits'), 8000);
@@ -5410,5 +5547,136 @@
         </div>
     </div>
 
-</body>
-</html>
+    <script>
+    /* Support links come from the SAME authoritative support_settings row the
+       Admin Panel edits (public read-only endpoint). Built-in defaults stay in
+       the markup, so a failed fetch never breaks the page. */
+    (function(){
+      function applySupport(s){
+        var digits = String(s.whatsappSupport||'').replace(/\D/g,'');
+        var wc = String(s.whatsappChannel||'');
+        var ts = String(s.telegramSupport||'');
+        var tc = String(s.telegramChannel||'');
+        if (digits) document.querySelectorAll('a[href*="wa.me/"]').forEach(function(a){ a.href = 'https://wa.me/' + digits; });
+        var el;
+        if ((el = document.getElementById('support-whatsapp')) && digits) el.href = 'https://wa.me/' + digits;
+        if ((el = document.getElementById('support-whatsapp-channel')) && wc) el.href = wc;
+        if ((el = document.getElementById('support-telegram')) && ts) el.href = ts;
+        if ((el = document.getElementById('support-telegram-channel')) && tc) el.href = tc;
+        document.querySelectorAll('a[href*="whatsapp.com/channel/"]').forEach(function(a){ if (wc) a.href = wc; });
+        document.querySelectorAll('a[href*="t.me/"]').forEach(function(a){
+          var t = (a.textContent||'').toLowerCase();
+          if (t.indexOf('channel') >= 0) { if (tc) a.href = tc; }
+          else if (ts) a.href = ts;
+        });
+      }
+      function load(){
+        fetch((window.EP_API_BASE || 'http://localhost:3000') + '/api/support-settings')
+          .then(function(r){ return r.json(); })
+          .then(function(d){ if (d && d.data) applySupport(d.data); })
+          .catch(function(){});
+      }
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', load); else load();
+    })();    </script>
+
+<script>
+// ---------- Spin & Win (Home) — server-driven, admin ON/OFF + Lock aware ----------
+(function(){
+  var EP=(window.EP_API_BASE||'http://localhost:3000')+'/api';
+  function tok(){ try{ var s=JSON.parse(localStorage.getItem('earningpay_local_auth')||'null'); return (s&&s.token)||''; }catch(e){ return ''; } }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function api(path,opt){
+    var o=Object.assign({headers:{}},opt||{});
+    o.headers=Object.assign({'Content-Type':'application/json'},o.headers);
+    var t=tok(); if(t) o.headers.Authorization='Bearer '+t;
+    return fetch(EP+path,o).then(function(res){
+      return res.json().catch(function(){ return {}; }).then(function(d){
+        if(!res.ok){ var err=new Error(d.error||('HTTP '+res.status)); err.status=res.status; throw err; }
+        return d;
+      });
+    });
+  }
+  var state=null, rotation=0, busy=false;
+
+  function polar(cx,cy,r,deg){ var a=(deg-90)*Math.PI/180; return [cx+r*Math.cos(a), cy+r*Math.sin(a)]; }
+  function buildWheel(segs){
+    var el=document.getElementById('ep-spin-wheel'); if(!el) return;
+    var C=135, R=130, n=Math.max(1,segs.length), step=360/n;
+    var parts=['<svg viewBox="0 0 270 270" width="100%" height="100%" style="display:block">'];
+    for(var i=0;i<n;i++){
+      var a0=i*step, a1=(i+1)*step;
+      var p0=polar(C,C,R,a0), p1=polar(C,C,R,a1);
+      var col=String(segs[i].color||['#1677FF','#20D6A3','#6A1BFF'][i%3]);
+      parts.push('<path d="M '+C+' '+C+' L '+p0[0].toFixed(2)+' '+p0[1].toFixed(2)+' A '+R+' '+R+' 0 0 1 '+p1[0].toFixed(2)+' '+p1[1].toFixed(2)+' Z" fill="'+esc(col)+'" stroke="#030B2A" stroke-width="2"/>');
+      var mid=a0+step/2, lp=polar(C,C,R*0.60,mid);
+      var rot=mid<180? mid-90 : mid+90;
+      parts.push('<text x="'+lp[0].toFixed(1)+'" y="'+lp[1].toFixed(1)+'" fill="#FFFFFF" font-size="10.5" font-weight="700" text-anchor="middle" transform="rotate('+rot.toFixed(1)+' '+lp[0].toFixed(1)+' '+lp[1].toFixed(1)+')">'+esc(String(segs[i].label||'').slice(0,14))+'</text>');
+    }
+    parts.push('</svg>');
+    el.innerHTML=parts.join('');
+  }
+  function render(){
+    var s=state||{};
+    var card=document.getElementById('ep-spin-card');
+    if(card){
+      if(s.enabled){
+        card.style.display='block';
+        var teaser=document.getElementById('ep-spin-teaser');
+        var badge=document.getElementById('ep-spin-badge');
+        var cta=document.getElementById('ep-spin-cta');
+        if(teaser) teaser.textContent=s.locked?'Wheel is temporarily locked — spin jaldi restart hoga!':'Spin the daily wheel and win instant cash prizes!';
+        if(badge) badge.textContent=s.locked?'LOCKED — COMING SOON':(s.remaining>0?(s.remaining+' FREE SPIN'+(s.remaining>1?'S':'')+' TODAY'):'COME BACK TOMORROW');
+        if(cta){ cta.disabled=!!s.locked; cta.style.opacity=s.locked?0.55:1; }
+      } else { card.style.display='none'; }
+    }
+    var segs=s.segments||[];
+    if(segs.length) buildWheel(segs);
+    var info=document.getElementById('ep-spin-wheel-info');
+    if(info){
+      info.textContent=!s.enabled?'Spin & Win is currently closed.'
+        :s.locked?'Locked by administration — spinning is paused.'
+        :(segs.length?(s.remaining+' of '+s.dailyLimit+' spins left today'):'No prizes configured yet.');
+    }
+    var btn=document.getElementById('ep-spin-wheel-btn');
+    if(btn){
+      var can=!!(s.enabled&&!s.locked&&s.remaining>0&&segs.length);
+      btn.disabled=!can;
+      btn.textContent=!s.enabled?'CLOSED':(s.locked?'LOCKED':(s.remaining>0?'SPIN NOW':'COME BACK TOMORROW'));
+    }
+  }
+  function refresh(){ api('/spin/state').then(function(d){ state=(d&&d.data)||{}; render(); }).catch(function(){}); }
+  window.epOpenSpin=function(){
+    var ov=document.getElementById('epSpinOverlay'); if(!ov) return;
+    ov.style.display='flex';
+    var result=document.getElementById('ep-spin-wheel-result'); if(result) result.innerHTML='';
+    refresh();
+  };
+  window.epCloseSpin=function(){ var ov=document.getElementById('epSpinOverlay'); if(ov) ov.style.display='none'; };
+  window.epDoSpin=function(){
+    if(busy) return; busy=true;
+    var btn=document.getElementById('ep-spin-wheel-btn'), result=document.getElementById('ep-spin-wheel-result');
+    if(btn) btn.disabled=true; if(result) result.innerHTML='';
+    api('/spin/spin',{method:'POST'}).then(function(d){
+      var seg=(d&&d.data&&d.data.segment)||{};
+      var wheel=document.getElementById('ep-spin-wheel');
+      var segs=(state&&state.segments)||[];
+      var idx=-1; for(var i=0;i<segs.length;i++){ if(Number(segs[i].id)===Number(seg.id)){ idx=i; break; } }
+      var step=360/Math.max(1,segs.length||1);
+      var target=360*5+((idx>=0)?(360-(idx*step+step/2)):0);
+      rotation=(rotation-(rotation%360))+target;
+      if(wheel) wheel.style.transform='rotate('+rotation+'deg)';
+      var prize=Number(seg.prizeInr)||0;
+      if(result){
+        result.innerHTML=prize>0
+          ? '<div><div style="font-size:16px;font-weight:900;color:#20D6A3">\ud83c\udf89 YOU WON \u20b9'+prize.toFixed(2)+'!</div><div style="font-size:10px;color:#AAB8D6;margin-top:2px">'+esc(seg.label)+' credited to your balance</div></div>'
+          : '<div><div style="font-size:14px;font-weight:800;color:#F3E5AB">'+esc(seg.label||'Better luck next time')+'</div><div style="font-size:10px;color:#AAB8D6;margin-top:2px">Try again tomorrow!</div></div>';
+      }
+      state=state||{}; state.remaining=Math.max(0,(d&&d.data)?d.data.remaining:0);
+      render();
+    }).catch(function(e){ if(result) result.innerHTML='<div style="color:#ff8fa3;font-size:12px">'+esc(e.message||e)+'</div>'; if(btn) btn.disabled=false; })
+      .then(function(){ busy=false; });
+  };
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',refresh); else refresh();
+})();
+</script>
+</body></html>
