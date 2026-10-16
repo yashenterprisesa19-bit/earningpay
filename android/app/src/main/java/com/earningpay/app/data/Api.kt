@@ -124,6 +124,20 @@ object Api {
     suspend fun agentApply(payload: JSONObject, token: String): JSONObject =
         post("/api/agent/apply", payload, token)
 
+    /**
+     * GET /api/packages — the ADMIN-MANAGED package catalog. The website's
+     * Product page reads the same endpoint, so both frontends always show the
+     * same rows; the app falls back to its built-in list when unreachable.
+     */
+    suspend fun packages(): JSONObject = get("/api/packages")
+
+    /**
+     * GET /api/support-settings — authoritative support/contact links (public,
+     * read-only). The Admin Panel edits the same row, so a support change made
+     * there reaches every screen without an app update.
+     */
+    suspend fun supportSettings(): JSONObject = get("/api/support-settings")
+
     /** POST /api/agent/status — approved capacity, today's target/achievement,
      *  salary eligibility and salary history from the EXISTING salary rules. */
     suspend fun agentStatus(token: String): JSONObject =
@@ -132,6 +146,62 @@ object Api {
     /** PUT /api/local/node?path=users/<uid> — own profile only (server enforces ownership). */
     suspend fun writeOwnUser(uid: String, value: JSONObject, token: String): JSONObject =
         request2("PUT", "/api/local/node?path=" + java.net.URLEncoder.encode("users/$uid", "UTF-8"), value, token)
+
+    // ---------------- real-time updates (existing backend SSE stream) ----------------
+
+    @Volatile
+    private var realtimeConn: HttpURLConnection? = null
+
+    /**
+     * Closes the active SSE connection (logout / ViewModel clear) so the
+     * blocking read exits immediately instead of waiting for its timeout.
+     */
+    fun closeRealtime() {
+        realtimeConn?.let { c -> try { c.disconnect() } catch (e: Exception) { } }
+        realtimeConn = null
+    }
+
+    /**
+     * GET /api/realtime/stream — the EXISTING backend Server-Sent Events
+     * stream the admin panel already uses. Reads events until the connection
+     * drops or [isActive] returns false, calling [onEvent] with each event's
+     * JSON payload (including the server's own 'connected' and heartbeat
+     * framing, which callers may ignore). Returns normally when the stream
+     * ends so the caller can reconnect with its own backoff. The stream is a
+     * notification only — every consumer re-fetches authoritative data from
+     * the normal API; no financial value is ever taken from an event.
+     */
+    suspend fun realtimeEvents(
+        token: String,
+        isActive: () -> Boolean,
+        onEvent: (JSONObject) -> Unit
+    ) = withContext(Dispatchers.IO) {
+        var conn: HttpURLConnection? = null
+        try {
+            conn = (URL(
+                baseUrl + "/api/realtime/stream?token=" +
+                    java.net.URLEncoder.encode(token, "UTF-8")
+            ).openConnection() as HttpURLConnection)
+            realtimeConn = conn
+            conn.connectTimeout = 10_000
+            // The server heartbeats every 20s, so a live stream never hits
+            // this; it only bounds how long a cancelled job can stay blocked.
+            conn.readTimeout = 90_000
+            conn.setRequestProperty("Accept", "text/event-stream")
+            conn.inputStream.bufferedReader().use { reader ->
+                var line: String? = null
+                while (isActive() && reader.readLine().also { line = it } != null) {
+                    val l = line ?: continue
+                    if (!l.startsWith("data:")) continue
+                    try { onEvent(JSONObject(l.removePrefix("data:").trim())) }
+                    catch (e: Exception) { /* malformed event ignored */ }
+                }
+            }
+        } finally {
+            try { conn?.disconnect() } catch (e: Exception) { }
+            if (realtimeConn === conn) realtimeConn = null
+        }
+    }
 
     private suspend fun request2(method: String, path: String, value: JSONObject, token: String?): JSONObject =
         withContext(Dispatchers.IO) {

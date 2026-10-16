@@ -15,7 +15,8 @@ const ADMIN_CREDS = (() => {
   catch (e) { return { email: process.env.EP_ADMIN_EMAIL || '', password: process.env.EP_ADMIN_PASSWORD || '' }; }
 })();
 
-const BASE = process.env.BASE || 'http://127.0.0.1:3000';
+import { ensureServer, dbConfig } from './.e2e_env.mjs';
+const BASE = process.env.BASE || await ensureServer();
 const ts = Date.now();
 let pass = 0, fail = 0;
 const failures = [];
@@ -36,9 +37,7 @@ async function j(method, url, body, token) {
   return { status: r.status, d };
 }
 
-const db = await mysql.createConnection({
-  host: '127.0.0.1', user: 'root', database: 'earningpay_local', decimalNumbers: true
-});
+const db = await mysql.createConnection(dbConfig());
 async function one(sql, p = []) { const [r] = await db.query(sql, p); return r[0]; }
 async function all(sql, p = []) { const [r] = await db.query(sql, p); return r; }
 
@@ -108,7 +107,18 @@ let tokA2;
 console.log('== 5. Mobile OTP login (new TEST-mode endpoints, APK contract)');
 let tokOTP;
 {
-  let r = await j('POST', '/api/auth/otp/request', { phone: '9999999999', countryCode: '+91' });
+  // Pick a phone that is genuinely unknown RIGHT NOW: earlier suites (p0
+  // security) register 9999999999 on every run, so a hardcoded "unknown"
+  // phone makes this check non-idempotent. The contract under test is
+  // unchanged: OTP request for an unknown phone must 404.
+  let unknownPhone = null;
+  for (let i = 0; i < 50 && !unknownPhone; i++) {
+    const cand = '9' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0');
+    const hit = await one('SELECT uid FROM users WHERE phone=? LIMIT 1', [cand]);
+    if (!hit) unknownPhone = cand;
+  }
+  if (!unknownPhone) throw new Error('Could not find an unused phone number for the unknown-phone OTP check.');
+  let r = await j('POST', '/api/auth/otp/request', { phone: unknownPhone, countryCode: '+91' });
   check(r.status === 404, 'OTP for unknown phone -> 404', r.status);
 
   r = await j('POST', '/api/auth/otp/request', { phone: phoneA, countryCode: '+91' });

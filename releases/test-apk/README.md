@@ -1,16 +1,69 @@
-# EarningPay Android TEST APK — v1.2.0 (current)
+# EarningPay Android TEST APK — v1.4.0 (current)
 
 | Field | Value |
 | --- | --- |
-| APK version | 1.2.0 (versionCode 4) |
+| APK version | 1.4.0 (versionCode 6) |
 | Build type | **TEST build** — debug-signed, not for Play Store |
-| Build date | 2026-10-10 |
+| Build date | 2026-10-12 |
 | Package | `com.earningpay.app` |
 | Min / target SDK | Android 8.0 (API 26) / API 34 |
-| File | `EarningPay-TEST-v1.2.0.apk` (17,454,851 bytes ≈ 16.6 MB) |
-| SHA-256 | `f79daa69917c60d78e45558d71a660c846802587425cf0daad62a5d268b947a9` |
+| File | `EarningPay-TEST-v1.4.0.apk` (17,471,239 bytes ≈ 16.7 MB) |
+| SHA-256 | `b40593b982fb98d9e83234fb2a6afeacd8e613ed921c5bc874bf13481f16f612` |
 
-## What's new in v1.2.0 (2026-10-10)
+## What's new in v1.4.0 (2026-10-12)
+
+- **Admin-managed package catalog** — Product and Purchase now read the
+  authoritative `GET /api/packages` rows (the exact catalog the Admin Panel
+  → Packages tab edits) instead of a bundled list, so a price, name or
+  availability change made in the panel reaches the app on its next
+  refresh. The bundled list remains only as the offline/error fallback.
+  The purchase, settlement, commission and course-delivery rules are
+  untouched — the app submits the same payment payload it always did.
+- **Support contacts from the backend** — Settings now renders the
+  WhatsApp / WhatsApp-channel / Telegram / Telegram-channel links from the
+  public `GET /api/support-settings` row the Admin Panel edits, so support
+  changes propagate to the app without a new APK and no support number is
+  hardcoded in the app.
+- Verified: `assembleDebug` **BUILD SUCCESSFUL**; `output-metadata.json`
+  reports versionCode 6 / versionName 1.4.0; dex strings contain
+  `TEST-v1.4.0` and zero stale `TEST-v1.3.0`; Android endpoint-contract
+  suite 99/99; full regression battery green (admin-panel API 65, admin
+  browser 64, master 116, final1/2/3 68/43/78, homefeed 65, pages 41,
+  admin 89, admin-login 20, netlify-admin 35, phone 64, country 35,
+  browser phone/pages/sse 30/7/14, Android contract 99).
+
+## What's new in v1.3.0 (2026-10-12)
+
+- **Real-time updates** — the app now listens to the SAME backend
+  Server-Sent Events stream the website and Admin Panel use
+  (`GET /api/realtime/stream`). A confirmed database change (registration,
+  package settlement, commission, withdrawal request/approval/rejection/
+  completion, team/status changes, notifications) triggers a debounced
+  re-fetch of authoritative data within ~150 ms instead of waiting for the
+  next periodic refresh.
+- **Reliability first** — events are only a notification: no figure is ever
+  taken from an event payload; the app always re-reads the API. Duplicate or
+  burst events collapse into one refresh. A dropped stream reconnects with
+  capped exponential backoff (1s → 30s max), the connectivity observer
+  restarts the stream the moment the network returns, and the existing
+  periodic refresh stays as a fallback so a dead stream can never leave
+  stale figures on screen.
+- **Website parity** — Home.html received the same wiring (instant
+  listener refetch on event + unchanged 2s fallback polling), verified
+  end-to-end in a real headless Chrome: a real `user.created` broadcast
+  produced immediate authoritative re-reads, and a simulated connection
+  drop re-handshaked through the backoff path (14/14 checks).
+- **Loop fix** — removed the legacy client-side earnings rollover that
+  wrote Firebase-era keys no longer present as DB columns; those writes
+  were silently discarded yet re-fired on every snapshot, causing a
+  constant no-op write/broadcast storm. The backend remains the sole owner
+  of daily/monthly earnings rollover. No financial value was ever affected.
+- Verified: `assembleDebug` green, dex contains the `realtime/stream`
+  client and the `TEST-v1.3.0` label; regression battery green (21 backend/
+  frontend suites + 3 real-browser suites, 0 failures) including
+  `.e2e_android.mjs` 99/99 and `.e2e_master.mjs` 116/116.
+
+## What's new in v1.2.0 (2026-10-10) (previous)
 
 - **Live offline handling** — a connectivity observer watches the network
   the whole session: the moment the internet drops, the app flips to its
@@ -82,7 +135,7 @@
 
 1. Copy the APK to an Android device (Android 8.0+).
 2. Open the file and allow installation from unknown sources when prompted,
-   **or** install via adb: `adb install EarningPay-TEST-v1.2.0.apk`
+   **or** install via adb: `adb install EarningPay-TEST-v1.3.0.apk`
 3. Open **EarningPay**, register a new account (or use the test login below).
 
 ## Test login information (test environment only)

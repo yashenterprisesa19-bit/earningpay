@@ -1,5 +1,6 @@
 package com.earningpay.app.screens
 
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -72,7 +73,10 @@ import java.util.Locale
 @Composable
 fun PurchaseScreen(app: AppState, packageIndex: Int, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
-    val (name, amount, type) = PACKAGES.getOrElse(packageIndex) { PACKAGES[0] }
+    // Resolve against the SAME catalog the Products screen displayed
+    // (admin-managed when reachable, built-in fallback otherwise).
+    val catalog = app.catalog.ifEmpty { PACKAGES }
+    val (name, amount, type) = catalog.getOrElse(packageIndex) { catalog.firstOrNull() ?: PACKAGES[0] }
     var busy by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -934,6 +938,47 @@ fun SettingsScreen(app: AppState, onBack: () -> Unit) {
         }
         Spacer(Modifier.height(16.dp))
 
+        SectionHeader("SUPPORT & CONTACT")
+        EpCard {
+            Column {
+                // Authoritative links from /api/support-settings — the SAME
+                // row the Admin Panel edits. Built-in defaults stay as the
+                // offline fallback, matching the website's markup.
+                val waNumber = (app.support["whatsappSupport"] ?: "819056050721")
+                    .replace(Regex("[^0-9]"), "")
+                val links = listOf(
+                    "WhatsApp Support" to "https://wa.me/$waNumber",
+                    "WhatsApp Channel" to (app.support["whatsappChannel"] ?: "https://whatsapp.com/channel/0029Vb83jtg42Dch8OMtEi2z"),
+                    "Telegram Support" to (app.support["telegramSupport"] ?: "https://t.me/EarningPayService1"),
+                    "Telegram Channel" to (app.support["telegramChannel"] ?: "https://t.me/EarningPay20")
+                )
+                links.forEach { (label, url) ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                try {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                } catch (e: Exception) {
+                                    Toast.makeText(context, "No app available to open this link.", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                            .padding(vertical = 10.dp)
+                    ) {
+                        Text(label, color = EpColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text("Open ›", color = EpColors.Sky, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "These links follow the same support settings the Admin Panel manages — updates appear here automatically.",
+                    color = EpColors.TextMuted, fontSize = 10.sp
+                )
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+
         SectionHeader("BACKEND (TEST)")
         EpCard {
             Column {
@@ -961,7 +1006,7 @@ fun SettingsScreen(app: AppState, onBack: () -> Unit) {
                 Spacer(Modifier.height(4.dp))
                 Row {
                     Text("Build", color = EpColors.TextMuted, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                    Text("TEST — no production secrets", color = EpColors.Warning, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text("TEST — " + com.earningpay.app.BuildConfig.BUILD_LABEL, color = EpColors.Warning, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.height(4.dp))
                 Row {

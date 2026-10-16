@@ -1,7 +1,8 @@
 // Repro: Withdrawal modal tab selection + submission in a real browser context (jsdom).
 import { loadPage } from './.e2e_browser.mjs';
 
-const BASE = process.env.BASE || 'https://3000-igwkj7pc1u9wwjdrajyjm.e2b.app';
+import { ensureServer } from './.e2e_env.mjs';
+const BASE = process.env.BASE || await ensureServer();
 const ts = Date.now();
 const email = `wdrepro${ts}@test.local`;
 

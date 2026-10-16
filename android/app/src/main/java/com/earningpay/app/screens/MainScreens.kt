@@ -464,7 +464,10 @@ fun ProductScreen(app: AppState, current: String, onNavigate: (String) -> Unit) 
             EpTopBar("Products")
             Text("Choose a package — prices and rules are handled by the backend.", color = EpColors.TextMuted, fontSize = 13.sp)
             Spacer(Modifier.height(8.dp))
-            PACKAGES.forEachIndexed { index, (name, amount, type) ->
+            // Admin-managed catalog when reachable (same rows the website
+            // shows); the built-in list is the offline fallback.
+            val catalog = app.catalog.ifEmpty { PACKAGES }
+            catalog.forEachIndexed { index, (name, amount, type) ->
                 val shape = RoundedCornerShape(20.dp)
                 Column(
                     modifier = Modifier

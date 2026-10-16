@@ -1,4 +1,5 @@
-const BASE = process.env.BASE || "https://3000-igwkj7pc1u9wwjdrajyjm.e2b.app";
+import { ensureServer } from './.e2e_env.mjs';
+const BASE = process.env.BASE || await ensureServer();
 let pass = 0, fail = 0;
 function check(cond, label, detail) {
   if (cond) { pass++; console.log("PASS  " + label); }

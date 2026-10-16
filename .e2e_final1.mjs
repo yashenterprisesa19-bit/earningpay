@@ -9,7 +9,8 @@
 import { loadPage, textOf } from './.e2e_browser.mjs';
 import mysql from 'mysql2/promise';
 
-const BASE = process.env.BASE || 'https://3000-igwkj7pc1u9wwjdrajyjm.e2b.app';
+import { ensureServer, dbConfig } from './.e2e_env.mjs';
+const BASE = process.env.BASE || await ensureServer();
 const ts = Date.now();
 let pass = 0, fail = 0;
 function check(cond, label, extra) {
@@ -17,7 +18,7 @@ function check(cond, label, extra) {
   else { fail++; console.log('FAIL  ' + label + (extra !== undefined ? '  ' + JSON.stringify(extra) : '')); }
 }
 
-const db = await mysql.createConnection({ host: '127.0.0.1', user: 'root', database: 'earningpay_local', decimalNumbers: true });
+const db = await mysql.createConnection(dbConfig());
 async function one(sql, p = []) { const [r] = await db.query(sql, p); return r[0]; }
 async function all(sql, p = []) { const [r] = await db.query(sql, p); return r; }
 

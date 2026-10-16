@@ -1,7 +1,8 @@
 // Reproduce the reported browser bugs against the live preview (before fixes).
 import { loadPage, textOf, bodyHas } from './.e2e_browser.mjs';
 
-const BASE = process.env.BASE || 'https://3000-igwkj7pc1u9wwjdrajyjm.e2b.app';
+import { ensureServer } from './.e2e_env.mjs';
+const BASE = process.env.BASE || await ensureServer();
 const ts = Date.now();
 
 async function j(method, url, body, token) {

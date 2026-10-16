@@ -4889,18 +4889,18 @@ app.get("/api/admin/rupayx/payout-status", requireMainAdmin, async (req, res) =>
   }
 });
 
-// ---- WALLET BALANCE (documented: GET /api/wallet-balance) ---------------
-// Main Admin only — merchant funds info, never exposed to normal users.
+// ---- WALLET BALANCE — NOT DOCUMENTED, DELIBERATELY NOT IMPLEMENTED ------
+// The official documentation (https://rupayex.net/documentation, re-read for
+// this update) documents create-order, order-status, create-payout and
+// payout-status ONLY. No wallet-balance endpoint is published, so calling a
+// guessed /api/wallet-balance path would invent provider behaviour. Per the
+// master prompt ("the wallet-balance endpoint has NOT been verified — do not
+// invent or rely on one") this route reports the gap instead of faking a
+// balance. Main Admin only: it is merchant-funds information in principle.
 app.get("/api/admin/rupayx/wallet-balance", requireMainAdmin, async (req, res) => {
-  try {
-    const cfg = await rupayxGuard();
-    const gw = await rupayxCall(cfg, 'GET', '/wallet-balance');
-    res.json({ success: true, data: gw.data || {} });
-  } catch (e) {
-    if (e && e.expected) return res.status(Number(e.expected) > 100 ? Number(e.expected) : 400).json({ error: e.message });
-    console.error('rupayx wallet-balance', e && e.message ? e.message : e);
-    res.status(502).json({ error: 'Could not reach RuPayX wallet balance right now.' });
-  }
+  res.status(501).json({
+    error: 'Not available: RuPayX does not document a wallet-balance endpoint in the official documentation, so it cannot be verified or called safely. Merchant balance must be read from the RuPayX merchant dashboard.'
+  });
 });
 
 async function ensureManualDepositsTable() {

@@ -40,6 +40,8 @@ class AppState(app: Application) : AndroidViewModel(app) {
     private val connectivityManager =
         app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var realtimeJob: kotlinx.coroutines.Job? = null
+    @Volatile private var lastRealtimeRefreshAt = 0L
 
     var booted by mutableStateOf(false)
     var authorized by mutableStateOf(false)
@@ -50,6 +52,15 @@ class AppState(app: Application) : AndroidViewModel(app) {
     var user by mutableStateOf<JSONObject?>(null)
     var platform by mutableStateOf<JSONObject?>(null)
     var teamStats by mutableStateOf<JSONObject?>(null)
+    /**
+     * Admin-managed catalog from /api/packages (name, amount, currency) — the
+     * SAME rows the website Product page shows. Empty until loaded; screens
+     * fall back to the built-in list so an unreachable server never blanks
+     * the Products page.
+     */
+    var catalog by mutableStateOf<List<Triple<String, Double, String>>>(emptyList())
+    /** Authoritative support/contact links from /api/support-settings. */
+    var support by mutableStateOf<Map<String, String>>(emptyMap())
     var notifications by mutableStateOf<List<JSONObject>>(emptyList())
     var withdrawals by mutableStateOf<List<JSONObject>>(emptyList())
     var payments by mutableStateOf<List<JSONObject>>(emptyList())
@@ -89,7 +100,10 @@ class AppState(app: Application) : AndroidViewModel(app) {
             override fun onAvailable(network: Network) {
                 val wasOffline = offline
                 offline = false
-                if (wasOffline && session.hasSession()) refreshAll()
+                if (wasOffline && session.hasSession()) {
+                    refreshAll()
+                    startRealtime()
+                }
             }
 
             override fun onLost(network: Network) {
@@ -116,7 +130,68 @@ class AppState(app: Application) : AndroidViewModel(app) {
         networkCallback?.let {
             try { connectivityManager.unregisterNetworkCallback(it) } catch (e: Exception) { }
         }
+        realtimeJob?.cancel()
+        realtimeJob = null
+        Api.closeRealtime()
         super.onCleared()
+    }
+
+    // ---------------------------------------------------------------- real-time (SSE)
+
+    /**
+     * Subscribes to the EXISTING backend SSE stream (/api/realtime/stream,
+     * the same one the Admin Panel uses). The stream is only a NUDGE: every
+     * relevant event triggers a debounced re-fetch of authoritative data via
+     * refreshAll(), so no financial value is ever read from an event itself
+     * and duplicate events collapse into a single refresh. If the stream
+     * drops it reconnects with capped backoff, and the existing fallbacks
+     * (per-action refreshAll + connectivity-callback refresh) keep working
+     * while it is down.
+     */
+    private fun startRealtime() {
+        if (!session.hasSession()) return
+        realtimeJob?.cancel()
+        realtimeJob = viewModelScope.launch {
+            var backoffMs = 1_000L
+            while (true) {
+                if (!session.hasSession()) break
+                try {
+                    Api.realtimeEvents(
+                        token = session.token,
+                        isActive = { session.hasSession() }
+                    ) { event ->
+                        val type = event.optString("type")
+                        if (type.isBlank() || type == "connected") return@realtimeEvents
+                        // Debounce: bursts of events (e.g. several writes in
+                        // one settlement) cause ONE authoritative refresh.
+                        val now = System.currentTimeMillis()
+                        if (now - lastRealtimeRefreshAt < 1_500L) return@realtimeEvents
+                        lastRealtimeRefreshAt = now
+                        refreshAll()
+                    }
+                    // Stream ended cleanly (server closed / timeout): reconnect
+                    // quickly but not instantly.
+                    backoffMs = 1_000L
+                } catch (e: Exception) {
+                    // Offline or server unreachable: keep last genuine data,
+                    // retry with capped exponential backoff.
+                }
+                if (offline) {
+                    // While offline there is nothing to stream; the
+                    // connectivity callback restarts us on reconnect.
+                    break
+                }
+                delay(backoffMs)
+                backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
+            }
+        }
+    }
+
+    /** Stops the SSE subscription (logout / session end). */
+    private fun stopRealtime() {
+        realtimeJob?.cancel()
+        realtimeJob = null
+        Api.closeRealtime()
     }
 
     // ---------------------------------------------------------------- boot / session
@@ -133,6 +208,7 @@ class AppState(app: Application) : AndroidViewModel(app) {
                 Api.me(session.token)
                 authorized = true
                 refreshAll()
+                startRealtime()
             } catch (e: ApiException) {
                 if (e.status == 401 || e.status == 403) {
                     // Backend session invalid/expired — clear and require login.
@@ -148,6 +224,45 @@ class AppState(app: Application) : AndroidViewModel(app) {
             } finally {
                 booted = true
             }
+        }
+    }
+
+    /**
+     * Public, unauthenticated config: the package catalog and support links.
+     * Called from refreshAll (which the realtime stream also triggers), so an
+     * admin change reaches open apps without a restart. Failures keep the
+     * built-in fallbacks — never an error state for the user.
+     */
+    @Volatile private var loadingPublicConfig = false
+    fun loadPublicConfig() {
+        if (loadingPublicConfig) return
+        loadingPublicConfig = true
+        viewModelScope.launch {
+            try {
+                val rows = Api.packages().optJSONArray("data")
+                val out = ArrayList<Triple<String, Double, String>>()
+                if (rows != null) for (i in 0 until rows.length()) {
+                    val p = rows.optJSONObject(i) ?: continue
+                    if (jnum(p, "active", "enabled") != 1.0) continue
+                    val name = jstr(p, "name")
+                    val amount = jnum(p, "amount", "price", "packageAmount")
+                    val currency = jstr(p, "currency").ifBlank { "INR" }.uppercase()
+                    if (name.isNotBlank() && amount > 0) out.add(Triple(name, amount, currency))
+                }
+                if (out.isNotEmpty()) catalog = out
+            } catch (e: Exception) { /* keep built-in catalog */ }
+            try {
+                val d = Api.supportSettings().optJSONObject("data")
+                if (d != null) {
+                    val m = HashMap<String, String>()
+                    listOf("whatsappSupport", "whatsappChannel", "telegramSupport", "telegramChannel").forEach { k ->
+                        val v = d.optString(k).trim()
+                        if (v.isNotBlank()) m[k] = v
+                    }
+                    if (m.isNotEmpty()) support = m
+                }
+            } catch (e: Exception) { /* keep defaults */ }
+            loadingPublicConfig = false
         }
     }
 
@@ -179,6 +294,10 @@ class AppState(app: Application) : AndroidViewModel(app) {
                     if (!e.offline) throw e
                 }
 
+                // Public catalog + support links ride along with every refresh
+                // (realtime events included) so admin changes propagate live.
+                loadPublicConfig()
+
                 offline = false
                 errorMessage = null
             } catch (e: ApiException) {
@@ -203,6 +322,10 @@ class AppState(app: Application) : AndroidViewModel(app) {
         // notifications are not owner-scoped server-side; filter like the website does
         return out.filter { n ->
             val target = jstr(n, "user_id", "userId", "uid", "auth_id", "authUid")
+            // Channel rule: website-only admin announcements never render in
+            // the app (shared/legacy/system rows do — same as the website).
+            val channel = jstr(n, "type", "channel")
+            if (channel.equals("website", ignoreCase = true)) return@filter false
             if (out === notifications) true
             else target.isBlank() || target == session.uid || target == session.authUid ||
                 // other collections are already owner-scoped server-side; keep all their rows
@@ -326,10 +449,12 @@ class AppState(app: Application) : AndroidViewModel(app) {
         feedLoading = true
         feedError = null
         refreshAll()
+        startRealtime()
     }
 
     fun logout() {
         val token = session.token
+        stopRealtime()
         viewModelScope.launch {
             try { if (token.isNotBlank()) Api.logout(token) } catch (e: Exception) { /* best effort */ }
         }

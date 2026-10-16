@@ -1,7 +1,8 @@
 // E2E master test: registration -> login -> profile -> team referral hierarchy
 // -> package purchase -> commission -> earnings (date rollover) -> agent flow.
 // Covers STEPS 1-10 of the final master task.
-const BASE = process.env.BASE || "https://3000-igwkj7pc1u9wwjdrajyjm.e2b.app";
+import { ensureServer } from './.e2e_env.mjs';
+const BASE = process.env.BASE || await ensureServer();
 let pass = 0, fail = 0;
 const check = (c, l, d) => { if (c) { pass++; console.log("PASS  " + l); } else { fail++; console.log("FAIL  " + l + (d !== undefined ? "  -> " + JSON.stringify(d) : "")); } };
 async function api(path, opts = {}) {
@@ -34,7 +35,7 @@ async function main() {
     port: Number(process.env.DB_PORT || 3306),
     user: process.env.DB_USER || "root",
     password: process.env.DB_PASSWORD || "",
-    database: process.env.DB_NAME || "earningpay_local",
+    database: process.env.DB_NAME || "earningpay_test",
     connectionLimit: 2
   });
 

@@ -12,9 +12,9 @@ android {
         applicationId "com.earningpay.app"
         minSdk 26
         targetSdk 34
-        versionCode 4
-        versionName "1.2.0"
-        buildConfigField "String", "BUILD_LABEL", "\"TEST-v1.2.0\""
+        versionCode 6
+        versionName "1.4.0"
+        buildConfigField "String", "BUILD_LABEL", "\"TEST-v1.4.0\""
     }
 
     buildTypes {

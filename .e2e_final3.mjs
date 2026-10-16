@@ -17,7 +17,8 @@ const ADMIN_CREDS = (() => {
   catch (e) { return { email: process.env.EP_ADMIN_EMAIL || '', password: process.env.EP_ADMIN_PASSWORD || '' }; }
 })();
 
-const BASE = process.env.BASE || 'http://127.0.0.1:3000';
+import { ensureServer, dbConfig } from './.e2e_env.mjs';
+const BASE = process.env.BASE || await ensureServer();
 const ts = Date.now();
 let pass = 0, fail = 0;
 function check(cond, label, extra) {
@@ -26,7 +27,7 @@ function check(cond, label, extra) {
 }
 const waitMs = ms => new Promise(r => setTimeout(r, ms));
 
-const db = await mysql.createConnection({ host: '127.0.0.1', user: 'root', database: 'earningpay_local', decimalNumbers: true });
+const db = await mysql.createConnection(dbConfig());
 async function one(sql, p = []) { const [r] = await db.query(sql, p); return r[0]; }
 async function all(sql, p = []) { const [r] = await db.query(sql, p); return r; }
 

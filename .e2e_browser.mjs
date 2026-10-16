@@ -4,8 +4,10 @@
 // deferred classic scripts (they contain no imports), matching browser timing.
 // jsdom lives outside the repo (installed in /tmp/uitest) so the project deps are untouched.
 import { JSDOM } from '/tmp/uitest/node_modules/jsdom/lib/api.js';
+import { ensureServer } from './.e2e_env.mjs';
 
-const BASE = process.env.BASE || 'https://3000-igwkj7pc1u9wwjdrajyjm.e2b.app';
+// Pages execute against the ISOLATED test server unless BASE is explicit.
+const BASE = process.env.BASE || await ensureServer();
 const DIR = process.env.PAGES_DIR || (process.cwd() + '/EarningPay_6Files local host');
 import fs from 'fs';
 

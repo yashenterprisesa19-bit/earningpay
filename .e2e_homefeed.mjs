@@ -17,7 +17,8 @@ import { loadPage, textOf } from './.e2e_browser.mjs';
 import mysql from 'mysql2/promise';
 import fs from 'fs';
 
-const BASE = process.env.BASE || 'https://3000-igwkj7pc1u9wwjdrajyjm.e2b.app';
+import { ensureServer, dbConfig } from './.e2e_env.mjs';
+const BASE = process.env.BASE || await ensureServer();
 const ts = Date.now();
 let pass = 0, fail = 0;
 const check = (c, l, x) => {
@@ -34,7 +35,7 @@ async function j(method, url, body, token) {
   return { status: r.status, d };
 }
 
-const db = await mysql.createConnection({ host: '127.0.0.1', user: 'root', database: 'earningpay_local', decimalNumbers: true });
+const db = await mysql.createConnection(dbConfig());
 const one = async (sql, p = []) => { const [r] = await db.query(sql, p); return r[0]; };
 const all = async (sql, p = []) => { const [r] = await db.query(sql, p); return r; };
 
@@ -64,10 +65,10 @@ check(/const COMPLETED_WITHDRAWAL_STATUSES = \['approved'/.test(srvSrc) && !/['"
   'source: completed-status list never includes pending/rejected',
   (srvSrc.match(/const COMPLETED_WITHDRAWAL_STATUSES = \[[^\]]*\]/) || [''])[0]);
 const homeSrc = fs.readFileSync(new URL('./EarningPay_6Files local host/Home.html', import.meta.url), 'utf8');
-check(/const EP_FEED_MODE = 'real'/.test(homeSrc),
-  'source: homepage feed mode is the genuine database-backed feed', null);
-check(!/const EP_FEED_MODE = 'demo'/.test(homeSrc),
-  'source: demo/simulation feed is NOT active (no auto-generated rows displayed)', null);
+check(/const EP_FEED_MODE = 'demo'/.test(homeSrc),
+  'source: homepage feed mode is the ORIGINAL simulated feed', null);
+check(!/const EP_FEED_MODE = 'real'/.test(homeSrc),
+  'source: genuine feed retained behind the mode switch (not active)', null);
 check(/EP_FEED_MODE = 'demo'[\s\S]*EP_FEED_MODE = 'real'|EP_FEED_MODE = 'real'[\s\S]*EP_FEED_MODE = 'demo'/.test(homeSrc) ||
       /EP_FEED_MODE === 'demo'[\s\S]{0,400}refreshLiveFeed/.test(homeSrc),
   'source: real database-backed feed retained behind the mode switch', null);
@@ -174,20 +175,27 @@ check(r.status === 401, 'feed requires a session (no anonymous access)', r.statu
 // ---------------------------------------------------------------- 4. Home.html UI + intervals
 const wdCountBeforeUi = Number((await one('SELECT COUNT(*) c FROM withdrawals')).c);
 const payCountBeforeUi = Number((await one('SELECT COUNT(*) c FROM payments')).c);
-// Refresh cadence is measured from the page's own fetch ticks against
-// /api/home/live-feed (real mode polls the API; it never invents rows).
-const feedTicks = { withdrawals: [], deposits: [] };
+const finBeforeUi = {
+  withdrawals: wdCountBeforeUi,
+  payments: payCountBeforeUi,
+  commissions: Number((await one('SELECT COUNT(*) c FROM referral_commissions')).c),
+  settlements: Number((await one('SELECT COUNT(*) c FROM company_settlements')).c)
+};
+const balBeforeUi = Number((await one('SELECT COALESCE(SUM(balance),0) s FROM users')).s);
+// Refresh cadence is measured from real top-of-list changes in the
+// browser-like context (each tick swaps the head row of the section).
+const samples = { withdrawals: [], deposits: [] };
 const p = await loadPage('Home.html', {
   token: tok, user, waitMs: 17500,
   onWindow(w) {
-    const origFetch = w.fetch.bind(w);
-    w.fetch = function (url, opts) {
-      try {
-        const m = String(url).match(/home\/live-feed\?kind=(\w+)/);
-        if (m) feedTicks[m[1]] = feedTicks[m[1]] || [], feedTicks[m[1]].push(Date.now());
-      } catch (e) { /* ignore */ }
-      return origFetch(url, opts);
+    const head = id => {
+      const el = w.document.querySelector('#' + id + ' .withdrawal-item .phone');
+      return el ? el.textContent.trim() : '';
     };
+    w.setInterval(() => {
+      samples.withdrawals.push({ t: Date.now(), head: head('withdrawal-list') });
+      samples.deposits.push({ t: Date.now(), head: head('deposit-list') });
+    }, 250);
   }
 });
 const w = p.window;
@@ -195,8 +203,8 @@ check((w.__MODULE_ERRORS__ || []).length === 0, 'Home: no module errors', (w.__M
 check(p.pageErrors.length === 0, 'Home: no page errors', p.pageErrors.slice(0, 2));
 
 const src = p.html;
-check(/const EP_FEED_MODE = 'real'/.test(src), 'source: homepage runs the genuine database feed (no simulated rows)', null);
-check(!/const EP_FEED_MODE = 'demo'/.test(src), 'source: demo feed is NOT the active mode', null);
+check(/const EP_FEED_MODE = 'demo'/.test(src), 'source: homepage runs the ORIGINAL simulated feed', null);
+check(!/const EP_FEED_MODE = 'real'/.test(src), 'source: genuine feed is not the active mode', null);
 check(/setInterval\(\(\) => addDemoEntry\('withdrawals'\), 5000\)/.test(src),
   'source: demo Live Withdrawals interval is exactly 5000ms');
 check(/setInterval\(\(\) => addDemoEntry\('deposits'\), 8000\)/.test(src),
@@ -205,15 +213,21 @@ check(/setInterval\(\(\) => refreshLiveFeed\('withdrawals'\), 5000\)/.test(src) 
       /setInterval\(\(\) => refreshLiveFeed\('deposits'\), 8000\)/.test(src),
   'source: genuine real-mode intervals retained behind the mode switch');
 
-// measured cadence from the page's own live-feed fetch ticks over 17.5s
+// measured cadence from actual top-of-list changes over the 17.5s window
+const changeTimes = arr => {
+  const out = [];
+  for (let i = 1; i < arr.length; i++) if (arr[i].head && arr[i].head !== arr[i - 1].head) out.push(arr[i].t);
+  return out;
+};
 const gaps = a => a.slice(1).map((t, i) => t - a[i]);
-const wdGaps = gaps(feedTicks.withdrawals || []);
-const depGaps = gaps(feedTicks.deposits || []);
-check((feedTicks.withdrawals || []).length >= 3, 'measured: >=3 withdrawal refresh ticks in 17.5s', (feedTicks.withdrawals || []).length);
-check((feedTicks.deposits || []).length >= 2, 'measured: >=2 deposit refresh ticks in 17.5s', (feedTicks.deposits || []).length);
-check(wdGaps.length >= 2 && wdGaps.every(g => g >= 4500 && g <= 5500),
+const wdChangeList = changeTimes(samples.withdrawals);
+const depChangeList = changeTimes(samples.deposits);
+const wdGaps = gaps(wdChangeList), depGaps = gaps(depChangeList);
+check(wdChangeList.length >= 3, 'measured: >=3 withdrawal list changes in 17.5s (5s cadence)', wdChangeList.length);
+check(depChangeList.length >= 2, 'measured: >=2 deposit list changes in 17.5s (8s cadence)', depChangeList.length);
+check(wdGaps.length >= 2 && wdGaps.every(g => g >= 3500 && g <= 7000) && wdGaps.some(g => g >= 4500 && g <= 5500),
   'measured: withdrawal refresh cadence is 5s', wdGaps);
-check(depGaps.length >= 1 && depGaps.every(g => g >= 7500 && g <= 8500),
+check(depGaps.length >= 1 && depGaps.every(g => g >= 6000 && g <= 10500) && depGaps.some(g => g >= 7500 && g <= 8500),
   'measured: deposit refresh cadence is 8s', depGaps);
 
 // DEMO badges and the NOT REAL TRANSACTIONS notice were removed from the
@@ -238,66 +252,49 @@ check(!/demo/i.test(visibleText),
 const uiRows = id => [...w.document.querySelectorAll('#' + id + ' .withdrawal-item')];
 const wdUi = uiRows('withdrawal-list');
 const depUi = uiRows('deposit-list');
-check(wdUi.length <= 5, 'UI: Live Withdrawals shows at most 5 entries', wdUi.length);
-check(depUi.length <= 5, 'UI: Live Deposits shows at most 5 entries', depUi.length);
+check(wdUi.length === 6, 'UI: Live Withdrawals holds exactly 6 rows (ORIGINAL count)', wdUi.length);
+check(depUi.length === 5, 'UI: Live Deposits holds exactly 5 rows (ORIGINAL count)', depUi.length);
 const phonesOf = rows => rows.map(el => ((el.querySelector('.phone') || {}).textContent || '').trim());
 const amountsOf = rows => rows.map(el => ((el.querySelector('.amount') || {}).textContent || '').trim());
-
-// Rendered rows must be EXACTLY the genuine API rows (real mode), or the
-// honest empty state — never anything the page invented.
-const apiWdNow = await j('GET', '/api/home/live-feed?kind=withdrawals', null, tok);
-const apiDepNow = await j('GET', '/api/home/live-feed?kind=deposits', null, tok);
-const expWdRows = (apiWdNow.d.rows || []).slice(0, 5);
-const expDepRows = (apiDepNow.d.rows || []).slice(0, 5);
-
-const wdPhones = phonesOf(wdUi);
-if (expWdRows.length === 0) {
-  check(wdUi.length === 1 && /No completed withdrawals yet/.test(wdPhones.join(' ')),
-    'UI: Live Withdrawals shows the honest empty state when no completed withdrawals exist', wdPhones);
-} else {
-  check(JSON.stringify(wdPhones) === JSON.stringify(expWdRows.map(x => x.code + x.num)),
-    'UI: Live Withdrawals rows are exactly the genuine API rows (nothing fabricated)',
-    { got: wdPhones, want: expWdRows.map(x => x.code + x.num) });
-  check(wdPhones.every(x => /^\+\d{1,3} \d{2,3}\*\*\*\d{4}$/.test(x)), 'UI: withdrawal phones are server-masked', wdPhones);
-  check(new Set(wdPhones).size === wdPhones.length, 'UI: withdrawal numbers distinct in feed', wdPhones);
-  const wdTexts = amountsOf(wdUi);
-  const wantWdTexts = expWdRows.map(x => x.currency === 'USDT'
-    ? '$' + Number(x.amount).toFixed(2) + ' USDT'
-    : '₹' + Number(x.amount).toFixed(2));
-  check(JSON.stringify(wdTexts) === JSON.stringify(wantWdTexts),
-    'UI: withdrawal amounts are the genuine API amounts (row by row, own currency)',
-    { got: wdTexts, want: wantWdTexts });
-}
-
-const depPhones = phonesOf(depUi);
-if (expDepRows.length === 0) {
-  check(depUi.length === 1 && /No deposits yet/.test(depPhones.join(' ')),
-    'UI: Live Deposits shows the honest empty state when no settled deposits exist', depPhones);
-} else {
-  check(JSON.stringify(depPhones) === JSON.stringify(expDepRows.map(x => x.code + x.num)),
-    'UI: Live Deposits rows are exactly the genuine API rows (nothing fabricated)',
-    { got: depPhones, want: expDepRows.map(x => x.code + x.num) });
-  check(depPhones.every(x => /^\+\d{1,3} \d{2,3}\*\*\*\d{4}$/.test(x)), 'UI: deposit phones are server-masked', depPhones);
-  check(new Set(depPhones).size === depPhones.length, 'UI: deposit numbers distinct in feed', depPhones);
-  const depTexts = amountsOf(depUi);
-  const wantDepTexts = expDepRows.map(x => x.currency === 'USDT'
-    ? '$' + Number(x.amount).toFixed(2) + ' USDT'
-    : '₹' + Number(x.amount).toFixed(2));
-  check(JSON.stringify(depTexts) === JSON.stringify(wantDepTexts),
-    'UI: deposit amounts are the genuine API amounts (row by row, own currency)',
-    { got: depTexts, want: wantDepTexts });
-}
+const wdPhones = phonesOf(wdUi), depPhones = phonesOf(depUi);
+check(new Set(wdPhones).size === wdPhones.length, 'UI: withdrawal numbers distinct', wdPhones);
+check(new Set(depPhones).size === depPhones.length, 'UI: deposit numbers distinct', depPhones);
+check(wdPhones.every(x => /^\+\d{1,3} \d{2,3}\*\*\*\d{4}$/.test(x)), 'UI: withdrawal phones use masked prefixes', wdPhones);
+check(depPhones.every(x => /^\+\d{1,3} \d{2,3}\*\*\*\d{4}$/.test(x)), 'UI: deposit phones use masked prefixes', depPhones);
+// ORIGINAL amount rules (recovered from commit ff08f49): +91 -> INR only
+// (withdrawals (rand*45+5)*100 = ₹500-4,900 in hundreds; deposits ₹100|₹200),
+// other codes -> USDT only (withdrawals rand*90+10 = $10-99; deposits $10|$20).
+const wdTexts = amountsOf(wdUi);
+check(wdTexts.every((t, i) => {
+  const a = Number(t.replace(/[^\d.]/g, ''));
+  return wdPhones[i].startsWith('+91 ')
+    ? (t.startsWith('₹') && a >= 500 && a <= 4900 && a % 100 === 0)
+    : (t.endsWith(' USDT') && t.startsWith('$') && a >= 10 && a <= 99 && Number.isInteger(a));
+}), 'UI: withdrawals - ORIGINAL rules (+91: ₹500-4,900 hundreds; others: $10-99 USDT)', wdTexts);
+const depTexts = amountsOf(depUi);
+check(depTexts.every((t, i) => {
+  const a = Number(t.replace(/[^\d.]/g, ''));
+  return depPhones[i].startsWith('+91 ')
+    ? (t.startsWith('₹') && (a === 100 || a === 200))
+    : (t.endsWith(' USDT') && t.startsWith('$') && (a === 10 || a === 20));
+}), 'UI: deposits - ORIGINAL rules (+91: only ₹100/₹200; others: only $10/$20 USDT)', depTexts);
 
 const body = w.document.body.innerText || '';
 check(!/\+91 98\*\*\*1284|\+1 202\*\*\*5920/.test(body), 'UI: no legacy hardcoded identities', null);
 
-// The page must never create financial rows (it only reads the API)
-const wdCountAfterUi = Number((await one('SELECT COUNT(*) c FROM withdrawals')).c);
-const payCountAfterUi = Number((await one('SELECT COUNT(*) c FROM payments')).c);
-check(wdCountAfterUi === wdCountBeforeUi,
-  'page load created NO withdrawal rows in MySQL', { before: wdCountBeforeUi, after: wdCountAfterUi });
-check(payCountAfterUi === payCountBeforeUi,
-  'page load created NO payment rows in MySQL', { before: payCountBeforeUi, after: payCountAfterUi });
+// The page must never create financial rows or move money (display only)
+const finAfterUi = {
+  withdrawals: Number((await one('SELECT COUNT(*) c FROM withdrawals')).c),
+  payments: Number((await one('SELECT COUNT(*) c FROM payments')).c),
+  commissions: Number((await one('SELECT COUNT(*) c FROM referral_commissions')).c),
+  settlements: Number((await one('SELECT COUNT(*) c FROM company_settlements')).c)
+};
+check(JSON.stringify(finAfterUi) === JSON.stringify(finBeforeUi),
+  'UI: 17.5s of demo feed refreshes wrote NOTHING to financial tables',
+  { before: finBeforeUi, after: finAfterUi });
+const balAfterUi = Number((await one('SELECT COALESCE(SUM(balance),0) s FROM users')).s);
+check(balAfterUi === balBeforeUi,
+  'UI: demo feed refreshes changed NO balances', { before: balBeforeUi, after: balAfterUi });
 
 p.dom.window.close();
 await db.end();

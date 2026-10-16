@@ -592,6 +592,121 @@
             });
         };
 
+        // ---------------------------------------------------------------------------
+        // PAYMENT OPTIONS: which methods the admin currently allows
+        // ---------------------------------------------------------------------------
+        const loadPaymentOptions = async function() {
+            try {
+                const apiBase = (window.EP_API_BASE || "http://localhost:3000").replace(/\/+$/, "");
+                const response = await fetch(apiBase + "/api/payment-options", { cache: "no-store" });
+                const payload = await response.json().catch(() => ({}));
+                if (response.ok && payload && Array.isArray(payload.data)) return payload.data;
+            } catch (error) {
+                console.warn("Payment options load failed:", error);
+            }
+            return null; // null = unknown (offline) -> keep the legacy checkout behaviour
+        };
+
+        const chooseCheckoutMethod = function(amountLabel) {
+            return new Promise(resolve => {
+                const overlay = document.createElement("div");
+                overlay.style.cssText = "position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:20px;";
+                const box = document.createElement("div");
+                box.style.cssText = "width:min(390px,100%);background:#fff;border-radius:14px;padding:24px;box-shadow:0 18px 50px rgba(0,0,0,.35);font-family:Arial,sans-serif;color:#111;";
+                box.innerHTML =
+                    '<div style="font-size:20px;font-weight:700;margin-bottom:6px;color:#003087;">Choose Payment Method</div>' +
+                    '<div style="font-size:13px;color:#555;margin-bottom:16px;">' + amountLabel + '</div>' +
+                    '<button id="chooseDemo" style="width:100%;border:0;border-radius:24px;padding:12px;background:#ffc439;color:#111;font-weight:700;font-size:15px;cursor:pointer;margin-bottom:10px;">Instant Checkout (Demo)</button>' +
+                    '<button id="chooseUsdt" style="width:100%;border:0;border-radius:24px;padding:12px;background:#26a17b;color:#fff;font-weight:700;font-size:15px;cursor:pointer;margin-bottom:6px;">USDT Transfer (TRC20)</button>' +
+                    '<button id="chooseCancel" style="width:100%;border:0;background:transparent;padding:10px;color:#003087;font-weight:600;cursor:pointer;">Cancel</button>';
+                overlay.appendChild(box);
+                document.body.appendChild(overlay);
+                const done = v => { overlay.remove(); resolve(v); };
+                box.querySelector("#chooseDemo").onclick = () => done("demo");
+                box.querySelector("#chooseUsdt").onclick = () => done("usdt");
+                box.querySelector("#chooseCancel").onclick = () => done("cancel");
+            });
+        };
+
+        const openUsdtManualCheckout = async function(packageName, amount, type) {
+            // Manual TRC20 transfer: show the admin's wallet address, then submit
+            // the transaction hash for admin review. The package is credited
+            // only after an admin approves the request from the Admin Panel.
+            const options = await loadPaymentOptions();
+            const usdtOpt = (options || []).find(o => o && o.method === "usdt_trc20") || {};
+            const address = String((usdtOpt.config || {}).usdtAddress || "").trim();
+            const amountLabel = type === "USDT"
+                ? (amount + " USDT")
+                : ("$" + (Number(amount) / 100) + " USDT");
+
+            if (!address) {
+                alert("Manual USDT deposits are not configured yet. Please contact support.");
+                return;
+            }
+
+            const overlay = document.createElement("div");
+            overlay.style.cssText = "position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:20px;";
+            const box = document.createElement("div");
+            box.style.cssText = "width:min(420px,100%);background:#fff;border-radius:14px;padding:24px;box-shadow:0 18px 50px rgba(0,0,0,.35);font-family:Arial,sans-serif;color:#111;";
+            box.innerHTML =
+                '<div style="font-size:22px;font-weight:700;margin-bottom:6px;color:#0B6B3A;">USDT Deposit (TRC20)</div>' +
+                '<div style="font-size:12px;color:#666;margin-bottom:14px;">Manual transfer — reviewed by an admin</div>' +
+                '<div style="border:1px solid #ddd;border-radius:10px;padding:14px;margin-bottom:14px;">' +
+                '<div style="font-weight:700;margin-bottom:6px;">' + packageName + '</div>' +
+                '<div style="font-size:15px;">Send: <b>' + amountLabel + '</b></div>' +
+                '<div style="font-size:13px;color:#444;margin-top:8px;word-break:break-all;">To (TRC20 only):<br><b id="usdtManualAddr">' + address + '</b></div>' +
+                '</div>' +
+                '<label style="font-size:12px;font-weight:700;display:block;margin-bottom:4px;">TRC20 Transaction Hash</label>' +
+                '<input id="usdtManualTx" type="text" placeholder="TRX... or 0x... transaction hash" style="width:100%;box-sizing:border-box;border:1px solid #ccc;border-radius:8px;padding:10px;font-size:13px;margin-bottom:12px;">' +
+                '<div style="font-size:11px;color:#666;margin-bottom:14px;line-height:1.45;">Your package is credited only AFTER the admin verifies this transfer on the TRON explorer. Keep this hash until your deposit is approved.</div>' +
+                '<button id="usdtManualSubmit" style="width:100%;border:0;border-radius:24px;padding:12px;background:#16a34a;color:#fff;font-weight:700;font-size:15px;cursor:pointer;">Submit for Review</button>' +
+                '<button id="usdtManualCancel" style="width:100%;border:0;background:transparent;padding:11px;margin-top:6px;color:#0B6B3A;font-weight:600;cursor:pointer;">Cancel</button>';
+            overlay.appendChild(box);
+            document.body.appendChild(overlay);
+
+            const close = () => overlay.remove();
+            box.querySelector("#usdtManualCancel").onclick = close;
+            box.querySelector("#usdtManualSubmit").onclick = async () => {
+                const txHash = String(box.querySelector("#usdtManualTx").value || "").trim();
+                if (txHash.length < 8) {
+                    alert("Please enter a valid TRC20 transaction hash.");
+                    return;
+                }
+                try {
+                    const apiBase = (window.EP_API_BASE || "http://localhost:3000").replace(/\/+$/, "");
+                    const savedAuth = getStoredAuthForSettlement();
+                    const token = savedAuth && savedAuth.token ? String(savedAuth.token).trim() : "";
+                    if (!token) {
+                        alert("Login required. Please login again.");
+                        return;
+                    }
+                    const response = await fetch(apiBase + "/api/callable/submitDepositRequest", {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/json",
+                            "Authorization": "Bearer " + token
+                        },
+                        body: JSON.stringify({
+                            data: {
+                                packageAmount: Number(amount),
+                                packageName,
+                                txHash,
+                                amountSent: Number(amount)
+                            }
+                        })
+                    });
+                    const result = await response.json().catch(() => ({}));
+                    if (!response.ok) {
+                        throw new Error(result.error || ("HTTP " + response.status));
+                    }
+                    close();
+                    alert("Deposit request submitted!\n\nYour package will be credited after the admin verifies your transfer.\nRequest ID: " + ((result.data && result.data.requestId) || ""));
+                } catch (error) {
+                    alert("Deposit request failed: " + (error && error.message || "unknown error"));
+                }
+            };
+        };
+
         window.buyPackage = async function(packageName, amount, type) {
             const storedAuth = getStoredAuthForSettlement();
             const token = storedAuth && storedAuth.token ? String(storedAuth.token).trim() : "";
@@ -607,6 +722,42 @@
 
             currentUser = await getAuthenticatedUser();
             if (!currentUser) currentUser = Object.assign({}, storedAuth, { token });
+
+            // PAYMENT OPTIONS: ask which methods the admin currently allows before
+            // opening any checkout. Offline/unknown (null) keeps the legacy demo
+            // checkout so a network blip never blocks purchases.
+            const payOptions = await loadPaymentOptions();
+            if (payOptions) {
+                const demoOpt = payOptions.find(o => o && o.method === "demo_checkout");
+                const usdtOpt = payOptions.find(o => o && o.method === "usdt_trc20");
+                const demoOn = !demoOpt || demoOpt.enabled !== false;
+                const usdtOn = !!(usdtOpt && usdtOpt.enabled);
+
+                if (type === "USDT" && usdtOn) {
+                    if (demoOn) {
+                        // Both enabled (independent switches) — let the user pick.
+                        const choice = await chooseCheckoutMethod(amount + " USDT");
+                        if (choice === "cancel") return;
+                        if (choice === "usdt") {
+                            await openUsdtManualCheckout(packageName, amount, type);
+                            return;
+                        }
+                        // "demo" falls through to the instant checkout below.
+                    } else {
+                        await openUsdtManualCheckout(packageName, amount, type);
+                        return;
+                    }
+                }
+
+                if (!demoOn) {
+                    if (usdtOn) {
+                        alert("INR online checkout is currently unavailable. Please buy the USDT package instead, or contact support.");
+                    } else {
+                        alert("Payments are temporarily unavailable. Please try again later or contact support.");
+                    }
+                    return;
+                }
+            }
 
             await openPayPalDemoCheckout(packageName, amount, type);
         };
@@ -1153,7 +1304,7 @@
         </div>
 
         <div class="packages-grid">
-            <div class="package-card">
+            <div class="package-card" data-pkg-code="starter-inr">
                 <div class="package-info">
                     <div class="package-icon-box">
                         <i class="fas fa-coins"></i>
@@ -1169,7 +1320,7 @@
                 </div>
             </div>
 
-            <div class="package-card">
+            <div class="package-card" data-pkg-code="basic-inr">
                 <div class="package-info">
                     <div class="package-icon-box">
                         <i class="fas fa-gem"></i>
@@ -1191,7 +1342,7 @@
         </div>
 
         <div class="packages-grid">
-            <div class="package-card">
+            <div class="package-card" data-pkg-code="starter-usdt">
                 <div class="package-info">
                     <div class="package-icon-box">
                         <i class="fas fa-wallet"></i>
@@ -1207,7 +1358,7 @@
                 </div>
             </div>
 
-            <div class="package-card">
+            <div class="package-card" data-pkg-code="pro-usdt">
                 <div class="package-info">
                     <div class="package-icon-box">
                         <i class="fas fa-crown"></i>
@@ -1294,6 +1445,164 @@
         };
         setTimeout(run,400);
       }catch(e){console.warn("Pending purchase resume skipped:",e);}
+    })();
+    </script>
+    <script>
+    /* Admin-managed catalog: rebind the package cards above to the
+       authoritative /api/packages rows (Admin Panel > Packages) so routine
+       name/price/availability changes reach this page without editing source.
+       The static markup stays as the offline fallback; the cards keep their
+       existing design — only text/onclick/hiding is updated. */
+    (function(){
+      function fmtPrice(cur, amount){
+        cur = String(cur || 'INR').toUpperCase();
+        var n = Number(amount) || 0;
+        return cur === 'USDT' ? ('$' + n.toFixed(2) + ' USDT') : ('₹' + n.toFixed(2));
+      }
+      function esc(s){ return String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'"); }
+      function wire(card, row){
+        var cur = String(row.currency || 'INR').toUpperCase();
+        var name = String(row.name || '');
+        var amount = Number(row.amount) || 0;
+        var nameEl = card.querySelector('.name');
+        var priceEl = card.querySelector('.price');
+        var badge = card.querySelector('.commission-badge');
+        var btn = card.querySelector('.btn-buy');
+        if (nameEl) nameEl.textContent = name;
+        if (priceEl) priceEl.textContent = fmtPrice(cur, amount);
+        if (badge) badge.textContent = Math.round((Number(row.commission_rate) || 0) * 100) + '% Comm.';
+        // Keep the exact legacy single-quoted inline format the existing
+        // markup (and regression suites) use: buyPackage('Name', 100, 'INR')
+        if (btn) btn.setAttribute('onclick', "buyPackage('" + esc(name) + "', " + amount + ", '" + esc(cur) + "')");
+        card.setAttribute('data-pkg-code', String(row.code || ''));
+        card.style.display = '';
+      }
+      function load(){
+        fetch((window.EP_API_BASE || 'http://localhost:3000') + '/api/packages')
+          .then(function(r){ return r.json(); })
+          .then(function(d){
+            var rows = (d && d.data) || [];
+            if (!rows.length) return;
+            var grids = document.querySelectorAll('.packages-grid');
+            var byCode = {};
+            rows.forEach(function(r){ byCode[String(r.code)] = r; });
+            // Existing cards: update in place, hide disabled packages.
+            document.querySelectorAll('.package-card[data-pkg-code]').forEach(function(card){
+              var row = byCode[card.getAttribute('data-pkg-code')];
+              if (!row || Number(row.active) !== 1) { card.style.display = 'none'; return; }
+              wire(card, row);
+            });
+            // Active catalog rows without a card (packages created in the
+            // Admin Panel): clone this section's card so they appear without
+            // any source edits. Grid order matches the catalog section.
+            rows.forEach(function(row){
+              if (Number(row.active) !== 1) return;
+              var code = String(row.code || '');
+              if (document.querySelector('.package-card[data-pkg-code="' + code.replace(/"/g, '') + '"]')) return;
+              var cur = String(row.currency || 'INR').toUpperCase();
+              var grid = grids[cur === 'USDT' && grids.length > 1 ? 1 : 0];
+              var tpl = grid && grid.querySelector('.package-card');
+              if (!tpl) return;
+              var card = tpl.cloneNode(true);
+              wire(card, row);
+              grid.appendChild(card);
+            });
+          })
+          .catch(function(){}); // offline: static cards remain
+      }
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', load); else load();
+    })();
+    </script>
+    <script>
+    /* Support links come from the SAME authoritative support_settings row the
+       Admin Panel edits (public read-only endpoint). */
+    (function(){
+      function applySupport(s){
+        var digits = String(s.whatsappSupport||'').replace(/\D/g,'');
+        var wc = String(s.whatsappChannel||'');
+        var ts = String(s.telegramSupport||'');
+        var tc = String(s.telegramChannel||'');
+        if (digits) document.querySelectorAll('a[href*="wa.me/"]').forEach(function(a){ a.href = 'https://wa.me/' + digits; });
+        document.querySelectorAll('a[href*="whatsapp.com/channel/"]').forEach(function(a){ if (wc) a.href = wc; });
+        document.querySelectorAll('a[href*="t.me/"]').forEach(function(a){
+          var t = (a.textContent||'').toLowerCase();
+          if (t.indexOf('channel') >= 0) { if (tc) a.href = tc; }
+          else if (ts) a.href = ts;
+        });
+      }
+      function load(){
+        fetch((window.EP_API_BASE || 'http://localhost:3000') + '/api/support-settings')
+          .then(function(r){ return r.json(); })
+          .then(function(d){ if (d && d.data) applySupport(d.data); })
+          .catch(function(){});
+      }
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', load); else load();
+    })();
+    </script>
+    <script>
+    /* NOTIFICATIONS — the SAME shared data source the Home, Team and Profile
+       pages read (local adapter path 'notifications' -> backend notifications
+       table). The drawer below used to be static markup, so this page showed
+       "No new notifications" forever while the other pages showed the real
+       list. Visibility matches Home exactly: broadcast rows plus this user's
+       own rows, Android-channel-only rows excluded. */
+    (function(){
+      var AUTH_KEY = 'earningpay_local_auth';
+      function esc(v){
+        return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){
+          return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c];
+        });
+      }
+      function myIds(){
+        var out = [];
+        try {
+          var raw = localStorage.getItem(AUTH_KEY);
+          if (raw) {
+            var a = JSON.parse(raw);
+            if (a && (a.uid || a.authUid || a.auth_id)) {
+              out.push(String(a.uid || ''), String(a.authUid || ''), String(a.auth_id || ''));
+            }
+          }
+        } catch (e) {}
+        return out.filter(Boolean).map(function(x){ return x.toUpperCase(); });
+      }
+      function render(items){
+        var box = document.getElementById('withdrawalList');
+        if (!box) return;
+        if (!items.length) {
+          box.innerHTML = '<p style="text-align:center; color:#8C8C8C; margin-top:20px; font-size:14px;">No new notifications</p>';
+          return;
+        }
+        box.innerHTML = items.map(function(n){
+          return '<div style="padding:14px 0;border-bottom:1px solid rgba(140,140,140,.15);">' +
+            '<div style="color:#D4AF37;font-weight:700;font-size:13px;margin-bottom:5px;">' + esc(n.title || n.subject || 'Notification') + '</div>' +
+            '<div style="color:#8C8C8C;font-size:12px;line-height:1.5;">' + esc(n.message || n.body || '') + '</div>' +
+            '</div>';
+        }).join('');
+      }
+      function load(){
+        try {
+          var EP = window.EP;
+          if (!EP || typeof EP.ref !== 'function' || typeof EP.onValue !== 'function') return;
+          var mine = myIds();
+          EP.onValue(EP.ref(null, 'notifications'), function(snap){
+            var raw = (snap && typeof snap.val === 'function' && snap.val()) || {};
+            var list = Object.keys(raw).map(function(id){
+              var n = raw[id] || {};
+              return { id: id, title: n.title || n.subject || '', message: n.message || n.body || '',
+                       type: String(n.type || n.channel || ''),
+                       target: String(n.user_id || n.userId || n.uid || n.auth_id || n.authUid || '').trim(),
+                       ts: Number(n.createdAt || n.timestamp || n.time || 0) };
+            }).filter(function(n){
+              if (n.type.toLowerCase() === 'android') return false;
+              if (!n.target) return true;
+              return mine.indexOf(n.target.toUpperCase()) >= 0;
+            }).sort(function(a, b){ return b.ts - a.ts; }).slice(0, 30);
+            render(list);
+          }, function(err){ console.error('Notifications:', err); });
+        } catch (e) { console.error('Notifications:', e); }
+      }
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', load); else load();
     })();
     </script>
 </body>

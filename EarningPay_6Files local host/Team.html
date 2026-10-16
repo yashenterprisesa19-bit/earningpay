@@ -1574,6 +1574,32 @@
             }
         });
     </script>
+<script>
+/* Support links come from the SAME authoritative support_settings row the
+   Admin Panel edits (public read-only endpoint). */
+(function(){
+  function applySupport(s){
+    var digits = String(s.whatsappSupport||'').replace(/\D/g,'');
+    var wc = String(s.whatsappChannel||'');
+    var ts = String(s.telegramSupport||'');
+    var tc = String(s.telegramChannel||'');
+    if (digits) document.querySelectorAll('a[href*="wa.me/"]').forEach(function(a){ a.href = 'https://wa.me/' + digits; });
+    document.querySelectorAll('a[href*="whatsapp.com/channel/"]').forEach(function(a){ if (wc) a.href = wc; });
+    document.querySelectorAll('a[href*="t.me/"]').forEach(function(a){
+      var t = (a.textContent||'').toLowerCase();
+      if (t.indexOf('channel') >= 0) { if (tc) a.href = tc; }
+      else if (ts) a.href = ts;
+    });
+  }
+  function load(){
+    fetch((window.EP_API_BASE || 'http://localhost:3000') + '/api/support-settings')
+      .then(function(r){ return r.json(); })
+      .then(function(d){ if (d && d.data) applySupport(d.data); })
+      .catch(function(){});
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', load); else load();
+})();
+</script>
 
 </body>
 </html>

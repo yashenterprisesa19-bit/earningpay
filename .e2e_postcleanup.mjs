@@ -10,7 +10,8 @@ const ADMIN_CREDS = (() => {
   catch (e) { return { email: process.env.EP_ADMIN_EMAIL || '', password: process.env.EP_ADMIN_PASSWORD || '' }; }
 })();
 
-const BASE = process.env.BASE || 'http://127.0.0.1:3000';
+import { ensureServer, dbConfig } from './.e2e_env.mjs';
+const BASE = process.env.BASE || await ensureServer();
 const ts = Date.now();
 let pass = 0, fail = 0;
 const check = (c, l, x) => { c ? (pass++, console.log('PASS  ' + l)) : (fail++, console.log('FAIL  ' + l + (x !== undefined ? '  ' + JSON.stringify(x) : ''))); };
@@ -24,7 +25,7 @@ async function j(method, url, body, token) {
   return { status: r.status, d };
 }
 
-const db = await mysql.createConnection({ host: '127.0.0.1', user: 'root', database: 'earningpay_local', decimalNumbers: true });
+const db = await mysql.createConnection(dbConfig());
 const one = async (sql, p = []) => { const [r] = await db.query(sql, p); return r[0]; };
 
 // 1. Register a fresh user on the empty DB
@@ -83,6 +84,24 @@ check(activeEl != null, 'Active Users element exists', activeEl);
 check(/^\d[\d,]*$/.test(String(activeEl || '').trim()), 'Active Users shows a live number', activeEl);
 check(wdEl != null && /₹|USDT/.test(String(wdEl)), 'Total Withdrawals shows a live amount', wdEl);
 p.dom.window.close();
+
+// 7. LIVE-MODE signup contract: a referral signup credits no funds and does
+//    not bump the referrer's team/referral counters automatically.
+const refRow = await one('SELECT uid, referral_code, balance FROM users WHERE uid=?', [uid]);
+const refBefore = await one('SELECT direct_total, indirect_total, team_total FROM user_team_stats WHERE uid=?', [uid]);
+const r3 = await j('POST', '/api/auth/register', {
+  email: `postcleanref${ts}@test.local`, password: 'pass1234',
+  name: 'Referred Signup', phone: '9876543212', referralCode: refRow.referral_code
+});
+check(r3.status === 200 && !!r3.d.uid, 'referral signup works', r3.status);
+const refAfter = await one('SELECT balance FROM users WHERE uid=?', [uid]);
+const teamAfter = await one('SELECT direct_total, indirect_total, team_total FROM user_team_stats WHERE uid=?', [uid]);
+check(Number(refAfter.balance || 0) === 0, 'referrer balance still 0 after referral signup (no auto-credit)', refAfter.balance);
+const t0 = refBefore ? [refBefore.direct_total, refBefore.indirect_total, refBefore.team_total].join(',') : 'none';
+const t1 = teamAfter ? [teamAfter.direct_total, teamAfter.indirect_total, teamAfter.team_total].join(',') : 'none';
+check(t0 === t1, 'referrer team counters NOT auto-bumped at signup', { before: t0, after: t1 });
+const newborn = await one('SELECT balance FROM users WHERE uid=?', [r3.d.uid]);
+check(Number(newborn.balance || 0) === 0, 'new referred user starts at zero balance', newborn.balance);
 
 console.log(`\nRESULT: ${pass} passed, ${fail} failed`);
 await db.end();

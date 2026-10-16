@@ -1,0 +1,325 @@
+// ---------------------------------------------------------------------------
+// RUPAYX GATEWAY ADAPTER — isolated E2E against a LOCAL MOCK gateway.
+// Never touches real money or the live provider. earningpay_test @3999.
+// ---------------------------------------------------------------------------
+import { ensureServer, dbConfig } from './.e2e_env.mjs';
+import { loadPage } from './.e2e_browser.mjs';
+import mysql from 'mysql2/promise';
+import http from 'http';
+import crypto from 'crypto';
+import fs from 'fs';
+
+const BASE = process.env.BASE || await ensureServer();
+const ADMIN_CREDS = (() => {
+  try { return JSON.parse(fs.readFileSync(new URL('./.e2e_admin_creds.json', import.meta.url), 'utf8')); }
+  catch (e) { return { email: process.env.EP_ADMIN_EMAIL || '', password: process.env.EP_ADMIN_PASSWORD || '' }; }
+})();
+
+const ts = Date.now();
+let pass = 0, fail = 0;
+const check = (c, l, x) => {
+  if (c) { pass++; console.log('PASS  ' + l); }
+  else { fail++; console.log('FAIL  ' + l + (x !== undefined ? '  ' + JSON.stringify(x) : '')); }
+};
+const waitMs = ms => new Promise(r => setTimeout(r, ms));
+const db = await mysql.createConnection(dbConfig());
+const one = async (sql, p = []) => { const [r] = await db.query(sql, p); return r[0]; };
+async function j(method, url, body, token) {
+  const h = { 'Content-Type': 'application/json' };
+  if (token) h.Authorization = 'Bearer ' + token;
+  const r = await fetch(BASE + url, { method, headers: h, body: body ? JSON.stringify(body) : undefined });
+  return { status: r.status, d: await r.json().catch(() => ({})) };
+}
+let phoneSeq = 0;
+async function registerUser(tag) {
+  const email = `rx${tag}${ts}@test.local`;
+  const phone = String(ts).slice(-10) + String(++phoneSeq).padStart(4, '0');
+  const r = await j('POST', '/api/auth/register', { email, password: 'pass1234', name: `RX ${tag}`, phone });
+  if (!(r.status === 200 && r.d.uid)) { check(false, `register ${tag}`, r); process.exit(1); }
+  const lt = await j('POST', '/api/auth/login', { email, password: 'pass1234' });
+  return { uid: r.d.uid, token: lt.d.token, email, phone };
+}
+
+// ---------------- LOCAL MOCK GATEWAY (docs-shaped responses) ----------------
+const mockState = { payStatus: 'PENDING', lastToken: null, lastBodyToken: null, lastStatusQueryToken: null, lastPayoutBody: null, lastWalletCall: false, port: 0 };
+const mock = http.createServer((req, res) => {
+  const u = new URL(req.url, 'http://127.0.0.1');
+  let body = '';
+  req.on('data', c => { body += c; });
+  req.on('end', () => {
+    const send = (code, obj) => { res.statusCode = code; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(obj)); };
+    if (u.pathname === '/__set') {
+      if (u.searchParams.get('pay')) mockState.payStatus = u.searchParams.get('pay');
+      return send(200, { ok: true, payStatus: mockState.payStatus });
+    }
+    // The adapter must NEVER probe an undocumented provider path.
+    if (u.pathname === '/api/wallet-balance') {
+      mockState.lastWalletCall = true;
+      return send(404, { status: 'error', message: 'unknown endpoint' });
+    }
+    const tok = req.headers['x-api-token'];
+    mockState.lastToken = tok === undefined ? null : String(tok);
+    if (tok !== 'SECRET_TOKEN_ABC') return send(401, { status: 'error', message: 'unauthorized' });
+    if (req.method === 'POST' && u.pathname === '/api/create-order') {
+      const b = JSON.parse(body || '{}');
+      mockState.lastBodyToken = b.user_token === undefined ? null : String(b.user_token);
+      if (!b.user_token) return send(400, { status: 'error', message: 'user_token required' });
+      if (!b.order_id || !b.redirect_url || !(Number(b.amount) >= 1)) return send(400, { status: 'error', message: 'missing required field' });
+      return send(200, { status: 'success', message: 'ok', order_id: b.order_id, amount: b.amount, payment_url: `http://127.0.0.1:${mockState.port}/pay?order_id=${b.order_id}` });
+    }
+    if (req.method === 'GET' && u.pathname === '/api/order-status') {
+      const oid = u.searchParams.get('order_id');
+      mockState.lastStatusQueryToken = u.searchParams.get('user_token');
+      if (!u.searchParams.get('user_token')) return send(401, { status: 'error', message: 'user_token required' });
+      return send(200, { payment_status: mockState.payStatus, utr: 'MOCKUTR-' + String(oid).slice(-8) + '-' + Date.now(), method: 'UPI' });
+    }
+    if (req.method === 'POST' && u.pathname === '/api/create-payout') {
+      const b = JSON.parse(body || '{}');
+      mockState.lastPayoutBody = b;
+      // Docs: account_holder required for BOTH bank and UPI; bank also needs
+      // bank_name + ifsc_code.
+      if (!b.account_holder) return send(400, { status: 'error', message: 'account_holder required' });
+      if (b.method === 'bank' && (!b.bank_name || !b.ifsc_code || !b.account_number)) return send(400, { status: 'error', message: 'bank fields required' });
+      if (b.method === 'upi' && !b.upi_id) return send(400, { status: 'error', message: 'upi_id required' });
+      return send(200, { payout_id: 'PO' + Date.now(), amount: b.amount, fee: 0, net_amount: b.amount, method: b.method, status: 'PENDING' });
+    }
+    // NOTE: no /api/wallet-balance mock. The official docs publish no such
+    // endpoint, so the backend must never call one (asserted below).
+    if (req.method === 'GET' && u.pathname === '/api/payout-status') {
+      return send(200, { payout_id: u.searchParams.get('payout_id'), status: 'SUCCESS' });
+    }
+    send(404, { status: 'error', message: 'not found' });
+  });
+});
+await new Promise(res => mock.listen(0, '127.0.0.1', res));
+mockState.port = mock.address().port;
+const MOCK_BASE = `http://127.0.0.1:${mockState.port}/api`;
+const setMock = async pay => { await fetch(`http://127.0.0.1:${mockState.port}/__set?pay=${pay}`); };
+
+// ---------------- setup ----------------
+const al = await j('POST', '/api/admin/panel-login', { userId: ADMIN_CREDS.email, password: ADMIN_CREDS.password });
+check(al.status === 200 && al.d.role === 'main', 'main admin panel-login', al.d && al.d.role);
+const TOK = al.d.token;
+// Reset any state left by a previous run so the initial-state assertions are
+// deterministic (shared persistent test database).
+await j('POST', '/api/admin/rupayx/settings', { clearToken: true, liveEnabled: false }, TOK);
+const SUP = await registerUser('SUP');
+const salt = crypto.randomBytes(16).toString('hex');
+const hash = crypto.scryptSync('supportpw1', salt, 64).toString('hex');
+await db.query('INSERT INTO admin_users (user_id, password_hash, name, email, role, active) VALUES (?,?,?,?,?,1)',
+  [SUP.uid, `${salt}:${hash}`, 'Support RX', SUP.email, 'support']);
+const secLogin = await j('POST', '/api/admin/panel-login', { userId: SUP.uid, password: 'supportpw1' });
+const SECTOK = secLogin.d && secLogin.d.token;
+
+// ===========================================================================
+// 1. SETTINGS — masked token, role enforcement, validation
+// ===========================================================================
+let r = await j('GET', '/api/admin/rupayx/settings', null, TOK);
+check(r.status === 200 && r.d.data && r.d.data.apiTokenSet === false && r.d.data.liveEnabled === false,
+  'settings: initial state blocked/unconfigured', r.d.data);
+check(!JSON.stringify(r.d).includes('api_token'), 'settings: response never carries api_token key', Object.keys(r.d.data || {}));
+r = await j('POST', '/api/admin/rupayx/settings', { baseUrl: 'not a url', apiToken: 'x' }, TOK);
+check(r.status === 400, 'settings: invalid base URL -> 400', r.status);
+r = await j('POST', '/api/admin/rupayx/settings', { liveEnabled: true }, TOK);
+check(r.status === 400, 'settings: live without token -> 400', r.status);
+r = await j('POST', '/api/admin/rupayx/settings', { baseUrl: MOCK_BASE, apiToken: 'SECRET_TOKEN_ABC', liveEnabled: true }, TOK);
+check(r.status === 200 && r.d.data.apiTokenSet === true && r.d.data.liveEnabled === true, 'settings: token + live saved', r.d.data);
+check(!JSON.stringify(r.d).includes('SECRET_TOKEN_ABC'), 'settings: token NOT echoed back', r.d);
+r = await j('GET', '/api/admin/rupayx/settings', null, TOK);
+check(r.status === 200 && !JSON.stringify(r.d).includes('SECRET_TOKEN_ABC'), 'settings GET: token masked (write-only)', r.d);
+r = await j('POST', '/api/admin/payment-options/update', { method: 'rupayx_inr', enabled: false }, TOK);
+check(r.status === 200 && !JSON.stringify(r.d).includes('SECRET_TOKEN_ABC'), 'payment-options update: token stripped from response', r.d);
+r = await j('GET', '/api/admin/all-data', null, TOK);
+check(r.status === 200 && !JSON.stringify(r.d).includes('SECRET_TOKEN_ABC'), 'all-data: token stripped from serialized config', r.d && Object.keys(r.d.data || {}));
+const setAud = await one("SELECT * FROM admin_action_ledger_v2 WHERE action='rupayx_settings_updated' ORDER BY id DESC LIMIT 1");
+check(!!setAud && !String(setAud.metadata_json || '').includes('SECRET_TOKEN_ABC'), 'settings audit: no token in audit metadata', setAud && String(setAud.metadata_json).slice(0, 200));
+r = await j('GET', '/api/admin/rupayx/settings', null, SECTOK);
+check(r.status === 403, 'settings: support role -> 403', r.status);
+r = await j('POST', '/api/admin/rupayx/settings', { liveEnabled: false }, SECTOK);
+check(r.status === 403, 'settings POST: support role -> 403', r.status);
+r = await j('GET', '/api/admin/rupayx/settings');
+check(r.status === 401, 'settings: no token -> 401', r.status);
+
+// ===========================================================================
+// 2. DISABLED ENFORCEMENT
+// ===========================================================================
+r = await j('POST', '/api/admin/rupayx/settings', { liveEnabled: false }, TOK);
+check(r.status === 200 && r.d.data.liveEnabled === false, 'live mode switched off', r.d.data);
+r = await j('POST', '/api/rupayx/create-order', { amount: 100 }, SUP.token);
+check(r.status === 503 && /disabled/i.test(r.d.error || ''), 'create-order while disabled -> 503 blocked', r.d);
+r = await j('POST', '/api/admin/rupayx/payout', { amount: 500, method: 'upi', upiId: 'a@b', accountHolder: 'X' }, TOK);
+check(r.status === 503, 'payout while disabled -> 503 blocked', r.status);
+r = await j('GET', '/api/admin/rupayx/wallet-balance', null, TOK);
+check(r.status === 501 && /does not document/i.test(r.d.error || ''), 'wallet-balance: undocumented endpoint -> 501, never guessed', r.d);
+await j('POST', '/api/admin/rupayx/settings', { liveEnabled: true }, TOK);
+
+// ===========================================================================
+// 3. CREATE-ORDER — validation + real adapter call to the mock
+// ===========================================================================
+r = await j('POST', '/api/rupayx/create-order', { amount: 150 }, SUP.token);
+check(r.status === 400 && /Unsupported package amount/i.test(r.d.error || ''), 'create-order: unsupported amount -> 400 (existing rules)', r.d);
+r = await j('POST', '/api/rupayx/create-order', { amount: 100.5 }, SUP.token);
+check(r.status === 400, 'create-order: fractional rupees -> 400', r.status);
+r = await j('POST', '/api/rupayx/create-order', { amount: 100 });
+check(r.status === 401, 'create-order: no token -> 401', r.status);
+
+const REF = await registerUser('REF');
+await db.query('UPDATE users SET permanent_commission_rate=0.5 WHERE uid=?', [REF.uid]);
+const BUY = await registerUser('BUY');
+await db.query('UPDATE users SET referred_by=? WHERE uid=?', [REF.uid, BUY.uid]);
+
+r = await j('POST', '/api/rupayx/create-order', { amount: 100, packageName: 'Starter Pack' }, BUY.token);
+check(r.status === 200 && r.d.data.orderId && r.d.data.paymentUrl && r.d.data.status === 'pending', 'create-order: pending order + payment URL', r.d.data && { orderId: r.d.data.orderId });
+const orderId = r.d.data && r.d.data.orderId;
+check(String(mockState.lastToken) === 'SECRET_TOKEN_ABC', 'adapter sends X-Api-Token to the gateway', mockState.lastToken);
+check(String(mockState.lastBodyToken) === 'SECRET_TOKEN_ABC', 'docs: user_token included in create-order body', mockState.lastBodyToken);
+const pend = await one('SELECT * FROM payments WHERE payment_id=?', [orderId]);
+check(!!pend && String(pend.status) === 'pending', 'create-order: pending row recorded (not settled)', pend && { status: pend.status });
+const extra = (typeof pend.extra_data === 'string' ? (() => { try { return JSON.parse(pend.extra_data); } catch (e) { return {}; } })() : (pend.extra_data || {}));
+check(extra.payment_url && extra.source === 'rupayx', 'create-order: payment URL stored server-side', extra);
+
+// ===========================================================================
+// 4. TRUSTED VERIFICATION — redirect params NEVER trusted
+// ===========================================================================
+const buyBal0 = await one('SELECT `totaldeposit`, `balance`, activation_status FROM users WHERE uid=?', [BUY.uid]);
+const refBal0 = await one('SELECT `balance` FROM users WHERE uid=?', [REF.uid]);
+r = await j('GET', `/api/rupayx/order-status?order_id=${orderId}&payment_status=SUCCESS&status=PAID`, null, BUY.token);
+check(r.status === 200 && r.d.data.settled === false && r.d.data.gatewayStatus === 'PENDING', 'fake redirect params ignored — only gateway poll counts', r.d.data);
+check(String(mockState.lastStatusQueryToken) === 'SECRET_TOKEN_ABC', 'docs: user_token sent in order-status query', mockState.lastStatusQueryToken);
+const buyMid = await one('SELECT `totaldeposit`, activation_status FROM users WHERE uid=?', [BUY.uid]);
+check(Number(buyMid.totaldeposit) === Number(buyBal0.totaldeposit) && String(buyMid.activation_status) !== 'active', 'no credit while gateway still PENDING', buyMid);
+
+// report must not count the pending order
+r = await j('GET', '/api/admin/registration-deposit-report?range=today', null, TOK);
+const repP = r.d.data || {};
+const rowP = (repP.rows || []).find(x => x.uid === BUY.uid);
+check(!!rowP && rowP.depositCount === 0, 'pending order NOT counted as a deposit', rowP);
+
+// ===========================================================================
+// 5. SETTLEMENT via trusted poll — activation + referral commission
+// ===========================================================================
+await setMock('SUCCESS');
+r = await j('GET', `/api/rupayx/order-status?order_id=${orderId}`, null, BUY.token);
+check(r.status === 200 && r.d.data.settled === true && r.d.data.gatewayStatus === 'SUCCESS', 'trusted poll settles the order', r.d.data);
+const buy1 = await one('SELECT `totaldeposit`, `balance`, activation_status, activation_package FROM users WHERE uid=?', [BUY.uid]);
+check(Number(buy1.totaldeposit) === Number(buyBal0.totaldeposit) + 100, 'settlement: principal +100', { was: buyBal0.totaldeposit, now: buy1.totaldeposit });
+check(String(buy1.activation_status) === 'active' && Number(buy1.activation_package) === 100, 'settlement: package activated per existing rules', buy1);
+const ref1 = await one('SELECT `balance` FROM users WHERE uid=?', [REF.uid]);
+check(Number(ref1.balance) === Number(refBal0.balance) + 50, 'settlement: referral commission50 credited by existing service', { was: refBal0.balance, now: ref1.balance });
+const rcRow = await one('SELECT * FROM referral_commissions WHERE payment_id=?', [orderId]);
+check(!!rcRow && Number(rcRow.commission) === 50, 'settlement: commission ledger row exists', rcRow && { c: rcRow.commission });
+const settledRow = await one('SELECT * FROM payments WHERE payment_id=?', [orderId]);
+check(String(settledRow.status) === 'settled' && Number(settledRow.commission) === 50 && !!settledRow.settled_at, 'payments row updated with settled + commission fields', { status: settledRow.status, commission: Number(settledRow.commission) });
+
+// report now counts it exactly once
+r = await j('GET', '/api/admin/registration-deposit-report?range=today', null, TOK);
+const rowS = ((r.d.data || {}).rows || []).find(x => x.uid === BUY.uid);
+check(!!rowS && rowS.depositCount === 1 && Number(rowS.totalInr) >= 100, 'settled order counted exactly once in report', rowS);
+
+// re-poll = idempotent
+r = await j('GET', `/api/rupayx/order-status?order_id=${orderId}`, null, BUY.token);
+check(r.status === 200 && r.d.data.settled === true && r.d.data.duplicate === true, 're-poll reports duplicate settlement', r.d.data);
+const buy2 = await one('SELECT `totaldeposit`, `balance` FROM users WHERE uid=?', [BUY.uid]);
+const ref2 = await one('SELECT `balance` FROM users WHERE uid=?', [REF.uid]);
+check(Number(buy2.totaldeposit) === Number(buy1.totaldeposit) && Number(buy2.balance) === Number(buy1.balance), 're-poll: no double principal/buyer credit', buy2);
+check(Number(ref2.balance) === Number(ref1.balance), 're-poll: no double commission', { was: ref1.balance, now: ref2.balance });
+const rcCount = await one('SELECT COUNT(*) c FROM referral_commissions WHERE payment_id=?', [orderId]);
+check(Number(rcCount.c) === 1, 're-poll: exactly one commission row', rcCount.c);
+
+// another user cannot touch this order
+const OTHER = await registerUser('OTH');
+r = await j('GET', `/api/rupayx/order-status?order_id=${orderId}`, null, OTHER.token);
+check(r.status === 403, "order-status: another user's order -> 403", r.status);
+
+// ===========================================================================
+// 6. FAILED PAYMENT — no credit, not counted
+// ===========================================================================
+r = await j('POST', '/api/rupayx/create-order', { amount: 200, packageName: 'Basic' }, BUY.token);
+const failId = r.d.data && r.d.data.orderId;
+check(r.status === 200 && !!failId, 'second order created (amount200)', r.d.data);
+await setMock('FAILED');
+r = await j('GET', `/api/rupayx/order-status?order_id=${failId}`, null, BUY.token);
+check(r.status === 200 && r.d.data.settled === false && r.d.data.gatewayStatus === 'FAILED', 'failed payment: not settled', r.d.data);
+const failRow = await one('SELECT * FROM payments WHERE payment_id=?', [failId]);
+check(String(failRow.status) === 'failed', 'failed payment: row marked failed', { status: failRow.status });
+const buy3 = await one('SELECT `totaldeposit`, `balance` FROM users WHERE uid=?', [BUY.uid]);
+check(Number(buy3.totaldeposit) === Number(buy2.totaldeposit) && Number(buy3.balance) === Number(buy2.balance), 'failed payment: wallet untouched', buy3);
+r = await j('GET', '/api/admin/registration-deposit-report?range=today', null, TOK);
+const rowF = ((r.d.data || {}).rows || []).find(x => x.uid === BUY.uid);
+check(!!rowF && rowF.depositCount === 1, 'failed payment NOT counted in report', rowF);
+await setMock('SUCCESS');
+
+// ===========================================================================
+// 7. PAYOUT ADAPTER — validation, success, audit without credentials
+// ===========================================================================
+r = await j('POST', '/api/admin/rupayx/payout', { amount: 500, method: 'upi' }, TOK);
+check(r.status === 400 && /upiId/i.test(r.d.error || ''), 'payout: missing upiId -> 400', r.d);
+r = await j('POST', '/api/admin/rupayx/payout', { amount: 500, method: 'upi', upiId: 'a@b' }, TOK);
+check(r.status === 400 && /accountHolder/i.test(r.d.error || ''), 'docs: UPI payout requires accountHolder -> 400', r.d);
+r = await j('POST', '/api/admin/rupayx/payout', { amount: 500, method: 'weird' }, TOK);
+check(r.status === 400, 'payout: unknown method -> 400', r.status);
+r = await j('POST', '/api/admin/rupayx/payout', { amount: 500, method: 'bank', accountNumber: '1234', ifsc: 'ABCD0001', accountHolder: 'X', bankName: 'HDFC' }, TOK);
+check(r.status === 200 && !!r.d.data.payout_id, 'payout: complete bank details accepted', r.d);
+r = await j('POST', '/api/admin/rupayx/payout', { amount: 500, method: 'bank', accountNumber: '1234', ifsc: 'ABCD0001', accountHolder: 'X' }, TOK);
+check(r.status === 400 && /bankName/i.test(r.d.error || ''), 'docs: bank payout requires bankName -> 400', r.d);
+r = await j('POST', '/api/admin/rupayx/payout', { amount: 700, method: 'upi', upiId: 'receiver@upi', accountHolder: 'Receiver Name', withdrawalId: 'WD-TEST-1' }, TOK);
+check(r.status === 200 && r.d.data.payout_id && r.d.data.status === 'PENDING', 'payout: adapter call succeeds against mock', r.d.data);
+check(mockState.lastPayoutBody && mockState.lastPayoutBody.account_holder === 'Receiver Name' && mockState.lastPayoutBody.upi_id === 'receiver@upi',
+  'docs: payload carries account_holder + upi_id with documented names', mockState.lastPayoutBody);
+const poId = r.d.data && r.d.data.payout_id;
+r = await j('GET', `/api/admin/rupayx/payout-status?payout_id=${poId}`, null, TOK);
+check(r.status === 200 && r.d.data.status === 'SUCCESS', 'payout-status: polled from gateway', r.d.data);
+const poAud = await one("SELECT * FROM admin_action_ledger_v2 WHERE action='rupayx_payout_created' ORDER BY id DESC LIMIT 1");
+check(!!poAud && String(poAud.metadata_json || '').includes('upi') && !String(poAud.metadata_json || '').includes('receiver@upi'),
+  'payout audit: method recorded WITHOUT the UPI credential', poAud && String(poAud.metadata_json).slice(0, 200));
+r = await j('POST', '/api/admin/rupayx/payout', { amount: 100, method: 'upi', upiId: 'x@y', accountHolder: 'Y' }, SECTOK);
+check(r.status === 403, 'payout: support role -> 403', r.status);
+// bank payout full documented field set -> mock captures ifsc_code/bank_name
+r = await j('POST', '/api/admin/rupayx/payout', { amount: 900, method: 'bank', accountNumber: '999988887777', ifsc: 'HDFC0001234', bankName: 'HDFC Bank', accountHolder: 'Payee Name' }, TOK);
+check(r.status === 200 && mockState.lastPayoutBody && mockState.lastPayoutBody.ifsc_code === 'HDFC0001234' && mockState.lastPayoutBody.bank_name === 'HDFC Bank',
+  'docs: bank payload uses ifsc_code + bank_name field names', mockState.lastPayoutBody);
+// wallet balance — NOT documented by RuPayX, so no provider call is made
+r = await j('GET', '/api/admin/rupayx/wallet-balance', null, TOK);
+check(r.status === 501 && !mockState.lastWalletCall, 'wallet-balance: 501 unverified endpoint, gateway NEVER called', { status: r.status, called: mockState.lastWalletCall });
+check(/merchant dashboard/i.test(r.d.error || ''), 'wallet-balance: tells the admin where to read the balance', r.d.error);
+r = await j('GET', '/api/admin/rupayx/wallet-balance', null, SECTOK);
+check(r.status === 403, 'wallet-balance: support role -> 403', r.status);
+r = await j('GET', '/api/admin/rupayx/wallet-balance');
+check(r.status === 401, 'wallet-balance: no token -> 401', r.status);
+
+// ===========================================================================
+// 8. COMMISSION REPORT still reconciles with gateway settlements
+// ===========================================================================
+r = await j('GET', '/api/admin/commission-report?range=all', null, TOK);
+check(r.status === 200 && r.d.data.reconciliation && r.d.data.reconciliation.matched === true,
+  'commission report: reconciliation MATCHED after gateway settlement', r.d.data && r.d.data.reconciliation);
+check((r.d.data.recent || []).some(x => x.paymentId === orderId), 'commission report: gateway commission row visible', r.d.data.recent && r.d.data.recent[0]);
+
+// ===========================================================================
+// 9. jsdom UI — config screen renders (token never present)
+// ===========================================================================
+const env = await loadPage('admin_2.html', { token: TOK, user: { uid: 'UM0001M' }, waitMs: 4000 });
+const w = env.window;
+check(!(env.pageErrors || []).some(e => /SyntaxError/.test(e)), 'UI: panel parses', (env.pageErrors || []).slice(0, 1));
+check(typeof w.epSaveRupayx === 'function' && typeof w.epLoadRupayxSettings === 'function', 'UI: gateway config functions exist');
+try { await w.fetchAllData(); } catch (e) {}
+await waitMs(400);
+w.switchTab('system-controls');
+try { await w.loadSystemControls(); } catch (e) {}
+await waitMs(700);
+check(!!w.document.getElementById('rx-base-url') && !!w.document.getElementById('rx-token') && !!w.document.getElementById('rx-live'), 'UI: config inputs present');
+const rxState = w.document.getElementById('sc-rupayx-state')?.textContent || '';
+check(rxState.includes('Token: SAVED') && rxState.includes('LIVE ON'), 'UI: state line shows SAVED + LIVE ON', rxState);
+const pageHtml = w.document.documentElement.outerHTML;
+check(!pageHtml.includes('SECRET_TOKEN_ABC'), 'UI: token never rendered into the page');
+const rxCard = w.document.getElementById('sc-rupayx')?.innerHTML || '';
+check(rxCard.includes('BLOCKED') || rxCard.includes('blocked'), 'UI: RuPayX status card still renders', rxCard.slice(0, 160));
+env.dom.window.close();
+
+// leave the shared test DB in the safe default (live OFF)
+await j('POST', '/api/admin/rupayx/settings', { liveEnabled: false }, TOK);
+
+console.log(`\nRESULT: ${pass} passed, ${fail} failed`);
+mock.close();
+await db.end();
+process.exit(fail ? 1 : 0);

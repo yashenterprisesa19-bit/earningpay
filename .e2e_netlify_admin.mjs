@@ -21,7 +21,8 @@ import { loadPage } from './.e2e_browser.mjs';
 import mysql from 'mysql2/promise';
 import fs from 'fs';
 
-const BASE = process.env.BASE || 'https://3000-igwkj7pc1u9wwjdrajyjm.e2b.app';
+import { ensureServer, dbConfig } from './.e2e_env.mjs';
+const BASE = process.env.BASE || await ensureServer();
 const ts = Date.now();
 let pass = 0, fail = 0;
 const check = (c, l, x) => {
@@ -43,7 +44,7 @@ const ADMIN_CREDS = (() => {
 })();
 check(!!ADMIN_CREDS.email && !!ADMIN_CREDS.password, 'admin credentials available (gitignored file/env)', !!ADMIN_CREDS.email);
 
-const db = await mysql.createConnection({ host: '127.0.0.1', user: 'root', database: 'earningpay_local', decimalNumbers: true });
+const db = await mysql.createConnection(dbConfig());
 const one = async (sql, p = []) => { const [r] = await db.query(sql, p); return r[0]; };
 
 // ============================================================ A. static config

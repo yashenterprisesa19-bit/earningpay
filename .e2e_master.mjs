@@ -19,7 +19,8 @@ const ADMIN_CREDS = (() => {
   catch (e) { return { email: process.env.EP_ADMIN_EMAIL || '', password: process.env.EP_ADMIN_PASSWORD || '' }; }
 })();
 
-const BASE = process.env.BASE || 'https://3000-igwkj7pc1u9wwjdrajyjm.e2b.app';
+import { ensureServer, dbConfig } from './.e2e_env.mjs';
+const BASE = process.env.BASE || await ensureServer();
 const ts = Date.now();
 let pass = 0, fail = 0;
 const check = (c, l, x) => {
@@ -34,7 +35,7 @@ async function j(method, url, body, token) {
   const d = await r.json().catch(() => ({}));
   return { status: r.status, d };
 }
-const db = await mysql.createConnection({ host: '127.0.0.1', user: 'root', database: 'earningpay_local', decimalNumbers: true });
+const db = await mysql.createConnection(dbConfig());
 const one = async (sql, p = []) => { const [r] = await db.query(sql, p); return r[0]; };
 const all = async (sql, p = []) => { const [r] = await db.query(sql, p); return r; };
 
@@ -96,18 +97,18 @@ let homeA = await loadPage('Home.html', { token: tokA, user: userA, waitMs: 4500
   // personal dashboard starts at real zeros for a brand-new user
   check(/0/.test(String(textOf(w, 'total-balance') || '')), 'S5 A personal Total Balance shows 0', textOf(w, 'total-balance'));
   check(/0/.test(String(textOf(w, 'total-deposit') || '')), 'S5 A personal Total Deposit shows 0', textOf(w, 'total-deposit'));
-  // Live feeds run in GENUINE mode (EP_FEED_MODE='real'): only real DB
-  // records are displayed, nothing is simulated client-side, and the
-  // page never writes to the ledgers. DEMO badges/notices must not exist.
+  // Live feeds run the ORIGINAL simulated display feed (EP_FEED_MODE='demo',
+  // client-side only, never recorded anywhere): no badges/notices or any
+  // demo indicators may exist in the UI, and the page never writes rows.
   const wdList = String(textOf(w, 'withdrawal-list') || '');
   check(!/sec ago/.test(wdList), 'S5 Live Withdrawals has NO legacy hardcoded rows', wdList.slice(0, 120));
-  check(/const EP_FEED_MODE = 'real'/.test(homeA.html) && !/const EP_FEED_MODE = 'demo'/.test(homeA.html),
-    'S5 homepage runs the genuine database feed (no simulated rows)', null);
+  check(/const EP_FEED_MODE = 'demo'/.test(homeA.html) && !/const EP_FEED_MODE = 'real'/.test(homeA.html),
+    'S5 homepage runs the ORIGINAL simulated feed (no indicators in UI)', null);
   const feedBadge = w.document.getElementById('withdrawals-feed-badge');
   const feedNotice = w.document.getElementById('withdrawals-feed-notice');
   check(!feedBadge && !feedNotice, 'S5 Live Withdrawals has NO DEMO badge/notice in the DOM', null);
   const wdItems = [...w.document.querySelectorAll('#withdrawal-list .withdrawal-item')];
-  check(wdItems.length <= 5, 'S5 Live Withdrawals holds at most 5 rows (genuine only)', wdItems.length);
+  check(wdItems.length === 6, 'S5 Live Withdrawals holds exactly 6 rows (ORIGINAL count)', wdItems.length);
   const wdPhones = wdItems.map(el => ((el.querySelector('.phone') || {}).textContent || '').trim());
   check(new Set(wdPhones).size === wdPhones.length, 'S5 withdrawal numbers distinct in the feed', wdPhones);
   check(wdPhones.every(x => /^\+\d{1,3} \d{2,3}\*\*\*\d{4}$/.test(x) || /No completed withdrawals yet/.test(x)),
@@ -118,7 +119,7 @@ let homeA = await loadPage('Home.html', { token: tokA, user: userA, waitMs: 4500
   const depNotice = w.document.getElementById('deposits-feed-notice');
   check(!depBadge && !depNotice, 'S5 Live Deposits has NO DEMO badge/notice in the DOM', null);
   const depItems = [...w.document.querySelectorAll('#deposit-list .withdrawal-item')];
-  check(depItems.length <= 5, 'S5 Live Deposits holds at most 5 rows (genuine only)', depItems.length);
+  check(depItems.length === 5, 'S5 Live Deposits holds exactly 5 rows (ORIGINAL count)', depItems.length);
   const depPhonesShown = depItems.map(el => ((el.querySelector('.phone') || {}).textContent || '').trim());
   check(depPhonesShown.every(x => /^\+\d{1,3} \d{2,3}\*\*\*\d{4}$/.test(x) || /No deposits yet/.test(x)),
     'S5 deposit rows are server-masked genuine rows or the honest empty state', depPhonesShown);

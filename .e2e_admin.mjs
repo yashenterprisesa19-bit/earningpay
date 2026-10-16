@@ -13,7 +13,8 @@ const ADMIN_CREDS = (() => {
   catch (e) { return { email: process.env.EP_ADMIN_EMAIL || '', password: process.env.EP_ADMIN_PASSWORD || '' }; }
 })();
 
-const BASE = process.env.BASE || 'http://127.0.0.1:3000';
+import { ensureServer, dbConfig } from './.e2e_env.mjs';
+const BASE = process.env.BASE || await ensureServer();
 const ts = Date.now();
 let pass = 0, fail = 0;
 function check(cond, label, extra) {
@@ -22,7 +23,7 @@ function check(cond, label, extra) {
 }
 const waitMs = ms => new Promise(r => setTimeout(r, ms));
 
-const db = await mysql.createConnection({ host: '127.0.0.1', user: 'root', database: 'earningpay_local', decimalNumbers: true });
+const db = await mysql.createConnection(dbConfig());
 async function one(sql, p = []) { const [r] = await db.query(sql, p); return r[0]; }
 async function all(sql, p = []) { const [r] = await db.query(sql, p); return r; }
 
@@ -69,6 +70,15 @@ check(s1.whatsappChannel === (s0.whatsappChannel || 'https://whatsapp.com/channe
       s1.telegramSupport === (s0.telegramSupport || 'https://t.me/test') &&
       String(s1.whatsappSupport) === '919999999999',
       'support-settings persisted', s1);
+// Restore the original values immediately — a round-trip test must never
+// leave its placeholder number behind in whatever database it ran against.
+r = await j('PUT', '/api/admin/support-settings', {
+  whatsapp: String(s0.whatsappSupport || ''),
+  telegram: String(s0.telegramSupport || ''),
+  whatsappChannel: String(s0.whatsappChannel || ''),
+  telegramChannel: String(s0.telegramChannel || '')
+}, TOK);
+check(r.status === 200 && r.d.success, 'support-settings restored after round-trip', r);
 
 // 3. Notifications round-trip
 r = await j('POST', '/api/admin/notifications', { message: 'E2E Admin Notice ' + ts }, TOK);
@@ -326,7 +336,11 @@ check(auditTab && !auditTab.classList.contains('hidden'), 'audit tab visible aft
 const auditTr = doc.querySelectorAll('#audit-body tr').length;
 const auditBodyText = (doc.getElementById('audit-body') || {}).textContent || '';
 const auditDb = await one('SELECT COUNT(*) c FROM admin_action_ledger_v2');
-check(auditTr > 0 && auditTr === Number(auditDb.c), 'audit table rows match DB', { auditTr, db: auditDb.c });
+// The endpoint serves the newest 500 rows (LIMIT 500, max 1000). Once the
+// ledger grows past 500 across repeated runs the table shows exactly the
+// cap — assert that exact contract instead of the old "rows === total".
+const auditExpected = Math.min(Number(auditDb.c), 500);
+check(auditTr > 0 && auditTr === auditExpected, 'audit table shows min(DB, 500) newest rows', { auditTr, db: auditDb.c, expected: auditExpected });
 check(/adjust_balance_add/.test(auditBodyText), 'audit table shows this run\'s balance adjustment');
 check(/UM0001/.test(auditBodyText), 'audit table shows admin identity');
 

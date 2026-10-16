@@ -13,7 +13,8 @@ const ADMIN_CREDS = (() => {
   catch (e) { return { email: process.env.EP_ADMIN_EMAIL || '', password: process.env.EP_ADMIN_PASSWORD || '' }; }
 })();
 
-const BASE = process.env.BASE || 'https://3000-igwkj7pc1u9wwjdrajyjm.e2b.app';
+import { ensureServer, dbConfig } from './.e2e_env.mjs';
+const BASE = process.env.BASE || await ensureServer();
 let pass = 0, fail = 0;
 function check(cond, label, extra) {
   if (cond) { pass++; console.log('PASS  ' + label); }
@@ -28,7 +29,7 @@ async function j(method, url, body, token) {
   return { status: r.status, d };
 }
 
-const db = await mysql.createConnection({ host: '127.0.0.1', user: 'root', database: 'earningpay_local', decimalNumbers: true });
+const db = await mysql.createConnection(dbConfig());
 async function one(sql, p = []) { const [r] = await db.query(sql, p); return r[0]; }
 async function all(sql, p = []) { const [r] = await db.query(sql, p); return r; }
 

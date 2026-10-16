@@ -4,7 +4,8 @@
 // session; app pages load with a fresh registered user's token.
 import { loadPage, textOf } from './.e2e_browser.mjs';
 
-const BASE = process.env.BASE || 'http://127.0.0.1:3000';
+import { ensureServer } from './.e2e_env.mjs';
+const BASE = process.env.BASE || await ensureServer();
 const ts = Date.now();
 let pass = 0, fail = 0;
 const check = (c, l, x) => { c ? (pass++, console.log('PASS  ' + l)) : (fail++, console.log('FAIL  ' + l + (x !== undefined ? '  ' + JSON.stringify(x) : ''))); };
