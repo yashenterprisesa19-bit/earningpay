@@ -192,17 +192,13 @@ const refOfA = String(rowA.referred_by_user_id || rowA.referred_by_uid || rowA.r
 const refRowA = refOfA ? await one('SELECT uid FROM users WHERE (auth_id=? OR uid=?) LIMIT 1', [refOfA, refOfA]) : null;
 const expectedRefUid = refRowA ? refRowA.uid : null;
 check(rcA[0] && rcA[0].referrer_uid === expectedRefUid, 'S13 commission credited to A real referrer', { got: rcA[0] && rcA[0].referrer_uid, expectedRefUid });
-// Commission rule (sarver.js): the referrer is paid at their OWN locked
-// tier (permanent_commission_rate, set when they activated a package;
-// e.g. ₹200 → 0.6), falling back to the ₹100 package rate (0.5) when
-// the referrer has no locked tier. Expected value is derived with the
-// server's exact rule so the check stays valid whatever tier the admin
-// referrer currently holds (default tier asserts the ₹100 = 50% rule).
-const refTierRow = await one('SELECT permanent_commission_rate FROM users WHERE uid=?', [expectedRefUid]);
-const lockedTier = Number(refTierRow && refTierRow.permanent_commission_rate) || 0;
-const effRate = lockedTier ? (lockedTier > 1 ? lockedTier / 100 : lockedTier) : 0.5;
+// Commission rule (owner rule, restated 2026-10): the rate is ALWAYS the
+// BUYER's purchased-package rate (₹100 → 0.5, ₹200 → 0.6, $10 → 0.5,
+// $20 → 0.6). The referrer's own locked tier (permanent_commission_rate)
+// must never change what a given purchase pays.
+const effRate = 0.5; // this purchase is the ₹100 Starter Pack → 50% always
 check(rcA[0] && Number(rcA[0].commission_rate) === effRate && Number(rcA[0].commission) === 100 * effRate,
-  'S14 ₹100 purchase commission follows the referrer-tier rule (50% at default tier)',
+  'S14 ₹100 purchase commission = BUYER package rate 50% (referrer tier must NOT override)',
   rcA[0] && { c: rcA[0].commission, r: rcA[0].commission_rate, want: { c: 100 * effRate, r: effRate } });
 
 const refUserRow = await one('SELECT balance, total_earning FROM users WHERE uid=?', [expectedRefUid]);

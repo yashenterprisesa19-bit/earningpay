@@ -2063,14 +2063,16 @@ async function creditReferralCommission({ buyer, buyerUid, currency, depositValu
     (!!buyer?.auth_id && String(referrer.auth_id || '') === String(buyer.auth_id))
   );
   if (referrer && !isSelfReferral) {
-    referrerRate = numeric(referrer.permanent_commission_rate ?? referrer.permanentCommissionRate ?? referrer.commission_rate ?? referrer.commissionRate);
-
-    // Fallback to current transaction package rate if referrer doesn't have one set
-    if (!referrerRate) {
-      referrerRate = fallbackRate;
-    } else if (referrerRate > 1) {
-      referrerRate = referrerRate / 100;
-    }
+    // OWNER RULE (restated 2026-10): the commission rate is ALWAYS the
+    // REFERRRED user's purchased-package rate — INR 100 = 50%, INR 200 = 60%,
+    // USDT 10 = 50%, USDT 20 = 60%. The referrer's own locked tier
+    // (permanent_commission_rate, set from THEIR purchase) previously took
+    // precedence and paid 60% on a ₹100 referral whenever the referrer had
+    // bought the bigger package — contradicting the documented rule that the
+    // rate follows the referred user's package, not the referrer's. The tier
+    // field is retained for history only and no longer selects the rate.
+    referrerRate = numeric(fallbackRate);
+    if (referrerRate > 1) referrerRate = referrerRate / 100;
 
     if (referrerRate === 0.5 || referrerRate === 0.6) {
       commission = Number((depositValueInr * referrerRate).toFixed(2));
