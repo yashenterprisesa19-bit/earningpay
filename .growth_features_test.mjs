@@ -363,7 +363,7 @@ check(!(p.pageErrors || []).some(e => /TypeError|Cannot read/.test(e)), 'no runt
 // ===========================================================================
 // Profile.html USER SURFACE — Premium status, Offers, Spin wheel (real page)
 // ===========================================================================
-console.log('--- Profile.html user surface (premium present, spin removed) ---');
+console.log('--- Profile.html user surface (premium menu REMOVED at owner request, spin removed) ---');
 const profHtml = fs.readFileSync(process.cwd() + '/EarningPay_6Files local host/Profile.html', 'utf8');
 
 // An offer that the Profile Promotion modal must render
@@ -378,31 +378,40 @@ const pp = await loadPage('Profile.html', { html: profHtml, token: U1.token,
   user: { uid: U1.uid, email: U1.email, name: 'Growth U1' }, waitMs: 3500 });
 const pw = pp.window, pd = pw.document;
 check(!(pp.pageErrors || []).some(e => /SyntaxError/.test(e)), 'Profile.html parses with no SyntaxError', (pp.pageErrors || []).slice(0, 1));
-check(!!pd.getElementById('premiumModal') && !!pd.getElementById('offerList') && !pd.getElementById('spinModal'),
-  'Profile: premium modal + offer list present, spin modal removed');
-check(pd.body.textContent.includes('Premium & VIP') && !pd.body.textContent.includes('Spin & Win'),
-  'Profile: Premium & VIP menu visible, Spin & Win menu removed from Profile');
+// Owner request 2026-10: the "Premium & VIP" Profile menu option (and its
+// modal) is REMOVED. The Promotion modal and every other menu must remain.
+check(!pd.getElementById('premiumModal') && !!pd.getElementById('offerList') && !pd.getElementById('spinModal'),
+  'Profile: Premium modal REMOVED (owner request), offer list present, spin still absent');
+check(!pd.body.textContent.includes('Premium & VIP') && !pd.body.textContent.includes('Spin & Win'),
+  'Profile: "Premium & VIP" completely absent from the page, Spin & Win still absent',
+  { premium: pd.body.textContent.includes('Premium & VIP'), spin: pd.body.textContent.includes('Spin & Win') });
+const menuLabels = Array.from(pd.querySelectorAll('.menu-grid .menu-item')).map(el => ((el.querySelector('.menu-left span') || {}).textContent || '').trim());
+for (const keep of ['Promotion', 'Set Nickname', 'Add Bank Account', 'Add UPI ID', 'Add USDT', 'Payment History', 'Withdrawal History', 'Change Password', 'Support Tickets', 'Terms & Privacy']) {
+  check(menuLabels.includes(keep), 'Profile: preserved menu item still present: ' + keep, menuLabels);
+}
+check(!menuLabels.some(l => /premium/i.test(l)), 'Profile: NO premium-labelled menu entry remains in the grid', menuLabels);
+check(!profHtml.includes('Premium & VIP') && !profHtml.includes("openModal('premiumModal')"),
+  'Profile.html source: no "Premium & VIP" markup or premiumModal opener remains');
+check(profHtml.includes('requestAgentApplication'), 'Profile: agent application (Program) entry preserved');
 
-try { await pw.loadPremiumStatus(); } catch (e) { console.log('loadPremiumStatus threw', e.message); }
-await waitMs(600);
-check((pd.getElementById('premium-status').textContent || '').includes('ACTIVE'),
-  'premium modal: shows ACTIVE membership for the granted user', pd.getElementById('premium-status').textContent);
-check((pd.getElementById('premium-plans').innerHTML || '').includes('Gold VIP'),
-  'premium modal: plans list renders (Gold VIP)', (pd.getElementById('premium-plans').innerHTML || '').slice(0, 120));
+r = await j('GET', '/api/premium/status', null, U1.token);
+check(r.status === 200 && r.d.data.isPremium === true,
+  'premium status API still works after the Profile UI removal (retained backend U036)', r.d.data);
 
 try { await pw.loadOffers(); } catch (e) { console.log('loadOffers threw', e.message); }
 await waitMs(600);
 check((pd.getElementById('offerList').innerHTML || '').includes('Profile Offer Fest'),
   'promotion modal: live offer rendered for the user', (pd.getElementById('offerList').innerHTML || '').slice(0, 120));
 
-// Premium must stay visible regardless of Spin & Win ON/OFF (independent features)
+// Premium & VIP must STAY REMOVED regardless of Spin & Win ON/OFF (independent features)
 r = await j('POST', '/api/admin/spin/settings', { enabled: true, dailyLimit: 1 }, TOK);
 check(r.status === 200 && r.d.enabled === true, 'profile phase: spin enabled for independence check', r.d);
 const pp2 = await loadPage('Profile.html', { html: profHtml, token: U1.token,
   user: { uid: U1.uid, email: U1.email, name: 'Growth U1' }, waitMs: 3000 });
 const pd2 = pp2.window.document;
-check(!!pd2.getElementById('premiumModal') && pd2.body.textContent.includes('Premium & VIP') && !pd2.getElementById('spinModal'),
-  'profile phase: Premium fully visible while Spin is enabled (spin lives on Home only)');
+check(!pd2.getElementById('premiumModal') && !pd2.body.textContent.includes('Premium & VIP') && !pd2.getElementById('spinModal'),
+  'profile phase: Premium & VIP stays REMOVED after reload even while Spin is enabled (spin lives on Home only)',
+  { modal: !!pd2.getElementById('premiumModal'), text: pd2.body.textContent.includes('Premium & VIP') });
 r = await j('POST', '/api/admin/spin/settings', { enabled: false, dailyLimit: 1 }, TOK);
 check(r.status === 200 && r.d.enabled === false, 'profile phase: spin disabled again (suite leaves the feature off)', r.d);
 
