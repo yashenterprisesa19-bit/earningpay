@@ -271,7 +271,18 @@ const pages = {};
   check(!!globe, 'theme: .globe-icon element exists');
   if (globe) {
     const c = w.getComputedStyle(globe).color;
-    check(c === 'rgb(212, 175, 55)', 'theme: Home computed accent color = brand gold rgb(212,175,55)', c);
+    // jsdom does not resolve CSS var() in computed styles (it returns the raw
+    // declaration). The brand-color rules now use var(--ep-primary, #D4AF37)
+    // so the owner can retint the site; resolve the fallback by hand and prove
+    // it still equals the official brand gold. Real browsers resolve the same
+    // expression to rgb(212, 175, 55) directly.
+    let resolvedGold = c;
+    const goldFallback = /var\(\s*--ep-primary\s*,\s*(#[0-9A-Fa-f]{6})\s*\)/.exec(c);
+    if (goldFallback) {
+      const n = parseInt(goldFallback[1].slice(1), 16);
+      resolvedGold = `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
+    }
+    check(resolvedGold === 'rgb(212, 175, 55)', 'theme: Home computed accent resolves to brand gold rgb(212,175,55) (literal or var fallback)', { raw: c, resolved: resolvedGold });
     const decl = ruleDecl(w, globe, /animation:\s*globeFloat\s+3s/);
     check(globe.matches('.globe-icon') && !!decl,
       'anim: parsed rule declares `animation: globeFloat 3s` and matches the live .globe-icon',

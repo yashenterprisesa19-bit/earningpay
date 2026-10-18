@@ -91,7 +91,12 @@ let homeA = await loadPage('Home.html', { token: tokA, user: userA, waitMs: 4500
   check((w.__MODULE_ERRORS__ || []).length === 0, 'S5 Home A: no module errors', (w.__MODULE_ERRORS__ || []).slice(0, 2));
   check(homeA.pageErrors.length === 0, 'S5 Home A: no page errors', homeA.pageErrors.slice(0, 2));
   const active = textOf(w, 'platform-active-users');
-  check(active === fmtActive, 'S5 Active Users = authoritative platform_stats value (live, not hardcoded)', { got: active, want: fmtActive, row: psBefore.active_users });
+  check(active == null, 'S5 Active Users card REMOVED on owner order: #platform-active-users is gone', active);
+  {
+    const brandText = String((w.document.querySelector('.highlight-stat-brand') || {}).textContent || '').replace(/\s+/g, ' ').trim();
+    check(/POWERING YOUR PROGRESS/i.test(brandText) && /Smarter Tools\. Seemless Experience\.|Smarter Tools\. Seamless Experience\./.test(brandText),
+      'S5 POWERING YOUR PROGRESS branding card rendered with its subtitle', brandText);
+  }
   const wdTot = textOf(w, 'platform-total-withdrawals');
   check(wdTot === fmtWd, 'S5 Total Withdrawals = authoritative platform_stats value', { got: wdTot, want: fmtWd });
   // personal dashboard starts at real zeros for a brand-new user
@@ -364,7 +369,10 @@ homeA = await loadPage('Home.html', { token: tokA, user: userA, waitMs: 4500 });
   check(/100/.test(depBEl) === false, 'S31 B personal Total Deposit is NOT A\'s ₹100', depBEl);
   // platform-wide widgets are identical for every user (authoritative source)
   const psFresh = await one('SELECT active_users FROM platform_stats LIMIT 1');
-  check(textOf(wb, 'platform-active-users') === Number(psFresh.active_users || 0).toLocaleString(), 'S31 B Active Users = same authoritative platform value (live)', { got: textOf(wb, 'platform-active-users'), row: psFresh.active_users });
+  {
+    const brandTextB = String((wb.document.querySelector('.highlight-stat-brand') || {}).textContent || '').replace(/\s+/g, ' ').trim();
+    check(textOf(wb, 'platform-active-users') == null && /POWERING YOUR PROGRESS/i.test(brandTextB), 'S31 B branding card shown for every user (no Active Users widget)', { got: textOf(wb, 'platform-active-users'), brand: brandTextB });
+  }
   const wdB = textOf(wb, 'platform-total-withdrawals');
   check(wdB === '₹' + Number(psAfter.total_withdrawals).toFixed(2), 'S31 B Total Withdrawals = same platform value', wdB);
   homeB.dom.window.close();

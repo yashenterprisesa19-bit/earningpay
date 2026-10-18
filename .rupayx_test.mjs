@@ -52,11 +52,6 @@ const mock = http.createServer((req, res) => {
       if (u.searchParams.get('pay')) mockState.payStatus = u.searchParams.get('pay');
       return send(200, { ok: true, payStatus: mockState.payStatus });
     }
-    // The adapter must NEVER probe an undocumented provider path.
-    if (u.pathname === '/api/wallet-balance') {
-      mockState.lastWalletCall = true;
-      return send(404, { status: 'error', message: 'unknown endpoint' });
-    }
     const tok = req.headers['x-api-token'];
     mockState.lastToken = tok === undefined ? null : String(tok);
     if (tok !== 'SECRET_TOKEN_ABC') return send(401, { status: 'error', message: 'unauthorized' });
@@ -83,8 +78,13 @@ const mock = http.createServer((req, res) => {
       if (b.method === 'upi' && !b.upi_id) return send(400, { status: 'error', message: 'upi_id required' });
       return send(200, { payout_id: 'PO' + Date.now(), amount: b.amount, fee: 0, net_amount: b.amount, method: b.method, status: 'PENDING' });
     }
-    // NOTE: no /api/wallet-balance mock. The official docs publish no such
-    // endpoint, so the backend must never call one (asserted below).
+    // Owner-supplied READ-ONLY endpoint: GET /api/wallet-balance?user_token=
+    // Doubles as the safe connectivity check — no money moves.
+    if (req.method === 'GET' && u.pathname === '/api/wallet-balance') {
+      mockState.lastWalletCall = { token: u.searchParams.get('user_token'), method: req.method };
+      if (!u.searchParams.get('user_token')) return send(401, { status: 'error', message: 'user_token required' });
+      return send(200, { status: 'success', balance: 12345.67, currency: 'INR' });
+    }
     if (req.method === 'GET' && u.pathname === '/api/payout-status') {
       return send(200, { payout_id: u.searchParams.get('payout_id'), status: 'SUCCESS' });
     }
@@ -150,7 +150,7 @@ check(r.status === 503 && /disabled/i.test(r.d.error || ''), 'create-order while
 r = await j('POST', '/api/admin/rupayx/payout', { amount: 500, method: 'upi', upiId: 'a@b', accountHolder: 'X' }, TOK);
 check(r.status === 503, 'payout while disabled -> 503 blocked', r.status);
 r = await j('GET', '/api/admin/rupayx/wallet-balance', null, TOK);
-check(r.status === 501 && /does not document/i.test(r.d.error || ''), 'wallet-balance: undocumented endpoint -> 501, never guessed', r.d);
+check(r.status === 503, 'wallet-balance while disabled -> 503 blocked (no gateway call)', r.status);
 await j('POST', '/api/admin/rupayx/settings', { liveEnabled: true }, TOK);
 
 // ===========================================================================
@@ -278,10 +278,10 @@ check(r.status === 403, 'payout: support role -> 403', r.status);
 r = await j('POST', '/api/admin/rupayx/payout', { amount: 900, method: 'bank', accountNumber: '999988887777', ifsc: 'HDFC0001234', bankName: 'HDFC Bank', accountHolder: 'Payee Name' }, TOK);
 check(r.status === 200 && mockState.lastPayoutBody && mockState.lastPayoutBody.ifsc_code === 'HDFC0001234' && mockState.lastPayoutBody.bank_name === 'HDFC Bank',
   'docs: bank payload uses ifsc_code + bank_name field names', mockState.lastPayoutBody);
-// wallet balance — NOT documented by RuPayX, so no provider call is made
+// wallet balance — owner-supplied read-only endpoint (connectivity check)
 r = await j('GET', '/api/admin/rupayx/wallet-balance', null, TOK);
-check(r.status === 501 && !mockState.lastWalletCall, 'wallet-balance: 501 unverified endpoint, gateway NEVER called', { status: r.status, called: mockState.lastWalletCall });
-check(/merchant dashboard/i.test(r.d.error || ''), 'wallet-balance: tells the admin where to read the balance', r.d.error);
+check(r.status === 200 && r.d.data && Number(r.d.data.balance) === 12345.67, 'wallet-balance: polled from gateway (read-only)', r.d.data);
+check(!!mockState.lastWalletCall && String(mockState.lastWalletCall.token) === 'SECRET_TOKEN_ABC', 'wallet-balance: user_token sent exactly as the owner specified', mockState.lastWalletCall);
 r = await j('GET', '/api/admin/rupayx/wallet-balance', null, SECTOK);
 check(r.status === 403, 'wallet-balance: support role -> 403', r.status);
 r = await j('GET', '/api/admin/rupayx/wallet-balance');
@@ -302,6 +302,7 @@ const env = await loadPage('admin_2.html', { token: TOK, user: { uid: 'UM0001M' 
 const w = env.window;
 check(!(env.pageErrors || []).some(e => /SyntaxError/.test(e)), 'UI: panel parses', (env.pageErrors || []).slice(0, 1));
 check(typeof w.epSaveRupayx === 'function' && typeof w.epLoadRupayxSettings === 'function', 'UI: gateway config functions exist');
+check(typeof w.epTestRupayx === 'function', 'UI: read-only connectivity test button wired');
 try { await w.fetchAllData(); } catch (e) {}
 await waitMs(400);
 w.switchTab('system-controls');
@@ -310,6 +311,8 @@ await waitMs(700);
 check(!!w.document.getElementById('rx-base-url') && !!w.document.getElementById('rx-token') && !!w.document.getElementById('rx-live'), 'UI: config inputs present');
 const rxState = w.document.getElementById('sc-rupayx-state')?.textContent || '';
 check(rxState.includes('Token: SAVED') && rxState.includes('LIVE ON'), 'UI: state line shows SAVED + LIVE ON', rxState);
+const rxMode = w.document.getElementById('rx-mode-badge')?.textContent || '';
+check(/LIVE/i.test(rxMode) && /real money/i.test(rxMode), 'UI: Demo/Live mode badge shows LIVE with real-money warning', rxMode);
 const pageHtml = w.document.documentElement.outerHTML;
 check(!pageHtml.includes('SECRET_TOKEN_ABC'), 'UI: token never rendered into the page');
 const rxCard = w.document.getElementById('sc-rupayx')?.innerHTML || '';

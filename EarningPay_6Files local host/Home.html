@@ -34,8 +34,8 @@
             position: absolute;
             background: radial-gradient(
                 circle,
-                rgba(212, 175, 55, 0.15) 0%,
-                rgba(212, 175, 55, 0) 70%
+                rgba(var(--ep-primary-rgb, 212, 175, 55), 0.15) 0%,
+                rgba(var(--ep-primary-rgb, 212, 175, 55), 0) 70%
             );
             border-radius: 50%;
             z-index: 0;
@@ -82,7 +82,7 @@
             max-width: 410px;
             background: rgba(20, 20, 20, 0.75);
             backdrop-filter: blur(20px);
-            border: 1px solid rgba(212, 175, 55, 0.3);
+            border: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.3);
             border-radius: 24px;
             padding: 28px;
             box-shadow: 0 20px 40px rgba(0, 0, 0, 0.7);
@@ -104,7 +104,7 @@
             font-family: 'Cinzel', serif;
             font-size: 26px;
             font-weight: 700;
-            background: linear-gradient(45deg, #D4AF37, #F3E5AB, #D4AF37);
+            background: linear-gradient(45deg, var(--ep-primary, #D4AF37), var(--ep-secondary, #F3E5AB), var(--ep-primary, #D4AF37));
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
             letter-spacing: 2px;
@@ -117,10 +117,10 @@
             gap: 5px;
             margin-top: 5px;
             padding: 4px 8px;
-            border: 1px solid rgba(212, 175, 55, 0.35);
+            border: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.35);
             border-radius: 999px;
-            background: rgba(212, 175, 55, 0.08);
-            color: #D4AF37;
+            background: rgba(var(--ep-primary-rgb, 212, 175, 55), 0.08);
+            color: var(--ep-primary, #D4AF37);
             font-size: 9px;
             font-weight: 700;
             letter-spacing: .5px;
@@ -146,7 +146,7 @@
         }
 
         .header-icons .icon:hover {
-            color: #D4AF37;
+            color: var(--ep-primary, #D4AF37);
         }
 
         .currency-switch-container {
@@ -156,7 +156,7 @@
             background: #0A0A0A;
             border-radius: 12px;
             padding: 4px;
-            border: 1px solid rgba(212, 175, 55, 0.3);
+            border: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.3);
         }
 
         .currency-btn {
@@ -173,7 +173,7 @@
         }
 
         .currency-btn.active {
-            background: linear-gradient(45deg, #D4AF37, #F3E5AB, #D4AF37);
+            background: linear-gradient(45deg, var(--ep-primary, #D4AF37), var(--ep-secondary, #F3E5AB), var(--ep-primary, #D4AF37));
             color: #1A1A1A;
         }
 
@@ -188,7 +188,7 @@
             background: #0A0A0A;
             border-radius: 18px;
             padding: 20px 14px;
-            border: 1px solid rgba(212, 175, 55, 0.4);
+            border: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.4);
             text-align: center;
             box-shadow: inset 0 0 15px rgba(0, 0, 0, 0.5);
             position: relative;
@@ -202,7 +202,7 @@
             left: 0;
             width: 100%;
             height: 2px;
-            background: linear-gradient(90deg, transparent, #D4AF37, transparent);
+            background: linear-gradient(90deg, transparent, var(--ep-primary, #D4AF37), transparent);
         }
 
         .balance-label {
@@ -217,8 +217,8 @@
             font-family: 'Cinzel', serif;
             font-size: 22px;
             font-weight: 700;
-            color: #D4AF37;
-            text-shadow: 0 0 10px rgba(212, 175, 55, 0.3);
+            color: var(--ep-primary, #D4AF37);
+            text-shadow: 0 0 10px rgba(var(--ep-primary-rgb, 212, 175, 55), 0.3);
         }
 
         .action-buttons {
@@ -241,24 +241,24 @@
         }
 
         .btn-deposit {
-            background: linear-gradient(45deg, #D4AF37, #F3E5AB, #D4AF37);
+            background: linear-gradient(45deg, var(--ep-primary, #D4AF37), var(--ep-secondary, #F3E5AB), var(--ep-primary, #D4AF37));
             color: #1A1A1A;
-            box-shadow: 0 10px 20px rgba(212, 175, 55, 0.2);
+            box-shadow: 0 10px 20px rgba(var(--ep-primary-rgb, 212, 175, 55), 0.2);
         }
 
         .btn-deposit:hover {
             transform: translateY(-4px);
-            box-shadow: 0 15px 25px rgba(212, 175, 55, 0.4);
+            box-shadow: 0 15px 25px rgba(var(--ep-primary-rgb, 212, 175, 55), 0.4);
         }
 
         .btn-withdraw {
             background: transparent;
-            border: 1px solid #D4AF37;
-            color: #D4AF37;
+            border: 1px solid var(--ep-primary, #D4AF37);
+            color: var(--ep-primary, #D4AF37);
         }
 
         .btn-withdraw:hover {
-            background: rgba(212, 175, 55, 0.1);
+            background: rgba(var(--ep-primary-rgb, 212, 175, 55), 0.1);
             transform: translateY(-4px);
         }
 
@@ -288,15 +288,15 @@
         }
 
         .feature-item:hover .feature-icon-box {
-            background: linear-gradient(45deg, #D4AF37, #F3E5AB, #D4AF37);
+            background: linear-gradient(45deg, var(--ep-primary, #D4AF37), var(--ep-secondary, #F3E5AB), var(--ep-primary, #D4AF37));
             border-color: transparent;
             transform: translateY(-5px);
-            box-shadow: 0 10px 15px rgba(212, 175, 55, 0.2);
+            box-shadow: 0 10px 15px rgba(var(--ep-primary-rgb, 212, 175, 55), 0.2);
         }
 
         .feature-icon-box i {
             font-size: 24px;
-            color: #D4AF37;
+            color: var(--ep-primary, #D4AF37);
             transition: color 0.4s;
         }
 
@@ -313,7 +313,7 @@
         }
 
         .feature-item:hover .feature-label {
-            color: #D4AF37;
+            color: var(--ep-primary, #D4AF37);
         }
 
         .earnings-grid {
@@ -327,7 +327,7 @@
             background: #141414;
             border-radius: 16px;
             padding: 14px;
-            border: 1px solid rgba(212, 175, 55, 0.2);
+            border: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.2);
             text-align: center;
         }
 
@@ -357,11 +357,11 @@
         .section-title {
             font-family: 'Cinzel', serif;
             font-size: 16px;
-            color: #D4AF37;
+            color: var(--ep-primary, #D4AF37);
             margin-bottom: 16px;
             text-transform: uppercase;
             letter-spacing: 2px;
-            border-left: 2px solid #D4AF37;
+            border-left: 2px solid var(--ep-primary, #D4AF37);
             padding-left: 12px;
         }
 
@@ -398,7 +398,7 @@
         .avatar {
             width: 36px;
             height: 36px;
-            background: linear-gradient(45deg, #D4AF37, #F3E5AB, #D4AF37);
+            background: linear-gradient(45deg, var(--ep-primary, #D4AF37), var(--ep-secondary, #F3E5AB), var(--ep-primary, #D4AF37));
             color: #1A1A1A;
             font-weight: 700;
             display: flex;
@@ -440,7 +440,7 @@
             display: flex;
             justify-content: space-around;
             align-items: center;
-            border: 1px solid rgba(212, 175, 55, 0.2);
+            border: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.2);
             box-shadow: 0 15px 30px rgba(0, 0, 0, 0.5);
             z-index: 10;
             box-sizing: border-box;
@@ -456,7 +456,7 @@
 
         .nav-item.active,
         .nav-item:hover {
-            color: #D4AF37;
+            color: var(--ep-primary, #D4AF37);
         }
 
         .nav-item i {
@@ -488,7 +488,7 @@
 
         .modal-content {
             background: #141414;
-            border: 1px solid rgba(212, 175, 55, 0.4);
+            border: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.4);
             border-radius: 20px;
             padding: 24px;
             width: 90%;
@@ -519,12 +519,12 @@
         }
 
         .close-btn:hover {
-            color: #D4AF37;
+            color: var(--ep-primary, #D4AF37);
         }
 
         .country-time-bar {
             background: #0A0A0A;
-            border: 1px solid rgba(212, 175, 55, 0.3);
+            border: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.3);
             border-radius: 12px;
             padding: 12px 48px 12px 12px;
             margin-bottom: 18px;
@@ -548,7 +548,7 @@
 
         .current-country-date {
             font-size: 11px;
-            color: #D4AF37;
+            color: var(--ep-primary, #D4AF37);
             font-weight: 600;
         }
 
@@ -568,7 +568,7 @@
 
         .product-card {
             background: #0A0A0A;
-            border: 1px solid rgba(212, 175, 55, 0.3);
+            border: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.3);
             border-radius: 14px;
             padding: 14px;
             display: flex;
@@ -593,7 +593,7 @@
             font-family: 'Cinzel', serif;
             font-size: 16px;
             font-weight: 700;
-            color: #D4AF37;
+            color: var(--ep-primary, #D4AF37);
         }
 
         .reward-lock-status {
@@ -606,7 +606,7 @@
         }
 
         .btn-claim-product {
-            background: linear-gradient(45deg, #D4AF37, #F3E5AB, #D4AF37);
+            background: linear-gradient(45deg, var(--ep-primary, #D4AF37), var(--ep-secondary, #F3E5AB), var(--ep-primary, #D4AF37));
             color: #1A1A1A;
             border: none;
             border-radius: 8px;
@@ -660,7 +660,7 @@
         .btn-popup-action {
             width: 100%;
             padding: 12px 0;
-            background: linear-gradient(45deg, #D4AF37, #F3E5AB, #D4AF37);
+            background: linear-gradient(45deg, var(--ep-primary, #D4AF37), var(--ep-secondary, #F3E5AB), var(--ep-primary, #D4AF37));
             border: none;
             color: #1A1A1A;
             font-weight: 700;
@@ -680,7 +680,7 @@
             flex: 1;
             padding: 10px 0;
             background: #0A0A0A;
-            border: 1px solid rgba(212, 175, 55, 0.2);
+            border: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.2);
             color: #8C8C8C;
             border-radius: 10px;
             cursor: pointer;
@@ -690,7 +690,7 @@
         }
 
         .tab-btn.active {
-            background: linear-gradient(45deg, #D4AF37, #F3E5AB, #D4AF37);
+            background: linear-gradient(45deg, var(--ep-primary, #D4AF37), var(--ep-secondary, #F3E5AB), var(--ep-primary, #D4AF37));
             color: #1A1A1A;
             border: none;
         }
@@ -705,7 +705,7 @@
             width: 100%;
             padding: 10px;
             background: #121212;
-            border: 1px solid rgba(212, 175, 55, 0.3);
+            border: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.3);
             border-radius: 8px;
             color: #FFF;
             font-size: 12px;
@@ -715,7 +715,7 @@
             display: none;
             max-width: 150px;
             max-height: 150px;
-            border: 1px solid rgba(212, 175, 55, 0.4);
+            border: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.4);
             border-radius: 8px;
             object-fit: contain;
             background: #fff;
@@ -739,7 +739,7 @@
             padding: 12px;
             box-sizing: border-box;
             background: #0A0A0A;
-            border: 1px solid rgba(212, 175, 55, 0.3);
+            border: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.3);
             border-radius: 10px;
             color: #FFF;
             font-size: 13px;
@@ -748,13 +748,13 @@
 
         .limit-info {
             font-size: 10px;
-            color: #D4AF37;
+            color: var(--ep-primary, #D4AF37);
             margin-top: 4px;
         }
 
         .withdraw-rule-info {
             background: #0A0A0A;
-            border: 1px solid rgba(212, 175, 55, 0.2);
+            border: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.2);
             border-radius: 12px;
             padding: 11px;
             margin-bottom: 15px;
@@ -764,14 +764,14 @@
         }
 
         .withdraw-rule-info strong {
-            color: #D4AF37;
+            color: var(--ep-primary, #D4AF37);
         }
 
         .btn-submit-withdraw {
             width: 100%;
             padding: 12px 0;
             margin-top: 10px;
-            background: linear-gradient(45deg, #D4AF37, #F3E5AB, #D4AF37);
+            background: linear-gradient(45deg, var(--ep-primary, #D4AF37), var(--ep-secondary, #F3E5AB), var(--ep-primary, #D4AF37));
             border: none;
             color: #1A1A1A;
             font-weight: 700;
@@ -793,7 +793,7 @@
             justify-content: flex-start;
             padding: 12px 16px;
             background: #0A0A0A;
-            border: 1px solid rgba(212, 175, 55, 0.3);
+            border: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.3);
             border-radius: 12px;
             color: #FFF;
             text-decoration: none;
@@ -803,7 +803,7 @@
         }
 
         .support-btn:hover {
-            border-color: #D4AF37;
+            border-color: var(--ep-primary, #D4AF37);
         }
 
         .support-btn i {
@@ -823,7 +823,7 @@
 
         .notification-card {
             background: #0A0A0A;
-            border: 1px solid rgba(212, 175, 55, 0.3);
+            border: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.3);
             border-radius: 12px;
             padding: 14px;
             margin-bottom: 10px;
@@ -832,7 +832,7 @@
         .notification-title {
             font-size: 13px;
             font-weight: 700;
-            color: #D4AF37;
+            color: var(--ep-primary, #D4AF37);
             margin-bottom: 4px;
         }
 
@@ -861,7 +861,7 @@
                 rgba(20, 20, 20, 0.96),
                 rgba(10, 10, 10, 0.96)
             );
-            border: 1px solid rgba(212, 175, 55, 0.28);
+            border: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.28);
             border-radius: 20px;
             padding: 20px;
             margin-bottom: 20px;
@@ -883,7 +883,7 @@
             background: linear-gradient(
                 90deg,
                 transparent,
-                #D4AF37,
+                var(--ep-primary, #D4AF37),
                 transparent
             );
             animation: highlightSweep 4s ease-in-out infinite;
@@ -930,9 +930,9 @@
             align-items: center;
             justify-content: center;
             background: #0A0A0A;
-            border: 1px solid rgba(212, 175, 55, 0.35);
-            color: #D4AF37;
-            box-shadow: 0 0 15px rgba(212, 175, 55, 0.08);
+            border: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.35);
+            color: var(--ep-primary, #D4AF37);
+            box-shadow: 0 0 15px rgba(var(--ep-primary-rgb, 212, 175, 55), 0.08);
         }
 
         .highlights-heading-text {
@@ -942,7 +942,7 @@
         .highlights-heading-title {
             font-family: 'Cinzel', serif;
             font-size: 15px;
-            color: #D4AF37;
+            color: var(--ep-primary, #D4AF37);
             letter-spacing: 1.5px;
             text-transform: uppercase;
         }
@@ -962,7 +962,7 @@
 
         .highlight-stat {
             background: #0A0A0A;
-            border: 1px solid rgba(212, 175, 55, 0.18);
+            border: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.18);
             border-radius: 13px;
             padding: 13px 10px;
             text-align: center;
@@ -970,14 +970,14 @@
         }
 
         .highlight-stat-icon {
-            color: #D4AF37;
+            color: var(--ep-primary, #D4AF37);
             font-size: 17px;
             margin-bottom: 7px;
         }
 
         .highlight-stat-value {
             font-family: 'Cinzel', serif;
-            color: #D4AF37;
+            color: var(--ep-primary, #D4AF37);
             font-size: 15px;
             font-weight: 700;
             word-break: break-word;
@@ -989,6 +989,31 @@
             text-transform: uppercase;
             letter-spacing: 0.8px;
             margin-top: 4px;
+        }
+
+        /* Premium branding card (replaces the removed Active Users stat) */
+        .highlight-stat-brand {
+            background: linear-gradient(160deg, rgba(var(--ep-primary-rgb, 212, 175, 55), 0.16), rgba(10, 10, 10, 0.92) 65%);
+            border-color: rgba(var(--ep-primary-rgb, 212, 175, 55), 0.42);
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+        }
+
+        .highlight-stat-brand .highlight-stat-heading {
+            font-size: 12px;
+            line-height: 1.35;
+            letter-spacing: 0.6px;
+        }
+
+        .highlight-stat-subtitle {
+            text-transform: none;
+            letter-spacing: 0.3px;
+            color: var(--ep-secondary, #F3E5AB);
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .highlight-stat-brand {
+                transition: none !important;
+            }
         }
 
         .service-countries {
@@ -1006,13 +1031,13 @@
         .service-title {
             font-family: 'Cinzel', serif;
             font-size: 12px;
-            color: #D4AF37;
+            color: var(--ep-primary, #D4AF37);
             letter-spacing: 1.3px;
             text-transform: uppercase;
         }
 
         .globe-icon {
-            color: #D4AF37;
+            color: var(--ep-primary, #D4AF37);
             font-size: 22px;
             animation: globeFloat 3s ease-in-out infinite;
         }
@@ -1035,7 +1060,7 @@
 
         .country-chip {
             background: #0A0A0A;
-            border: 1px solid rgba(212, 175, 55, 0.18);
+            border: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.18);
             border-radius: 10px;
             padding: 9px 5px;
             text-align: center;
@@ -1047,14 +1072,14 @@
         }
 
         .country-chip:hover {
-            border-color: rgba(212, 175, 55, 0.5);
-            color: #D4AF37;
+            border-color: rgba(var(--ep-primary-rgb, 212, 175, 55), 0.5);
+            color: var(--ep-primary, #D4AF37);
             transform: translateY(-2px);
         }
 
         .country-chip i {
             display: block;
-            color: #D4AF37;
+            color: var(--ep-primary, #D4AF37);
             font-size: 14px;
             margin-bottom: 4px;
         }
@@ -1121,11 +1146,11 @@
         }
 
         .support-contacts a:hover {
-            color: #D4AF37;
+            color: var(--ep-primary, #D4AF37);
         }
 
         .support-contacts i {
-            color: #D4AF37;
+            color: var(--ep-primary, #D4AF37);
             font-size: 9px;
         }
 
@@ -1253,10 +1278,10 @@
             gap: 5px;
             margin-left: 7px;
             padding: 4px 7px;
-            border: 1px solid rgba(212, 175, 55, 0.55);
+            border: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.55);
             border-radius: 999px;
-            color: #D4AF37;
-            background: rgba(212, 175, 55, 0.08);
+            color: var(--ep-primary, #D4AF37);
+            background: rgba(var(--ep-primary-rgb, 212, 175, 55), 0.08);
             font-size: 8px;
             font-weight: 800;
             letter-spacing: 0.6px;
@@ -1288,7 +1313,7 @@
         }
 
         .support-highlight-stat:focus-visible {
-            outline: 1px solid #D4AF37;
+            outline: 1px solid var(--ep-primary, #D4AF37);
             outline-offset: 2px;
         }
 
@@ -1314,17 +1339,17 @@
             width: min(340px, 100%);
             padding: 22px 18px 18px;
             box-sizing: border-box;
-            border: 1px solid rgba(212,175,55,.55);
+            border: 1px solid rgba(var(--ep-primary-rgb, 212,175,55),.55);
             border-radius: 18px;
             background: #101010;
-            box-shadow: 0 18px 50px rgba(0,0,0,.65), 0 0 24px rgba(212,175,55,.12);
+            box-shadow: 0 18px 50px rgba(0,0,0,.65), 0 0 24px rgba(var(--ep-primary-rgb, 212,175,55),.12);
             text-align: center;
             animation: supportChooserUp .22s ease;
         }
 
         .support-chooser-title {
             margin: 0 0 5px;
-            color: #D4AF37;
+            color: var(--ep-primary, #D4AF37);
             font-size: 18px;
             font-weight: 700;
         }
@@ -1345,7 +1370,7 @@
             align-items: center;
             justify-content: center;
             gap: 8px;
-            border: 1px solid rgba(212,175,55,.32);
+            border: 1px solid rgba(var(--ep-primary-rgb, 212,175,55),.32);
             border-radius: 12px;
             background: rgba(255,255,255,.035);
             color: #F2F2F2;
@@ -1356,12 +1381,12 @@
 
         .support-choice:hover,
         .support-choice:active {
-            border-color: #D4AF37;
-            background: rgba(212,175,55,.09);
+            border-color: var(--ep-primary, #D4AF37);
+            background: rgba(var(--ep-primary-rgb, 212,175,55),.09);
         }
 
         .support-choice i {
-            color: #D4AF37;
+            color: var(--ep-primary, #D4AF37);
             font-size: 18px;
         }
 
@@ -1388,7 +1413,7 @@
         }
 
 </style>
-<script>window.EP_API_BASE=window.EP_API_BASE||(function(){try{var s=localStorage.getItem("ep_api_base");if(s&&/^https?:\/\//.test(s))return s.replace(/\/+$/,"");}catch(e){}if(!/^https?:$/.test(location.protocol))return "http://localhost:3000";var h=location.hostname;if(h==="localhost"||h==="127.0.0.1"||/^\d{1,3}(\.\d{1,3}){3}$/.test(h))return location.origin;return "https://3000-igwkj7pc1u9wwjdrajyjm.e2b.app";})();</script><script>(function(){
+<script>window.EP_API_BASE=window.EP_API_BASE||(function(){try{var s=localStorage.getItem("ep_api_base");if(s&&/^https?:\/\//.test(s))return s.replace(/\/+$/,"");}catch(e){}if(!/^https?:$/.test(location.protocol))return "http://localhost:3000";var h=location.hostname;if(h==="localhost"||h==="127.0.0.1"||/^\d{1,3}(\.\d{1,3}){3}$/.test(h))return location.origin;return location.origin;})();</script><script>(function(){try{fetch((window.EP_API_BASE||location.origin)+'/api/brand-theme',{cache:'no-store'}).then(function(r){return r&&r.ok?r.json():null;}).then(function(d){var t=d&&d.data;if(!t)return;var H=/^#[0-9a-f]{6}$/i,R=/^\d{1,3},\s*\d{1,3},\s*\d{1,3}$/;var c=':root{';if(H.test(t.primary||'')){c+='--ep-primary:'+t.primary+';';if(R.test(t.primaryRgb||''))c+='--ep-primary-rgb:'+t.primaryRgb+';';}if(H.test(t.secondary||''))c+='--ep-secondary:'+t.secondary+';';if(H.test(t.tertiary||''))c+='--ep-tertiary:'+t.tertiary+';';var K=['bg','surface','card','text','textMuted','textSoft','border','success','warning','error','gradientFrom','gradientTo','glow','panelAccent','panelHighlight'];for(var ii=0;ii<K.length;ii++){var vv=t[K[ii]];if(H.test(String(vv||'')))c+='--ep-'+K[ii]+':'+vv+';';}c+='}';if(c===':root{}')return;function epThemeAnimCss(a){a=a||{};var RM='@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:.001s!important;animation-delay:0s!important;transition-duration:.001s!important;transition-delay:0s!important}}';if(a.enabled===false){return '*,*::before,*::after{animation-duration:.001s!important;animation-delay:0s!important;transition-duration:.001s!important;transition-delay:0s!important}'+RM;}var dur=a.speed==='slow'?'.55s':a.speed==='fast'?'.15s':'.3s';var lift=a.intensity==='subtle'?'2px':a.intensity==='dynamic'?'7px':'4px';var sh=a.intensity==='subtle'?'.12':a.intensity==='dynamic'?'.34':'.2';var x=':root{--ep-anim-dur:'+dur+';--ep-lift:'+lift+';--ep-shadow-a:'+sh+';}';x+='button,a,.btn,.nav-item,input,select,textarea,summary,[class*="card"],[class*="btn"]{transition-property:transform,box-shadow,background-color,border-color,color,opacity!important;transition-duration:var(--ep-anim-dur,.3s)!important;transition-timing-function:ease!important}';x+=a.cardHover===false?'[class*="card"]:hover{transform:none!important}':'[class*="card"]:hover{transform:translateY(calc(-1 * var(--ep-lift,4px)))!important}';x+=a.buttonHover===false?'button:hover,.btn:hover,button:active,.btn:active{transform:none!important}':'button:hover,.btn:hover{transform:translateY(calc(-1 * var(--ep-lift,4px)))}button:active,.btn:active{transform:scale(.97)!important}';if(a.glow===false)x+='*::before,*::after,*{box-shadow:none!important;text-shadow:none!important}';if(a.navTransitions===false)x+='.nav-item,nav a{transition:none!important}';if(a.pageTransitions===false)x+='[class*="section"],.section-title,main>*,.animate-in{animation:none!important}';return x+RM;}var css=c;if(t.preset&&t.preset!=='official'){if(H.test(String(t.bg||'')))css+='body{background-color:'+t.bg+' !important;}';if(H.test(String(t.text||'')))css+='body{color:'+t.text+' !important;}';if(H.test(String(t.border||'')))css+='header,[class*="-card"],.glass-card{border-color:'+t.border+' !important;}';if(H.test(String(t.surface||'')))css+='header{background-color:'+t.surface+' !important;}';}css+=epThemeAnimCss(t.animations);var s=document.createElement('style');s.id='ep-user-theme';s.textContent=css;document.head.appendChild(s);}).catch(function(){});}catch(e){}})();</script><script>(function(){
 
   const API=(window.EP_API_BASE||'http://localhost:3000')+'/api/local';
   const ROOT_API=(window.EP_API_BASE||'http://localhost:3000')+'/api';
@@ -1654,7 +1679,7 @@
                             right:-2px;
                             width:8px;
                             height:8px;
-                            background:#D4AF37;
+                            background:var(--ep-primary, #D4AF37);
                             border-radius:50%;
                             display:none;
                           ">
@@ -1882,18 +1907,18 @@
              ====================================================== -->
 
         <!-- ============ SPIN & WIN — visible only while Main Admin has it enabled ============ -->
-<section id="ep-spin-card" style="display:none;margin:26px auto;max-width:560px;padding:18px;border-radius:18px;background:linear-gradient(135deg,rgba(10,22,60,.95),rgba(26,10,58,.95));border:1px solid rgba(212,175,55,.45);box-shadow:0 14px 40px rgba(0,0,0,.55),0 0 34px rgba(106,27,255,.18);position:relative;overflow:hidden">
+<section id="ep-spin-card" style="display:none;margin:26px auto;max-width:560px;padding:18px;border-radius:18px;background:linear-gradient(135deg,rgba(10,22,60,.95),rgba(26,10,58,.95));border:1px solid rgba(var(--ep-primary-rgb, 212,175,55),.45);box-shadow:0 14px 40px rgba(0,0,0,.55),0 0 34px rgba(106,27,255,.18);position:relative;overflow:hidden">
   <div style="position:absolute;top:0;bottom:0;left:-40%;width:40%;background:linear-gradient(115deg,transparent,rgba(255,255,255,.06),transparent);animation:epShineSweep 4.5s linear infinite;pointer-events:none"></div>
   <div style="display:flex;align-items:center;gap:16px">
-    <div id="ep-spin-mini" style="width:78px;height:78px;border-radius:50%;flex:0 0 auto;border:3px solid #D4AF37;background:conic-gradient(#1677FF 0deg 120deg,#20D6A3 120deg 240deg,#6A1BFF 240deg 360deg);box-shadow:0 0 18px rgba(212,175,55,.35);position:relative;animation:epMiniWobble 3.2s ease-in-out infinite">
-      <div style="position:absolute;top:-10px;left:50%;transform:translateX(-50%);width:0;height:0;border-left:7px solid transparent;border-right:7px solid transparent;border-top:11px solid #F3E5AB"></div>
-      <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#F3E5AB;font-size:20px">★</div>
+    <div id="ep-spin-mini" style="width:78px;height:78px;border-radius:50%;flex:0 0 auto;border:3px solid var(--ep-primary, #D4AF37);background:conic-gradient(#1677FF 0deg 120deg,#20D6A3 120deg 240deg,#6A1BFF 240deg 360deg);box-shadow:0 0 18px rgba(var(--ep-primary-rgb, 212,175,55),.35);position:relative;animation:epMiniWobble 3.2s ease-in-out infinite">
+      <div style="position:absolute;top:-10px;left:50%;transform:translateX(-50%);width:0;height:0;border-left:7px solid transparent;border-right:7px solid transparent;border-top:11px solid var(--ep-secondary, #F3E5AB)"></div>
+      <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--ep-secondary, #F3E5AB);font-size:20px">★</div>
     </div>
     <div style="flex:1;min-width:0">
-      <div style="font-family:Cinzel,serif;font-size:11px;letter-spacing:.35em;color:#D4AF37;font-weight:700">SPIN &amp; WIN</div>
+      <div style="font-family:Cinzel,serif;font-size:11px;letter-spacing:.35em;color:var(--ep-primary, #D4AF37);font-weight:700">SPIN &amp; WIN</div>
       <div style="color:#F5F7FF;font-size:17px;font-weight:800;margin-top:2px">Daily Lucky Wheel</div>
       <div id="ep-spin-teaser" style="color:#AAB8D6;font-size:11px;margin-top:3px">Spin the daily wheel and win instant cash prizes!</div>
-      <span id="ep-spin-badge" style="display:inline-block;margin-top:8px;font-size:10px;font-weight:700;color:#03152B;background:linear-gradient(135deg,#D4AF37,#F3E5AB);border-radius:99px;padding:3px 10px">LOADING…</span>
+      <span id="ep-spin-badge" style="display:inline-block;margin-top:8px;font-size:10px;font-weight:700;color:#03152B;background:linear-gradient(135deg,var(--ep-primary, #D4AF37),var(--ep-secondary, #F3E5AB));border-radius:99px;padding:3px 10px">LOADING…</span>
     </div>
     <button id="ep-spin-cta" onclick="epOpenSpin()" style="border:0;border-radius:12px;padding:12px 16px;background:linear-gradient(135deg,#1677FF,#6A1BFF);color:#fff;font-weight:800;font-size:12px;cursor:pointer;box-shadow:0 8px 22px rgba(22,119,255,.35);white-space:nowrap">SPIN →</button>
   </div>
@@ -1928,19 +1953,18 @@
 
             <div class="highlight-stats">
 
-                <div class="highlight-stat">
+                <div class="highlight-stat highlight-stat-brand">
 
                     <div class="highlight-stat-icon">
-                        <i class="fas fa-users"></i>
+                        <i class="fas fa-gem"></i>
                     </div>
 
-                    <div class="highlight-stat-value"
-                         id="platform-active-users">
-                        —
+                    <div class="highlight-stat-value highlight-stat-heading">
+                        POWERING YOUR PROGRESS
                     </div>
 
-                    <div class="highlight-stat-label">
-                        Active  Users
+                    <div class="highlight-stat-label highlight-stat-subtitle">
+                        Smarter Tools. Seamless Experience.
                     </div>
 
                 </div>
@@ -2194,18 +2218,18 @@
          ========================================================== -->
 
     <div id="epSpinOverlay" class="modal" style="display:none;position:fixed;inset:0;z-index:20000;background:rgba(2,6,20,.82);backdrop-filter:blur(6px);align-items:center;justify-content:center">
-        <div style="width:min(92vw,380px);border-radius:22px;padding:22px 18px;background:linear-gradient(160deg,#0A1638,#150A38);border:1px solid rgba(212,175,55,.5);box-shadow:0 30px 80px rgba(0,0,0,.7),0 0 50px rgba(106,27,255,.25);position:relative;text-align:center">
+        <div style="width:min(92vw,380px);border-radius:22px;padding:22px 18px;background:linear-gradient(160deg,#0A1638,#150A38);border:1px solid rgba(var(--ep-primary-rgb, 212,175,55),.5);box-shadow:0 30px 80px rgba(0,0,0,.7),0 0 50px rgba(106,27,255,.25);position:relative;text-align:center">
             <span onclick="epCloseSpin()" style="position:absolute;top:10px;right:16px;cursor:pointer;color:#8898b8;font-size:22px;line-height:1">&times;</span>
-            <div style="font-family:Cinzel,serif;letter-spacing:.3em;font-size:11px;color:#D4AF37;font-weight:700">SPIN &amp; WIN</div>
+            <div style="font-family:Cinzel,serif;letter-spacing:.3em;font-size:11px;color:var(--ep-primary, #D4AF37);font-weight:700">SPIN &amp; WIN</div>
             <div style="position:relative;width:270px;height:270px;margin:16px auto 6px">
-                <div style="position:absolute;inset:-12px;border-radius:50%;background:radial-gradient(circle,rgba(212,175,55,.22),transparent 68%);pointer-events:none"></div>
-                <div id="ep-spin-wheel" style="width:270px;height:270px;border-radius:50%;border:5px solid #D4AF37;box-shadow:0 0 26px rgba(212,175,55,.4),inset 0 0 22px rgba(0,0,0,.5);transition:transform 5s cubic-bezier(.12,.61,.27,1);background:#06122e;overflow:hidden"></div>
-                <div style="position:absolute;top:-13px;left:50%;transform:translateX(-50%);z-index:5;width:0;height:0;border-left:12px solid transparent;border-right:12px solid transparent;border-top:20px solid #F3E5AB;filter:drop-shadow(0 2px 4px rgba(0,0,0,.6))"></div>
-                <div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:4;width:58px;height:58px;border-radius:50%;background:linear-gradient(135deg,#D4AF37,#8a6b1d);border:3px solid #F3E5AB;display:flex;align-items:center;justify-content:center;color:#150A38;font-size:22px;box-shadow:0 4px 14px rgba(0,0,0,.5)">★</div>
+                <div style="position:absolute;inset:-12px;border-radius:50%;background:radial-gradient(circle,rgba(var(--ep-primary-rgb, 212,175,55),.22),transparent 68%);pointer-events:none"></div>
+                <div id="ep-spin-wheel" style="width:270px;height:270px;border-radius:50%;border:5px solid var(--ep-primary, #D4AF37);box-shadow:0 0 26px rgba(var(--ep-primary-rgb, 212,175,55),.4),inset 0 0 22px rgba(0,0,0,.5);transition:transform 5s cubic-bezier(.12,.61,.27,1);background:#06122e;overflow:hidden"></div>
+                <div style="position:absolute;top:-13px;left:50%;transform:translateX(-50%);z-index:5;width:0;height:0;border-left:12px solid transparent;border-right:12px solid transparent;border-top:20px solid var(--ep-secondary, #F3E5AB);filter:drop-shadow(0 2px 4px rgba(0,0,0,.6))"></div>
+                <div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:4;width:58px;height:58px;border-radius:50%;background:linear-gradient(135deg,var(--ep-primary, #D4AF37),#8a6b1d);border:3px solid var(--ep-secondary, #F3E5AB);display:flex;align-items:center;justify-content:center;color:#150A38;font-size:22px;box-shadow:0 4px 14px rgba(0,0,0,.5)">★</div>
             </div>
             <div id="ep-spin-wheel-info" style="font-size:11px;color:#AAB8D6;min-height:16px">Loading…</div>
             <button id="ep-spin-wheel-btn" onclick="epDoSpin()" disabled style="margin-top:10px;width:100%;border:0;border-radius:14px;padding:14px;background:linear-gradient(135deg,#1677FF,#6A1BFF);color:#fff;font-weight:900;font-size:14px;letter-spacing:.08em;cursor:pointer;box-shadow:0 10px 26px rgba(22,119,255,.4)">SPIN NOW</button>
-            <div id="ep-spin-wheel-result" style="margin-top:12px;min-height:46px;border-radius:14px;padding:10px;font-size:13px;color:#F3E5AB;background:rgba(3,11,42,.55);border:1px solid rgba(22,75,155,.5);display:flex;align-items:center;justify-content:center"></div>
+            <div id="ep-spin-wheel-result" style="margin-top:12px;min-height:46px;border-radius:14px;padding:10px;font-size:13px;color:var(--ep-secondary, #F3E5AB);background:rgba(3,11,42,.55);border:1px solid rgba(22,75,155,.5);display:flex;align-items:center;justify-content:center"></div>
             <div style="margin-top:8px;font-size:9px;color:#7182A8">Server decides the winner — prizes are credited to your balance instantly.</div>
         </div>
     </div>
@@ -3573,10 +3597,10 @@
                     rgba(17,24,39,0.95) 0%,
                     rgba(11,15,25,0.98) 100%
                 );
-                border:1px solid rgba(212,175,55,0.5);
+                border:1px solid rgba(var(--ep-primary-rgb, 212,175,55),0.5);
                 box-shadow:
                     0 20px 40px -10px rgba(0,0,0,0.9),
-                    0 0 25px rgba(212,175,55,0.3);
+                    0 0 25px rgba(var(--ep-primary-rgb, 212,175,55),0.3);
                 padding:18px 22px;
                 border-radius:16px;
                 color:#fff;
@@ -3605,8 +3629,8 @@
                     <div style="
                         background:linear-gradient(
                             135deg,
-                            #D4AF37 0%,
-                            #F3E5AB 100%
+                            var(--ep-primary, #D4AF37) 0%,
+                            var(--ep-secondary, #F3E5AB) 100%
                         );
                         color:#0A0A0A;
                         width:38px;
@@ -3620,7 +3644,7 @@
                         flex-shrink:0;
                         box-shadow:
                             0 4px 12px
-                            rgba(212,175,55,0.4);
+                            rgba(var(--ep-primary-rgb, 212,175,55),0.4);
                     ">
                         E
                     </div>
@@ -3641,7 +3665,7 @@
                             <span style="
                                 font-weight:800;
                                 font-size:12px;
-                                color:#D4AF37;
+                                color:var(--ep-primary, #D4AF37);
                                 letter-spacing:0.5px;
                             ">
                                 EARNINGPAY OFFICIAL
@@ -3736,21 +3760,6 @@
 
             const withdrawalsEl =
                 document.getElementById('platform-total-withdrawals');
-
-            const activeUsersEl =
-                document.getElementById('platform-active-users');
-
-            // Active Users: real platform-wide count maintained by the backend
-            // from the existing active-user definition (deposited/activated).
-            db.ref('platformStats/activeUsers').on('value', snapshot => {
-                if (!activeUsersEl) return;
-                const value = snapshot.val();
-                if (value === null || value === undefined) {
-                    activeUsersEl.innerText = '—';
-                    return;
-                }
-                activeUsersEl.innerText = safeNumber(value).toLocaleString();
-            }, error => console.error('Realtime active users error:', error));
 
             // Total withdrawals keeps the existing realtime platform stats source.
             db.ref('platformStats/totalWithdrawals').on('value', snapshot => {
@@ -5669,7 +5678,7 @@
       if(result){
         result.innerHTML=prize>0
           ? '<div><div style="font-size:16px;font-weight:900;color:#20D6A3">\ud83c\udf89 YOU WON \u20b9'+prize.toFixed(2)+'!</div><div style="font-size:10px;color:#AAB8D6;margin-top:2px">'+esc(seg.label)+' credited to your balance</div></div>'
-          : '<div><div style="font-size:14px;font-weight:800;color:#F3E5AB">'+esc(seg.label||'Better luck next time')+'</div><div style="font-size:10px;color:#AAB8D6;margin-top:2px">Try again tomorrow!</div></div>';
+          : '<div><div style="font-size:14px;font-weight:800;color:var(--ep-secondary, #F3E5AB)">'+esc(seg.label||'Better luck next time')+'</div><div style="font-size:10px;color:#AAB8D6;margin-top:2px">Try again tomorrow!</div></div>';
       }
       state=state||{}; state.remaining=Math.max(0,(d&&d.data)?d.data.remaining:0);
       render();

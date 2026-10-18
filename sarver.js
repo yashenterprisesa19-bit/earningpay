@@ -19,7 +19,26 @@ const BIP_JOIN_CODE = "UM0001";
 const BIP_FALLBACK_ID = process.env.BIP_USER_ID || "UM0001";
 const USDT_TO_INR = 100;
 
-app.use(cors({ origin: true, credentials: true }));
+// CORS (production hardening, 2026-10): never reflect arbitrary origins.
+// Same-origin/native clients (no Origin header) always pass; browser origins
+// must match FRONTEND_URL, RESET_BASE_URL, CORS_ORIGIN (comma-separated) or a
+// localhost dev host. The website calls the API same-origin, Android sends no
+// Origin, and the test harness runs on localhost — all keep working.
+const EXTRA_CORS_ORIGINS = String(process.env.CORS_ORIGIN || '').split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean);
+const CORS_ALLOW = new Set([FRONTEND_URL, RESET_BASE_URL, ...EXTRA_CORS_ORIGINS].map(s => String(s).replace(/\/+$/, '')));
+app.use(cors({
+  origin: (origin, cb) => {
+    if (!origin) return cb(null, true);
+    const clean = String(origin).replace(/\/+$/, '');
+    if (CORS_ALLOW.has(clean)) return cb(null, true);
+    try {
+      const u = new URL(clean);
+      if (u.hostname === 'localhost' || u.hostname === '127.0.0.1') return cb(null, true);
+    } catch (e) { /* unparseable origin -> fall through */ }
+    cb(null, false);
+  },
+  credentials: true
+}));
 app.use(express.json({ limit: "4mb" }));
 
 // -----------------------------------------------------------------------------
@@ -276,9 +295,63 @@ async function findUserByEmail(email) {
   return normalizeUserRow(rows[0]) || null;
 }
 
+// ---------------------------------------------------------------------------
+// Money-mirror normalization (single source of truth).
+//
+// The users table keeps each money figure in canonical + mirror columns:
+//   balance (canonical INR)      -> balance_inr, totalbalance, totalBalance, balance_usdt
+//   totaldeposit (canonical)     -> total_deposit, total_usdt_deposit
+// Every writer MUST update both sides together. A partial write is exactly
+// how a stale mirror survived an admin "reset to zero" and the panel kept
+// showing USDT: $1 while the canonical field was already 0. Applied by BOTH
+// updateUserFields (targeted updates) and upsertRow (generic PATCH/PUT from
+// the Admin Panel), in both directions, so mirrors can never drift again.
+// ---------------------------------------------------------------------------
+function syncUserMoneyMirrors(cols, writable) {
+  if (!writable || typeof writable !== 'object') return writable;
+  const has = k => Object.prototype.hasOwnProperty.call(writable, k);
+  const toNum = v => { const n = Number(v); return Number.isFinite(n) ? n : null; };
+  // --- balance (canonical INR figure) -------------------------------------
+  let balanceSrc;
+  if (has('balance')) balanceSrc = writable.balance;
+  else if (has('balance_inr')) balanceSrc = writable.balance_inr;
+  else if (has('totalbalance')) balanceSrc = writable.totalbalance;
+  else if (has('totalBalance')) balanceSrc = writable.totalBalance;
+  if (balanceSrc !== undefined) {
+    const b = toNum(balanceSrc);
+    if (b !== null) {
+      if (cols.has('balance')) writable.balance = b;
+      if (cols.has('balance_inr')) writable.balance_inr = b;
+      if (cols.has('totalbalance')) writable.totalbalance = b;
+      if (cols.has('totalBalance')) writable.totalBalance = b;
+      if (cols.has('balance_usdt')) writable.balance_usdt = Number((b / USDT_TO_INR).toFixed(4));
+    }
+  }
+  // --- totaldeposit (canonical deposit figure) ----------------------------
+  if (has('totaldeposit') || has('total_deposit')) {
+    const d = toNum(has('totaldeposit') ? writable.totaldeposit : writable.total_deposit);
+    if (d !== null) {
+      if (cols.has('totaldeposit')) writable.totaldeposit = d;
+      if (cols.has('total_deposit')) writable.total_deposit = d;
+      if (cols.has('total_usdt_deposit')) writable.total_usdt_deposit = Number((d / USDT_TO_INR).toFixed(4));
+    }
+  } else if (has('total_usdt_deposit')) {
+    // USDT-only deposit write: total_usdt_deposit is the USDT representation
+    // of totaldeposit (rate USDT_TO_INR), so derive the INR pair from it.
+    const u = toNum(writable.total_usdt_deposit);
+    if (u !== null) {
+      const d = Number((u * USDT_TO_INR).toFixed(4));
+      if (cols.has('totaldeposit')) writable.totaldeposit = d;
+      if (cols.has('total_deposit')) writable.total_deposit = d;
+    }
+  }
+  return writable;
+}
+
 async function upsertRow(table, keyParts, value, method) {
   const cols = await columns(table);
   const writable = pickWritable(cols, value);
+  if (table === "users") syncUserMoneyMirrors(cols, writable);
   const keys = Object.keys(writable);
   if (!keys.length) return;
 
@@ -1920,22 +1993,8 @@ async function updateUserFields(uid, updates, db = pool) {
   // authoritative value. The Admin Panel reads `balance_inr`/`total_deposit`
   // first and effectiveBalanceInr() takes max(balance, USDT columns), so a
   // stale mirror would either show old money or re-inflate the balance.
-  if (Object.prototype.hasOwnProperty.call(writable, 'balance')) {
-    const b = Number(writable.balance);
-    if (Number.isFinite(b)) {
-      if (cols.has('balance_inr')) writable.balance_inr = b;
-      if (cols.has('totalbalance')) writable.totalbalance = b;
-      if (cols.has('totalBalance')) writable.totalBalance = b;
-      if (cols.has('balance_usdt')) writable.balance_usdt = Number((b / USDT_TO_INR).toFixed(4));
-    }
-  }
-  if (Object.prototype.hasOwnProperty.call(writable, 'totaldeposit')) {
-    const d = Number(writable.totaldeposit);
-    if (Number.isFinite(d)) {
-      if (cols.has('total_deposit')) writable.total_deposit = d;
-      if (cols.has('total_usdt_deposit')) writable.total_usdt_deposit = Number((d / USDT_TO_INR).toFixed(4));
-    }
-  }
+  // (Shared with upsertRow — see syncUserMoneyMirrors.)
+  syncUserMoneyMirrors(cols, writable);
   const keys = Object.keys(writable);
   if (!keys.length) return user;
   const setSql = keys.map(k => `\`${k}\`=?`).join(",");
@@ -2673,6 +2732,11 @@ app.post("/api/callable/:name", requireAuth, async (req, res) => {
       if (!isAdminUser(authenticatedUser)) {
         const gateOpt = await paymentOption('demo_checkout');
         if (gateOpt && !gateOpt.enabled) return res.status(403).json({ error: 'Online checkout is currently disabled. Please use the manual deposit option.' });
+        // PRODUCTION ISOLATION: this client-side path IS the demo checkout.
+        // In production a browser redirect must never credit a wallet — real
+        // money only enters through the server-verified RuPayX order-status
+        // poll or an admin-approved manual deposit review.
+        if (isProductionRuntime()) return res.status(403).json({ error: 'Demo checkout is not available in production. Please use the online gateway or the manual deposit option.' });
       }
       return res.json({ data: await completeSettlement(data, requestedUser.uid || requestedUser.custom_uid || requestedUser.auth_id || requestedUser.id) });
     }
@@ -3766,9 +3830,18 @@ async function ensureSpinTables() {
     KEY idx_sh_uid_day (uid, spin_day)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
   // Upgrade tables created before the lock flag existed (once per process).
+  // Additive-only migrations: planned 5-spin sequence (owner-configured
+  // results) + per-row provenance so every spin is traceable to 'planned'
+  // or 'random'. Nothing existing is rewritten or dropped.
   if (!spinSchemaUpgraded) {
     const [cols] = await pool.query("SHOW COLUMNS FROM spin_settings LIKE 'locked'");
     if (!cols.length) await pool.query('ALTER TABLE spin_settings ADD COLUMN locked TINYINT(1) NOT NULL DEFAULT 0 AFTER `enabled`');
+    const [pc] = await pool.query("SHOW COLUMNS FROM spin_settings LIKE 'planned_sequence'");
+    if (!pc.length) await pool.query('ALTER TABLE spin_settings ADD COLUMN planned_sequence TEXT NULL DEFAULT NULL AFTER `daily_limit`');
+    const [pu] = await pool.query("SHOW COLUMNS FROM spin_settings LIKE 'planned_used'");
+    if (!pu.length) await pool.query('ALTER TABLE spin_settings ADD COLUMN planned_used INT NOT NULL DEFAULT 0 AFTER `planned_sequence`');
+    const [sc] = await pool.query("SHOW COLUMNS FROM spin_history LIKE 'source'");
+    if (!sc.length) await pool.query('ALTER TABLE spin_history ADD COLUMN source VARCHAR(16) NOT NULL DEFAULT \'random\' AFTER `balance_after`');
     spinSchemaUpgraded = true;
   }
   const [rows] = await pool.query('SELECT id FROM spin_settings WHERE id=1');
@@ -3779,7 +3852,17 @@ async function spinSettings() {
   await ensureSpinTables();
   const [rows] = await pool.query('SELECT * FROM spin_settings WHERE id=1 LIMIT 1');
   const s = rows[0] || { enabled: 0, locked: 0, daily_limit: 1 };
-  return { enabled: !!Number(s.enabled), locked: !!Number(s.locked), dailyLimit: Math.max(1, Number(s.daily_limit) || 1) };
+  // Owner-planned spin sequence: up to 5 segment ids (null = keep the normal
+  // weighted pick for that step). Consumed in order, then the wheel returns
+  // to weighted-random selection.
+  let plannedSequence = [];
+  try { const p = s.planned_sequence ? JSON.parse(s.planned_sequence) : []; plannedSequence = Array.isArray(p) ? p.slice(0, 5) : []; } catch (e) { plannedSequence = []; }
+  return {
+    enabled: !!Number(s.enabled), locked: !!Number(s.locked),
+    dailyLimit: Math.max(1, Number(s.daily_limit) || 1),
+    plannedSequence,
+    plannedUsed: Math.max(0, Number(s.planned_used) || 0)
+  };
 }
 
 app.get('/api/spin/state', requireAuth, async (req, res) => {
@@ -3819,13 +3902,32 @@ app.post('/api/spin/spin', requireAuth, async (req, res) => {
     }
     const [segs] = await conn.query('SELECT * FROM spin_segments WHERE active=1 AND weight > 0 ORDER BY sort_order ASC, id ASC');
     if (!segs.length) { const e = new Error('No active spin segments are configured.'); e.expected = 403; throw e; }
-    // Server-side weighted pick — the client never chooses the outcome.
-    const totalWeight = segs.reduce((a, s) => a + Math.max(1, Number(s.weight) || 1), 0);
-    let roll = crypto.randomInt(1, totalWeight + 1);
-    let picked = segs[segs.length - 1];
-    for (const s of segs) {
-      roll -= Math.max(1, Number(s.weight) || 1);
-      if (roll <= 0) { picked = s; break; }
+    // OWNER-PLANNED RESULTS: while a configured sequence has unconsumed
+    // steps, the next spin uses that exact slot (server-side, inside the same
+    // transaction). A null or stale step keeps the sequence aligned and falls
+    // through to the weighted pick — a slot that has since been DISABLED can
+    // never issue a reward. After the planned steps are used, the wheel
+    // returns to normal weighted-random selection.
+    let picked = null;
+    let pickSource = 'random';
+    const planned = Array.isArray(st.plannedSequence) ? st.plannedSequence : [];
+    if (st.plannedUsed < planned.length) {
+      const plannedId = planned[st.plannedUsed];
+      await conn.query('UPDATE spin_settings SET planned_used=planned_used+1 WHERE id=1');
+      if (plannedId !== null && plannedId !== undefined) {
+        const seg = segs.find(s => Number(s.id) === Number(plannedId));
+        if (seg) { picked = seg; pickSource = 'planned'; }
+      }
+    }
+    if (!picked) {
+      // Server-side weighted pick — the client never chooses the outcome.
+      const totalWeight = segs.reduce((a, s) => a + Math.max(1, Number(s.weight) || 1), 0);
+      let roll = crypto.randomInt(1, totalWeight + 1);
+      picked = segs[segs.length - 1];
+      for (const s of segs) {
+        roll -= Math.max(1, Number(s.weight) || 1);
+        if (roll <= 0) { picked = s; break; }
+      }
     }
     const prize = Math.max(0, Number(picked.prize_inr) || 0);
     let balanceAfter = Math.max(0, numeric(fresh.balance));
@@ -3839,14 +3941,15 @@ app.post('/api/spin/spin', requireAuth, async (req, res) => {
       }
     }
     await conn.query(
-      'INSERT INTO spin_history (uid, spin_day, segment_id, label, prize_inr, balance_after, created_at) VALUES (?,?,?,?,?,?,?)',
-      [uid, day, picked.id, String(picked.label).slice(0, 80), prize, balanceAfter, Date.now()]
+      'INSERT INTO spin_history (uid, spin_day, segment_id, label, prize_inr, balance_after, source, created_at) VALUES (?,?,?,?,?,?,?,?)',
+      [uid, day, picked.id, String(picked.label).slice(0, 80), prize, balanceAfter, pickSource, Date.now()]
     );
     await conn.commit();
     broadcastRealtime({ type: 'spin.completed', uid, label: picked.label, prizeInr: prize });
     const spinsToday = (Number(cnt.c) || 0) + 1;
     res.json({ success: true, data: {
       segment: { id: picked.id, label: picked.label, prizeInr: prize, color: picked.color },
+      planned: pickSource === 'planned',
       spinsToday, remaining: Math.max(0, st.dailyLimit - spinsToday), balance: balanceAfter
     } });
   } catch (e) {
@@ -3872,12 +3975,20 @@ app.get('/api/admin/spin', requireAdmin, async (req, res) => {
 app.post('/api/admin/spin/settings', requireMainAdmin, async (req, res) => {
   try {
     await ensureSpinTables();
-    const enabled = !!req.body?.enabled;
-    const locked = !!req.body?.locked;
+    // PARTIAL UPDATES: a request that carries ONLY plannedSequence (the
+    // "Save Sequence" control) must not silently reset enable/lock/limit.
+    // Any request that includes enabled/locked/dailyLimit keeps the exact
+    // legacy semantics (omitted -> false / false / 1), so every existing
+    // caller behaves identically.
+    const planOnlyUpdate = req.body?.plannedSequence !== undefined &&
+      req.body?.enabled === undefined && req.body?.locked === undefined && req.body?.dailyLimit === undefined;
+    const preserved = planOnlyUpdate ? await spinSettings() : null;
+    const enabled = req.body?.enabled === undefined ? (preserved ? preserved.enabled : false) : !!req.body.enabled;
+    const locked = req.body?.locked === undefined ? (preserved ? preserved.locked : false) : !!req.body.locked;
     // Explicit values are validated (0 / >20 are rejected, not coerced);
     // omitting the field keeps the default of 1.
     const dailyLimit = (req.body?.dailyLimit === undefined || req.body?.dailyLimit === null)
-      ? 1 : Math.round(Number(req.body.dailyLimit));
+      ? (preserved ? preserved.dailyLimit : 1) : Math.round(Number(req.body.dailyLimit));
     if (!(dailyLimit >= 1 && dailyLimit <= 20)) return res.status(400).json({ error: 'Daily limit must be between 1 and 20.' });
     if (enabled) {
       const [[{ c }]] = await pool.query('SELECT COUNT(*) c FROM spin_segments WHERE active=1 AND weight > 0');
@@ -3885,8 +3996,28 @@ app.post('/api/admin/spin/settings', requireMainAdmin, async (req, res) => {
     }
     await pool.query('UPDATE spin_settings SET enabled=?, locked=?, daily_limit=?, updated_at=? WHERE id=1', [enabled ? 1 : 0, locked ? 1 : 0, dailyLimit, Date.now()]);
     const adminUid = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
-    await logAdminAction({ adminUid, action: 'spin_settings', targetUid: null, metadata: { enabled, locked, dailyLimit } });
-    res.json({ success: true, enabled, locked, dailyLimit });
+    // Optional owner-planned sequence: up to 5 entries, each either null
+    // (normal weighted pick) or an EXISTING ACTIVE segment id. Invalid or
+    // disabled slot ids are rejected — never silently accepted.
+    let plannedSequence = null;
+    if (req.body?.plannedSequence !== undefined) {
+      const raw = req.body.plannedSequence;
+      if (raw !== null && !Array.isArray(raw)) return res.status(400).json({ error: 'plannedSequence must be an array of up to 5 segment ids (or null).' });
+      const list = raw === null ? [] : raw.slice(0, 5).map(v => (v === null || v === undefined ? null : Math.round(Number(v))));
+      if (list.some(v => v !== null && (!Number.isInteger(v) || v <= 0))) return res.status(400).json({ error: 'Every planned entry must be null or a valid segment id.' });
+      const ids = list.filter(v => v !== null);
+      if (ids.length) {
+        const [found] = await pool.query('SELECT id FROM spin_segments WHERE id IN (?) AND active=1', [ids]);
+        const okIds = new Set(found.map(r => Number(r.id)));
+        const missing = ids.filter(i => !okIds.has(Number(i)));
+        if (missing.length) return res.status(400).json({ error: 'Planned slot(s) ' + missing.join(', ') + ' do not exist or are disabled. Enable the slot first.' });
+      }
+      plannedSequence = JSON.stringify(list);
+      await pool.query('UPDATE spin_settings SET planned_sequence=?, planned_used=0, updated_at=? WHERE id=1', [plannedSequence, Date.now()]);
+    }
+    await logAdminAction({ adminUid, action: 'spin_settings', targetUid: null, metadata: { enabled, locked, dailyLimit, plannedSequence: plannedSequence === null ? undefined : JSON.parse(plannedSequence) } });
+    const fresh = await spinSettings();
+    res.json({ success: true, enabled: fresh.enabled, locked: fresh.locked, dailyLimit: fresh.dailyLimit, plannedSequence: fresh.plannedSequence, plannedUsed: fresh.plannedUsed });
   } catch (e) { console.error('spin settings', e); res.status(500).json({ error: e.message || 'Unable to save spin settings.' }); }
 });
 
@@ -4474,6 +4605,11 @@ async function ensurePaymentTables() {
 }
 
 const PAYMENT_OPTION_METHODS = ['demo_checkout', 'usdt_trc20', 'withdrawal_fee'];
+// Demo checkout is a DEVELOPMENT/TEST facility only. In production it must
+// never be offered to users and the client-side settlement path is refused
+// server-side (see /api/callable/settleSuccessfulPayment), so a simulated
+// success can never credit a real wallet in a live deployment.
+function isProductionRuntime() { return process.env.NODE_ENV === 'production'; }
 // Owner-level system toggles reuse the same audited settings store.
 const SYSTEM_TOGGLE_METHODS = ['maintenance_mode', 'pause_withdrawals', 'pause_registrations', 'auto_backup', 'rupayx_inr'];
 
@@ -4492,22 +4628,43 @@ async function paymentOption(method) {
 app.get("/api/payment-options", async (req, res) => {
   try {
     await ensurePaymentTables();
-    // Users only ever see real user-facing methods (system toggles and the
-    // blocked RuPayX row stay admin-only).
+    // Users only ever see real user-facing methods (system toggles and admin
+    // config stay admin-only; NO secrets are ever serialized here).
     const [rows] = await pool.query(
       `SELECT method, enabled, label, config_json FROM payment_options WHERE method IN (${PAYMENT_OPTION_METHODS.map(() => '?').join(',')})`,
       PAYMENT_OPTION_METHODS);
-    res.json({
-      success: true,
-      data: rows.map(r => {
-        let config = {};
-        try { config = r.config_json ? JSON.parse(r.config_json) : {}; } catch {}
-        const safe = {};
-        if (config.usdtAddress) safe.usdtAddress = String(config.usdtAddress);
-        if (config.percent !== undefined) safe.percent = numeric(config.percent);
-        return { method: String(r.method), enabled: !!Number(r.enabled), label: String(r.label || ''), config: safe };
-      })
+    const prod = isProductionRuntime();
+    const data = rows.map(r => {
+      let config = {};
+      try { config = r.config_json ? JSON.parse(r.config_json) : {}; } catch {}
+      const safe = {};
+      if (config.usdtAddress) safe.usdtAddress = String(config.usdtAddress);
+      if (config.percent !== undefined) safe.percent = numeric(config.percent);
+      let enabled = !!Number(r.enabled);
+      if (String(r.method) === 'demo_checkout' && prod && enabled) {
+        // Production: the simulated checkout is never offered to users.
+        enabled = false;
+        safe.disabledReason = 'Demo checkout is disabled in production.';
+      }
+      return { method: String(r.method), enabled, label: String(r.label || ''), config: safe };
     });
+    // RuPayX availability (user-facing, token NEVER included): the deposit
+    // screen offers the REAL gateway only when the admin master switch, the
+    // merchant API token and live mode are all on. Otherwise users never see
+    // a dead button, and /api/rupayx/* would refuse anyway (rupayxGuard).
+    try {
+      const rx = await paymentOption('rupayx_inr');
+      const rxCfg = (rx && rx.config) || {};
+      const tokenSet = !!String(rxCfg.api_token || '');
+      const live = !!rxCfg.live_enabled;
+      data.push({
+        method: 'rupayx_inr',
+        enabled: !!(rx && rx.enabled && tokenSet && live),
+        label: 'UPI / Netbanking / Cards (RuPayX)',
+        config: { configured: !!(tokenSet && live), live }
+      });
+    } catch (e) { /* availability probe must never break payment options */ }
+    res.json({ success: true, data });
   } catch (e) {
     res.status(500).json({ error: e.message || 'Failed to load payment options.' });
   }
@@ -4757,7 +4914,9 @@ app.post("/api/rupayx/create-order", requireAuth, async (req, res) => {
     const uid = String(buyer.uid || buyer.custom_uid || buyer.id || '');
     if (!uid) return res.status(401).json({ error: 'Login required.' });
     const orderId = 'RX' + Date.now() + crypto.randomBytes(4).toString('hex');
-    const redirectUrl = String(req.body?.redirectUrl || '').slice(0, 300) || `http://${req.get('host') || 'localhost'}/Product.html`;
+    const xfProto = String(req.get('x-forwarded-proto') || '').split(',')[0].trim();
+    const publicProto = xfProto || (req.secure ? 'https' : 'http');
+    const redirectUrl = String(req.body?.redirectUrl || '').slice(0, 300) || `${publicProto}://${req.get('host') || 'localhost'}/Product.html`;
     try {
       await pool.query(
         'INSERT INTO payments (payment_id, uid, currency, package_amount, status, transaction_id, gateway_reference, extra_data) VALUES (?,?,?,?,?,?,?,?)',
@@ -4899,7 +5058,7 @@ app.get("/api/admin/rupayx/payout-status", requireMainAdmin, async (req, res) =>
     const payoutId = String(req.query?.payout_id || '').trim().slice(0, 80);
     if (!payoutId) return res.status(400).json({ error: 'payout_id is required.' });
     const cfg = await rupayxGuard();
-    const gw = await rupayxCall(cfg, 'GET', '/payout-status?payout_id=' + encodeURIComponent(payoutId));
+    const gw = await rupayxCall(cfg, 'GET', '/payout-status?user_token=' + encodeURIComponent(cfg.apiToken) + '&payout_id=' + encodeURIComponent(payoutId));
     res.json({ success: true, data: gw.data || {} });
   } catch (e) {
     if (e && e.expected) return res.status(Number(e.expected) > 100 ? Number(e.expected) : 400).json({ error: e.message });
@@ -4908,18 +5067,28 @@ app.get("/api/admin/rupayx/payout-status", requireMainAdmin, async (req, res) =>
   }
 });
 
-// ---- WALLET BALANCE — NOT DOCUMENTED, DELIBERATELY NOT IMPLEMENTED ------
-// The official documentation (https://rupayex.net/documentation, re-read for
-// this update) documents create-order, order-status, create-payout and
-// payout-status ONLY. No wallet-balance endpoint is published, so calling a
-// guessed /api/wallet-balance path would invent provider behaviour. Per the
-// master prompt ("the wallet-balance endpoint has NOT been verified — do not
-// invent or rely on one") this route reports the gap instead of faking a
-// balance. Main Admin only: it is merchant-funds information in principle.
+// ---- WALLET BALANCE (owner-supplied: GET /api/wallet-balance?user_token=) -
+// The project owner explicitly supplied this endpoint (alongside the four
+// documented ones). It is READ-ONLY, so it doubles as the safe connectivity
+// check for the Demo/Live control: it moves no money and creates no orders.
+// Main Admin only — merchant funds information, never exposed to normal
+// users, and the token itself is never returned or logged.
 app.get("/api/admin/rupayx/wallet-balance", requireMainAdmin, async (req, res) => {
-  res.status(501).json({
-    error: 'Not available: RuPayX does not document a wallet-balance endpoint in the official documentation, so it cannot be verified or called safely. Merchant balance must be read from the RuPayX merchant dashboard.'
-  });
+  try {
+    const cfg = await rupayxGuard();
+    const gw = await rupayxCall(cfg, 'GET', '/wallet-balance?user_token=' + encodeURIComponent(cfg.apiToken));
+    const d = gw.data || {};
+    // Validate the shape instead of trusting HTTP 200 alone.
+    const balance = d.balance ?? d.wallet_balance ?? d.total_balance;
+    if (balance === undefined || balance === null || !Number.isFinite(Number(balance))) {
+      return res.status(502).json({ error: 'RuPayX wallet-balance responded without a numeric balance field. Raw status: ' + String(d.status || d.message || 'unknown').slice(0, 120) });
+    }
+    res.json({ success: true, data: { balance: Number(balance), currency: String(d.currency || 'INR').toUpperCase(), gatewayStatus: String(d.status || 'OK') } });
+  } catch (e) {
+    if (e && e.expected) return res.status(Number(e.expected) > 100 ? Number(e.expected) : 400).json({ error: e.message });
+    console.error('rupayx wallet-balance', e && e.message ? e.message : e);
+    res.status(502).json({ error: 'Could not reach RuPayX wallet balance right now.' });
+  }
 });
 
 async function ensureManualDepositsTable() {
@@ -5739,6 +5908,588 @@ app.get("/api/admin/backups/download", requireMainAdmin, async (req, res) => {
     res.download(full);
   } catch (e) { res.status(500).json({ error: e.message || 'Download failed.' }); }
 });
+
+// -----------------------------------------------------------------------------
+// PHASE 3 — FOUNDER MANAGEMENT (U044), SUPPORT TICKET QUEUE (U046),
+// LEGAL/Policy CONTENT (U055), DASHBOARD CUSTOMIZATION (U073).
+// Non-destructive CREATE TABLE IF NOT EXISTS migrations. Configuration
+// mutations are Main Admin only (server-side), the support queue is operable
+// by any active admin role, and every mutation is audit-logged.
+// -----------------------------------------------------------------------------
+async function ensureFoundersTable() {
+  await pool.query(`CREATE TABLE IF NOT EXISTS founders (
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    name VARCHAR(120) NOT NULL,
+    local_name VARCHAR(120) NOT NULL DEFAULT '',
+    role_title VARCHAR(160) NOT NULL DEFAULT '',
+    country VARCHAR(80) NOT NULL DEFAULT '',
+    flag VARCHAR(8) NOT NULL DEFAULT '',
+    anchor_id VARCHAR(80) NOT NULL DEFAULT '',
+    photo_url VARCHAR(500) NOT NULL DEFAULT '',
+    sort_order INT NOT NULL DEFAULT 0,
+    active TINYINT(1) NOT NULL DEFAULT 1,
+    created_at BIGINT NOT NULL,
+    updated_at BIGINT NOT NULL,
+    PRIMARY KEY (id),
+    KEY idx_founders_active (active, sort_order)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+}
+
+// The six founders the Team page already displays, seeded ONCE so the admin
+// edits the same real names/roles the website shows (photos stay in the page's
+// own markup — the table never rewrites the website design).
+const DEFAULT_FOUNDERS = [
+  { name: 'Kenji Sato', localName: 'ケンジ・サトウ', role: 'Co-Founder & CEO', country: 'Japan', flag: '🇯🇵', anchor: 'japan-founder' },
+  { name: 'Ahmed Al Mansoori', localName: 'أحمد المنصوري', role: 'Co-Founder & CEO', country: 'Dubai', flag: '🇦🇪', anchor: 'uae-founder' },
+  { name: 'Henry', localName: 'हेनरी', role: 'Co-Founder & CEO', country: 'India', flag: '🇮🇳', anchor: 'india-founder' },
+  { name: 'Hoi Ching', localName: '海晴', role: 'Co-Founder & CEO', country: 'Hong Kong', flag: '🇭🇰', anchor: 'hong-kong-founder' },
+  { name: 'Prem Subba', localName: 'ཕྲེམ་སུབ་པ་', role: 'Co-Founder & CEO', country: 'Bhutan', flag: '🇧🇹', anchor: 'bhutan-founder' },
+  { name: 'Dr. Anmol Gaur', localName: 'डा. अनमोल गौर', role: 'Co-Founder & CEO', country: 'Nepal', flag: '🇳🇵', anchor: 'nepal-founder' }
+];
+async function seedFoundersOnce() {
+  try {
+    // Idempotent: seed only while the table is empty (a count check, not a
+    // process flag, so a restore or cleanup re-seeds on the next read).
+    const [[fc]] = await pool.query('SELECT COUNT(*) c FROM founders');
+    if (Number(fc.c)) return;
+    const now = Date.now();
+    for (let i = 0; i < DEFAULT_FOUNDERS.length; i++) {
+      const f = DEFAULT_FOUNDERS[i];
+      await pool.query(
+        'INSERT INTO founders (name, local_name, role_title, country, flag, anchor_id, photo_url, sort_order, active, created_at, updated_at) VALUES (?,?,?,?,?,?,\'\',?,1,?,?)',
+        [f.name, f.localName, f.role, f.country, f.flag, f.anchor, i, now, now]
+      );
+    }
+  } catch (e) { console.error('founder seed:', e.message || e); }
+}
+
+// Public read for the Team page (same rows the Admin Panel edits).
+app.get('/api/founders', async (req, res) => {
+  try {
+    await ensureFoundersTable();
+    await seedFoundersOnce();
+    const [rows] = await pool.query(
+      'SELECT id, name, local_name, role_title, country, flag, anchor_id, photo_url, sort_order FROM founders WHERE active=1 ORDER BY sort_order ASC, id ASC LIMIT 60');
+    res.json({ success: true, data: rows });
+  } catch (e) { res.status(500).json({ error: e.message || 'Founders unavailable.' }); }
+});
+
+app.get('/api/admin/founders', requireAdmin, async (req, res) => {
+  try {
+    await ensureFoundersTable();
+    await seedFoundersOnce();
+    const [rows] = await pool.query('SELECT * FROM founders ORDER BY sort_order ASC, id ASC LIMIT 100');
+    res.json({ success: true, data: rows });
+  } catch (e) { res.status(500).json({ error: e.message || 'Founders unavailable.' }); }
+});
+
+app.post('/api/admin/founders/save', requireMainAdmin, async (req, res) => {
+  try {
+    await ensureFoundersTable();
+    const id = Number(req.body?.id) || 0;
+    const name = String(req.body?.name || '').trim().slice(0, 120);
+    const localName = String(req.body?.localName || '').trim().slice(0, 120);
+    const role = String(req.body?.role || '').trim().slice(0, 160);
+    const country = String(req.body?.country || '').trim().slice(0, 80);
+    const flag = String(req.body?.flag || '').trim().slice(0, 8);
+    const photoUrl = String(req.body?.photoUrl || '').trim().slice(0, 500);
+    const sortOrder = Math.min(Math.max(Number(req.body?.sortOrder) || 0, 0), 999);
+    const active = req.body?.active === undefined ? 1 : (req.body.active ? 1 : 0);
+    if (!name) return res.status(400).json({ error: 'Founder name is required.' });
+    if (photoUrl && !/^(https?:\/\/|data:image\/)/.test(photoUrl)) {
+      return res.status(400).json({ error: 'Photo must be an https:// link or an embedded image.' });
+    }
+    const now = Date.now();
+    const adminUid = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
+    let founderId = id;
+    if (id) {
+      const [u] = await pool.query(
+        'UPDATE founders SET name=?, local_name=?, role_title=?, country=?, flag=?, photo_url=?, sort_order=?, active=?, updated_at=? WHERE id=?',
+        [name, localName, role, country, flag, photoUrl, sortOrder, active, now, id]);
+      if (!u.affectedRows) return res.status(404).json({ error: 'Founder not found.' });
+    } else {
+      const [ins] = await pool.query(
+        'INSERT INTO founders (name, local_name, role_title, country, flag, anchor_id, photo_url, sort_order, active, created_at, updated_at) VALUES (?,?,?,?,?,?,\'\',?,?,?,?)',
+        [name, localName, role, country, flag, photoUrl, sortOrder, active, now, now]);
+      founderId = ins.insertId;
+    }
+    await logAdminAction({ adminUid, action: 'founder_saved', referenceId: String(founderId), metadata: { founderId, name, country, active, sortOrder } });
+    res.json({ success: true, id: founderId });
+  } catch (e) { res.status(500).json({ error: e.message || 'Unable to save founder.' }); }
+});
+
+app.post('/api/admin/founders/delete', requireMainAdmin, async (req, res) => {
+  try {
+    await ensureFoundersTable();
+    const id = Number(req.body?.id) || 0;
+    if (!id) return res.status(400).json({ error: 'Founder ID is required.' });
+    const [u] = await pool.query('DELETE FROM founders WHERE id=?', [id]);
+    if (!u.affectedRows) return res.status(404).json({ error: 'Founder not found.' });
+    const adminUid = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
+    await logAdminAction({ adminUid, action: 'founder_deleted', referenceId: String(id), metadata: { founderId: id } });
+    res.json({ success: true, deleted: u.affectedRows });
+  } catch (e) { res.status(500).json({ error: e.message || 'Unable to delete founder.' }); }
+});
+
+// -----------------------------------------------------------------------------
+// SUPPORT TICKETS — users open tickets from the website/app; any active admin
+// role reads and replies from the Admin Panel Support tab. Tickets never touch
+// balances or ledger tables.
+// -----------------------------------------------------------------------------
+async function ensureSupportTicketsTable() {
+  await pool.query(`CREATE TABLE IF NOT EXISTS support_tickets (
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    ticket_id VARCHAR(40) NOT NULL,
+    uid VARCHAR(255) NOT NULL,
+    name VARCHAR(160) NOT NULL DEFAULT '',
+    email VARCHAR(190) NOT NULL DEFAULT '',
+    category VARCHAR(60) NOT NULL DEFAULT 'general',
+    subject VARCHAR(200) NOT NULL,
+    message TEXT NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'open',
+    admin_reply TEXT,
+    replied_by VARCHAR(255) DEFAULT NULL,
+    replied_at BIGINT DEFAULT NULL,
+    created_at BIGINT NOT NULL,
+    updated_at BIGINT NOT NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uniq_ticket_id (ticket_id),
+    KEY idx_tickets_uid (uid),
+    KEY idx_tickets_status (status)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+}
+const TICKET_CATEGORIES = ['general', 'deposit', 'withdrawal', 'referral', 'agent', 'other'];
+const TICKET_STATUSES = ['open', 'pending', 'resolved', 'closed'];
+
+app.post('/api/support/tickets', requireAuth, async (req, res) => {
+  try {
+    await ensureSupportTicketsTable();
+    const subject = String(req.body?.subject || '').trim().slice(0, 200);
+    const message = String(req.body?.message || '').trim().slice(0, 4000);
+    const category = String(req.body?.category || 'general').trim().toLowerCase();
+    if (subject.length < 5) return res.status(400).json({ error: 'Subject must be at least 5 characters.' });
+    if (message.length < 10) return res.status(400).json({ error: 'Message must be at least 10 characters.' });
+    if (!TICKET_CATEGORIES.includes(category)) return res.status(400).json({ error: 'Unknown ticket category.' });
+    const user = req.auth.user;
+    const uid = String(user.uid || user.custom_uid || user.id || '');
+    const [[openCount]] = await pool.query(
+      "SELECT COUNT(*) c FROM support_tickets WHERE uid=? AND status IN ('open','pending')", [uid]);
+    if (Number(openCount.c) >= 20) return res.status(429).json({ error: 'You already have 20 open tickets. Please wait for a reply.' });
+    const now = Date.now();
+    const ticketId = 'EP-T-' + Date.now().toString(36).toUpperCase() + '-' + Math.random().toString(36).slice(2, 6).toUpperCase();
+    await pool.query(
+      'INSERT INTO support_tickets (ticket_id, uid, name, email, category, subject, message, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
+      [ticketId, uid, String(user.name || '').slice(0, 160), String(user.email || '').slice(0, 190), category, subject, message, 'open', now, now]);
+    res.json({ success: true, ticketId });
+  } catch (e) { res.status(500).json({ error: e.message || 'Unable to create ticket.' }); }
+});
+
+app.get('/api/support/tickets', requireAuth, async (req, res) => {
+  try {
+    await ensureSupportTicketsTable();
+    const user = req.auth.user;
+    const uid = String(user.uid || user.custom_uid || user.id || '');
+    const [rows] = await pool.query(
+      'SELECT ticket_id, category, subject, message, status, admin_reply, replied_at, created_at, updated_at FROM support_tickets WHERE uid=? ORDER BY id DESC LIMIT 50', [uid]);
+    res.json({ success: true, data: rows });
+  } catch (e) { res.status(500).json({ error: e.message || 'Tickets unavailable.' }); }
+});
+
+app.get('/api/admin/support/tickets', requireAdmin, async (req, res) => {
+  try {
+    await ensureSupportTicketsTable();
+    const status = String(req.query?.status || '').trim().toLowerCase();
+    const limit = Math.min(Math.max(Number(req.query?.limit) || 300, 1), 1000);
+    let sql = 'SELECT * FROM support_tickets';
+    const params = [];
+    if (status) {
+      if (!TICKET_STATUSES.includes(status)) return res.status(400).json({ error: 'Unknown ticket status.' });
+      sql += ' WHERE status=?';
+      params.push(status);
+    }
+    sql += ' ORDER BY id DESC LIMIT ?';
+    params.push(limit);
+    const [rows] = await pool.query(sql, params);
+    res.json({ success: true, data: rows });
+  } catch (e) { res.status(500).json({ error: e.message || 'Tickets unavailable.' }); }
+});
+
+app.post('/api/admin/support/tickets/reply', requireAdmin, async (req, res) => {
+  try {
+    await ensureSupportTicketsTable();
+    const id = Number(req.body?.id) || 0;
+    const reply = String(req.body?.reply || '').trim().slice(0, 4000);
+    const status = String(req.body?.status || 'resolved').trim().toLowerCase();
+    if (!id) return res.status(400).json({ error: 'Ticket ID is required.' });
+    if (!reply) return res.status(400).json({ error: 'Reply text is required.' });
+    if (!TICKET_STATUSES.includes(status)) return res.status(400).json({ error: 'Unknown ticket status.' });
+    const adminUid = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
+    const now = Date.now();
+    const [u] = await pool.query(
+      'UPDATE support_tickets SET admin_reply=?, status=?, replied_by=?, replied_at=?, updated_at=? WHERE id=?',
+      [reply, status, adminUid, now, now, id]);
+    if (!u.affectedRows) return res.status(404).json({ error: 'Ticket not found.' });
+    await logAdminAction({ adminUid, action: 'support_ticket_replied', referenceId: String(id), metadata: { ticketId: id, status, adminRole: req.auth.adminRole || 'main' } });
+    res.json({ success: true });
+  } catch (e) { res.status(500).json({ error: e.message || 'Unable to reply to ticket.' }); }
+});
+
+// -----------------------------------------------------------------------------
+// -----------------------------------------------------------------------------
+// BRAND THEME — owner-configurable brand colors (U019/U043 completion).
+// Saved in `brand_theme`, served read-only to the website + applied by the
+// Admin Panel. Only #RRGGBB hex values are accepted, so no code execution can
+// enter through theme settings; invalid/missing rows fall back to the official
+// EarningPay palette defaults served above.
+// -----------------------------------------------------------------------------
+async function ensureBrandThemeTable() {
+  await pool.query(`CREATE TABLE IF NOT EXISTS brand_theme (
+    id TINYINT NOT NULL PRIMARY KEY,
+    config_json TEXT NOT NULL,
+    updated_at BIGINT NOT NULL,
+    updated_by VARCHAR(128) DEFAULT NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+}
+const BRAND_THEME_DEFAULTS = { primary: '#D4AF37', secondary: '#F3E5AB', tertiary: '#996515', panelAccent: '#2196FF', panelHighlight: '#A855F7' };
+const BRAND_THEME_KEYS = Object.keys(BRAND_THEME_DEFAULTS);
+const BRAND_HEX6 = /^#[0-9a-fA-F]{6}$/;
+function brandHexToRgb(hex) {
+  const n = parseInt(String(hex).slice(1), 16);
+  return ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255);
+}
+
+// ---------------------------------------------------------------------------
+// THEME STUDIO — complete coordinated design systems (not just color dots).
+// Each preset defines the WHOLE look: page background, surfaces/cards, brand
+// accents, headings/body/muted text, borders, gradients, status colors, glow
+// and Admin Panel accents. The official EarningPay gold/black palette is the
+// safe default and the Reset target. Saved configs keep the 5 legacy
+// top-level keys in sync so existing pages/app loaders work unchanged.
+// ---------------------------------------------------------------------------
+const BRAND_COLOR_KEYS = ['primary', 'secondary', 'tertiary', 'bg', 'surface', 'card', 'text', 'textMuted', 'textSoft', 'border', 'success', 'warning', 'error', 'gradientFrom', 'gradientTo', 'glow', 'panelAccent', 'panelHighlight'];
+const BRAND_THEME_OFFICIAL = {
+  primary: '#D4AF37', secondary: '#F3E5AB', tertiary: '#996515',
+  bg: '#0A0A0A', surface: '#121212', card: '#191919',
+  text: '#E2E8F0', textMuted: '#8C8C8C', textSoft: '#C8C8C8',
+  border: '#2A2417', success: '#28A745', warning: '#F59E0B', error: '#DC3545',
+  gradientFrom: '#D4AF37', gradientTo: '#996515', glow: '#D4AF37',
+  panelAccent: '#2196FF', panelHighlight: '#A855F7'
+};
+const BRAND_ANIM_DEFAULTS = { enabled: true, intensity: 'balanced', speed: 'normal', cardHover: true, buttonHover: true, pageTransitions: true, glow: true, navTransitions: true };
+const BRAND_ANIM_BOOL_KEYS = ['enabled', 'cardHover', 'buttonHover', 'pageTransitions', 'glow', 'navTransitions'];
+const BRAND_ANIM_INTENSITIES = ['subtle', 'balanced', 'dynamic'];
+const BRAND_ANIM_SPEEDS = ['slow', 'normal', 'fast'];
+
+const BRAND_THEME_PRESETS = [
+  {
+    id: 'midnight-navy', name: 'Midnight Navy',
+    description: 'Deep navy canvas with electric-blue actions and soft-white type — clean fintech energy.',
+    colors: { primary: '#2E8BFF', secondary: '#EAF2FF', tertiary: '#1C5FD6', bg: '#070E22', surface: '#0C1735', card: '#0F1E45', text: '#EAF2FF', textMuted: '#93A7CF', textSoft: '#C3D3EE', border: '#1B3061', success: '#22C55E', warning: '#F59E0B', error: '#EF4444', gradientFrom: '#2E8BFF', gradientTo: '#0EA5E9', glow: '#2E8BFF', panelAccent: '#2E8BFF', panelHighlight: '#7C6CFF' }
+  },
+  {
+    id: 'luxury-gold', name: 'Luxury Gold',
+    description: 'Premium black with metallic gold and warm-white detailing — the EarningPay signature look.',
+    colors: { primary: '#D4AF37', secondary: '#F7EFD8', tertiary: '#996515', bg: '#0B0B0C', surface: '#141416', card: '#1A1A1D', text: '#F5EFE0', textMuted: '#A99A78', textSoft: '#D9CDAE', border: '#2E2A1F', success: '#22C55E', warning: '#EAB308', error: '#EF4444', gradientFrom: '#E8C96A', gradientTo: '#996515', glow: '#D4AF37', panelAccent: '#E8C96A', panelHighlight: '#D4AF37' }
+  },
+  {
+    id: 'royal-purple', name: 'Royal Purple',
+    description: 'Midnight blue base with royal-purple gradients and electric-blue highlights — bold and regal.',
+    colors: { primary: '#8B5CF6', secondary: '#38BDF8', tertiary: '#6D28D9', bg: '#0A1029', surface: '#131C46', card: '#1A2557', text: '#E9ECFF', textMuted: '#9BA3C9', textSoft: '#C9CFF0', border: '#26306B', success: '#22C55E', warning: '#F59E0B', error: '#F87171', gradientFrom: '#8B5CF6', gradientTo: '#38BDF8', glow: '#8B5CF6', panelAccent: '#8B5CF6', panelHighlight: '#38BDF8' }
+  },
+  {
+    id: 'emerald-elite', name: 'Emerald Elite',
+    description: 'Deep charcoal with emerald-green actions and soft-silver text — calm, confident, premium.',
+    colors: { primary: '#10B981', secondary: '#D5DEDA', tertiary: '#047857', bg: '#0D1210', surface: '#131A17', card: '#18221E', text: '#E6EFEA', textMuted: '#8FA398', textSoft: '#BFCDC5', border: '#223029', success: '#34D399', warning: '#FBBF24', error: '#F87171', gradientFrom: '#10B981', gradientTo: '#34D399', glow: '#10B981', panelAccent: '#10B981', panelHighlight: '#94A3B8' }
+  },
+  {
+    id: 'graphite-silver', name: 'Graphite Silver',
+    description: 'Graphite black with metallic-silver accents and cool-white text — modern and minimal.',
+    colors: { primary: '#C0C6D0', secondary: '#F2F4F8', tertiary: '#7A8290', bg: '#101012', surface: '#17171A', card: '#1D1D21', text: '#F2F4F8', textMuted: '#9AA1AC', textSoft: '#C6CBD4', border: '#2A2B30', success: '#34D399', warning: '#FBBF24', error: '#F87171', gradientFrom: '#C0C6D0', gradientTo: '#8E95A3', glow: '#C0C6D0', panelAccent: '#C0C6D0', panelHighlight: '#8E95A3' }
+  },
+  {
+    id: 'burgundy-luxe', name: 'Burgundy Luxe',
+    description: 'Deep burgundy with champagne-gold accents and ivory text — rich, boutique, warm.',
+    colors: { primary: '#9B2C3B', secondary: '#E8C98A', tertiary: '#6B1F2A', bg: '#190B10', surface: '#23111A', card: '#2B1622', text: '#F6ECE2', textMuted: '#B79A93', textSoft: '#E3CFC2', border: '#3B212C', success: '#34D399', warning: '#FBBF24', error: '#F87171', gradientFrom: '#9B2C3B', gradientTo: '#E8C98A', glow: '#9B2C3B', panelAccent: '#E8C98A', panelHighlight: '#9B2C3B' }
+  }
+];
+function brandPresetById(id) { return BRAND_THEME_PRESETS.find(p => p.id === String(id || '')) || null; }
+function sanitizeBrandColors(input) {
+  // Returns the validated subset (lowercased) or null when ANY value is invalid.
+  if (!input || typeof input !== 'object') return null;
+  const out = {};
+  for (const k of BRAND_COLOR_KEYS) {
+    if (input[k] === undefined) continue;
+    const v = String(input[k]).trim();
+    if (!BRAND_HEX6.test(v)) return null;
+    out[k] = v.toLowerCase();
+  }
+  return out;
+}
+function sanitizeBrandAnimations(input) {
+  if (input === undefined) return { ok: true, values: {} };
+  if (!input || typeof input !== 'object') return { ok: false, error: 'Animation settings must be an object.' };
+  const values = {};
+  for (const k of BRAND_ANIM_BOOL_KEYS) {
+    if (input[k] === undefined) continue;
+    if (typeof input[k] !== 'boolean') return { ok: false, error: 'Animation setting "' + k + '" must be true or false.' };
+    values[k] = input[k];
+  }
+  if (input.intensity !== undefined) {
+    const v = String(input.intensity).toLowerCase();
+    if (!BRAND_ANIM_INTENSITIES.includes(v)) return { ok: false, error: 'Animation intensity must be subtle, balanced or dynamic.' };
+    values.intensity = v;
+  }
+  if (input.speed !== undefined) {
+    const v = String(input.speed).toLowerCase();
+    if (!BRAND_ANIM_SPEEDS.includes(v)) return { ok: false, error: 'Animation speed must be slow, normal or fast.' };
+    values.speed = v;
+  }
+  return { ok: true, values };
+}
+function resolveBrandTheme(saved) {
+  // Official palette is the base; a saved preset swaps the whole palette;
+  // saved custom colors and legacy top-level keys layer on top (hex-validated).
+  const colors = Object.assign({}, BRAND_THEME_OFFICIAL);
+  let preset = 'official';
+  if (saved && typeof saved === 'object') {
+    if (saved.preset && saved.preset !== 'official' && saved.preset !== 'custom') {
+      const p = brandPresetById(saved.preset);
+      if (p) { Object.assign(colors, p.colors); preset = p.id; }
+    }
+    if (saved.colors && typeof saved.colors === 'object') {
+      const clean = sanitizeBrandColors(saved.colors);
+      if (clean && Object.keys(clean).length) {
+        Object.assign(colors, clean);
+        if (preset === 'official') preset = 'custom';
+      }
+    }
+    // Legacy flat rows (pre-Theme-Studio saves) keep working.
+    for (const k of BRAND_THEME_KEYS) {
+      if (BRAND_HEX6.test(String(saved[k] || ''))) {
+        colors[k] = String(saved[k]).toLowerCase();
+        if (preset === 'official') preset = 'custom';
+      }
+    }
+  }
+  const animations = Object.assign({}, BRAND_ANIM_DEFAULTS);
+  const a = sanitizeBrandAnimations(saved && saved.animations);
+  if (a.ok) Object.assign(animations, a.values);
+  return { preset, colors, animations };
+}
+async function loadBrandTheme() {
+  await ensureBrandThemeTable();
+  let saved = null;
+  let updatedAt = null;
+  const [rows] = await pool.query('SELECT config_json, updated_at FROM brand_theme WHERE id=1');
+  if (rows[0]) {
+    try { saved = JSON.parse(String(rows[0].config_json)); } catch (e) { saved = null; }
+    updatedAt = num(rows[0].updated_at) || null;
+  }
+  const resolved = resolveBrandTheme(saved);
+  // Top level = the full color map (legacy keys primary/secondary/tertiary/
+  // panelAccent/panelHighlight included) + preset + animations.
+  const config = Object.assign({}, resolved.colors, {
+    preset: resolved.preset,
+    animations: resolved.animations
+  });
+  if (!BRAND_HEX6.test(config.primary)) config.primary = BRAND_THEME_DEFAULTS.primary;
+  return { config, updatedAt };
+}
+function brandThemeView(config, updatedAt) {
+  return Object.assign({}, config, {
+    primaryRgb: brandHexToRgb(config.primary),
+    presets: BRAND_THEME_PRESETS.map(p => ({ id: p.id, name: p.name, description: p.description, colors: Object.assign({}, p.colors) })),
+    defaults: Object.assign({}, BRAND_THEME_OFFICIAL),
+    animDefaults: Object.assign({}, BRAND_ANIM_DEFAULTS),
+    updatedAt
+  });
+}
+app.get('/api/brand-theme', async (req, res) => {
+  try {
+    const { config, updatedAt } = await loadBrandTheme();
+    res.json({ success: true, data: brandThemeView(config, updatedAt) });
+  } catch (e) { res.status(500).json({ error: 'Theme settings unavailable.' }); }
+});
+app.post('/api/admin/brand-theme/save', requireMainAdmin, async (req, res) => {
+  try {
+    await ensureBrandThemeTable();
+    const body = req.body || {};
+    const prev = await loadBrandTheme();
+    const merged = Object.assign({}, prev.config);
+    const changed = {};
+    // 1) Apply a complete preset design system (Theme Studio gallery).
+    if (body.preset !== undefined) {
+      const p = brandPresetById(body.preset);
+      if (!p) return res.status(400).json({ error: 'Unknown theme preset "' + String(body.preset).slice(0, 40) + '".' });
+      Object.assign(merged, p.colors);
+      merged.preset = p.id;
+      changed.preset = p.id;
+    }
+    // 2) Legacy top-level keys (existing quick card + older tests).
+    for (const k of BRAND_THEME_KEYS) {
+      if (body[k] === undefined) continue;
+      const v = String(body[k]).trim();
+      if (!BRAND_HEX6.test(v)) return res.status(400).json({ error: 'Theme colors must be #RRGGBB hex values (' + k + ' rejected).' });
+      merged[k] = v.toLowerCase();
+      if (body.preset === undefined) merged.preset = 'custom';
+      changed[k] = merged[k];
+    }
+    // 3) Full-palette customization from the Theme Studio custom card.
+    if (body.colors !== undefined) {
+      const clean = sanitizeBrandColors(body.colors);
+      if (!clean || !Object.keys(clean).length) return res.status(400).json({ error: 'Theme colors must be #RRGGBB hex values.' });
+      Object.assign(merged, clean);
+      if (body.preset === undefined) merged.preset = 'custom';
+      changed.colors = Object.keys(clean);
+    }
+    // 4) Animation settings (validated enums/booleans only).
+    if (body.animations !== undefined) {
+      const a = sanitizeBrandAnimations(body.animations);
+      if (!a.ok) return res.status(400).json({ error: a.error });
+      if (!Object.keys(a.values).length) return res.status(400).json({ error: 'No valid animation settings supplied.' });
+      merged.animations = Object.assign({}, BRAND_ANIM_DEFAULTS, merged.animations, a.values);
+      changed.animations = Object.keys(a.values);
+    }
+    if (!Object.keys(changed).length) return res.status(400).json({ error: 'No valid theme values supplied.' });
+    // Compact persistence: { preset, animations, colors }. Legacy flat rows
+    // written by OLDER builds still load through resolveBrandTheme().
+    const stored = { preset: merged.preset, animations: merged.animations, colors: {} };
+    for (const k of BRAND_COLOR_KEYS) if (BRAND_HEX6.test(String(merged[k] || ''))) stored.colors[k] = String(merged[k]).toLowerCase();
+    const adminUid = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
+    await pool.query('INSERT INTO brand_theme (id, config_json, updated_at, updated_by) VALUES (1,?,?,?) ON DUPLICATE KEY UPDATE config_json=VALUES(config_json), updated_at=VALUES(updated_at), updated_by=VALUES(updated_by)',
+      [JSON.stringify(stored), Date.now(), adminUid]);
+    await logAdminAction({ adminUid, action: 'brand_theme_updated', targetUid: adminUid, referenceId: 'brand_theme', amount: 0, metadata: { updated: changed } });
+    res.json({ success: true, data: brandThemeView(merged, Date.now()) });
+  } catch (e) {
+    console.error('brand-theme save', e && e.message ? e.message : e);
+    res.status(500).json({ error: e.message || 'Theme save failed.' });
+  }
+});
+app.post('/api/admin/brand-theme/reset', requireMainAdmin, async (req, res) => {
+  try {
+    await ensureBrandThemeTable();
+    await pool.query('DELETE FROM brand_theme WHERE id=1');
+    const adminUid = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
+    await logAdminAction({ adminUid, action: 'brand_theme_reset', targetUid: adminUid, referenceId: 'brand_theme', amount: 0, metadata: {} });
+    const out = await loadBrandTheme();
+    res.json({ success: true, data: brandThemeView(out.config, out.updatedAt) });
+  } catch (e) { res.status(500).json({ error: e.message || 'Theme reset failed.' }); }
+});
+
+// LEGAL / POLICY CONTENT — owner-editable documents (terms, privacy, refund,
+// disclaimer) served read-only to the website and app.
+// -----------------------------------------------------------------------------
+async function ensureLegalTable() {
+  await pool.query(`CREATE TABLE IF NOT EXISTS legal_documents (
+    slug VARCHAR(64) NOT NULL,
+    title VARCHAR(160) NOT NULL,
+    body MEDIUMTEXT NOT NULL,
+    updated_at BIGINT NOT NULL,
+    updated_by VARCHAR(255) DEFAULT NULL,
+    PRIMARY KEY (slug)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+}
+const LEGAL_SLUGS = [
+  ['terms', 'Terms & Conditions'],
+  ['privacy', 'Privacy Policy'],
+  ['refund', 'Refund & Settlement Policy'],
+  ['disclaimer', 'Risk Disclaimer']
+];
+async function seedLegalOnce() {
+  try {
+    for (const [slug, title] of LEGAL_SLUGS) {
+      await pool.query(
+        'INSERT INTO legal_documents (slug, title, body, updated_at, updated_by) VALUES (?,?,\'\',?,NULL) ON DUPLICATE KEY UPDATE slug=slug',
+        [slug, title, Date.now()]);
+    }
+  } catch (e) { console.error('legal seed:', e.message || e); }
+}
+
+app.get('/api/legal', async (req, res) => {
+  try {
+    await ensureLegalTable();
+    await seedLegalOnce();
+    const [rows] = await pool.query('SELECT slug, title, body, updated_at FROM legal_documents ORDER BY slug');
+    res.json({ success: true, data: rows });
+  } catch (e) { res.status(500).json({ error: e.message || 'Legal documents unavailable.' }); }
+});
+
+app.get('/api/admin/legal', requireAdmin, async (req, res) => {
+  try {
+    await ensureLegalTable();
+    await seedLegalOnce();
+    const [rows] = await pool.query('SELECT * FROM legal_documents ORDER BY slug');
+    res.json({ success: true, data: rows });
+  } catch (e) { res.status(500).json({ error: e.message || 'Legal documents unavailable.' }); }
+});
+
+app.post('/api/admin/legal/save', requireMainAdmin, async (req, res) => {
+  try {
+    await ensureLegalTable();
+    const slug = String(req.body?.slug || '').trim().toLowerCase();
+    const title = String(req.body?.title || '').trim().slice(0, 160);
+    const body = String(req.body?.body || '').slice(0, 60000);
+    if (!LEGAL_SLUGS.some(s => s[0] === slug)) return res.status(400).json({ error: 'Unknown legal document slug.' });
+    if (!title) return res.status(400).json({ error: 'Document title is required.' });
+    const adminUid = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
+    await pool.query(
+      'INSERT INTO legal_documents (slug, title, body, updated_at, updated_by) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE title=VALUES(title), body=VALUES(body), updated_at=VALUES(updated_at), updated_by=VALUES(updated_by)',
+      [slug, title, body, Date.now(), adminUid]);
+    await logAdminAction({ adminUid, action: 'legal_document_saved', referenceId: slug, metadata: { slug, title, bodyLength: body.length } });
+    res.json({ success: true });
+  } catch (e) { res.status(500).json({ error: e.message || 'Unable to save document.' }); }
+});
+
+// -----------------------------------------------------------------------------
+// DASHBOARD CUSTOMIZATION — the Main Admin chooses which dashboard widgets are
+// visible; stored server-side so the layout follows the login, not the browser.
+// -----------------------------------------------------------------------------
+async function ensureDashPrefsTable() {
+  await pool.query(`CREATE TABLE IF NOT EXISTS admin_dashboard_prefs (
+    admin_uid VARCHAR(255) NOT NULL,
+    prefs_json TEXT NOT NULL,
+    updated_at BIGINT NOT NULL,
+    PRIMARY KEY (admin_uid)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
+}
+const DASH_WIDGETS = ['stats', 'rules', 'top-referrer', 'fund-control'];
+function cleanDashPrefs(body) {
+  const hidden = Array.isArray(body?.hidden) ? body.hidden : [];
+  const out = [];
+  for (const w of hidden) {
+    const id = String(w || '').trim();
+    if (DASH_WIDGETS.includes(id) && !out.includes(id)) out.push(id);
+  }
+  return { hidden: out };
+}
+
+app.get('/api/admin/dashboard/prefs', requireAdmin, async (req, res) => {
+  try {
+    await ensureDashPrefsTable();
+    const adminUid = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
+    const [rows] = await pool.query('SELECT prefs_json FROM admin_dashboard_prefs WHERE admin_uid=? LIMIT 1', [adminUid]);
+    let prefs = { hidden: [] };
+    if (rows[0] && rows[0].prefs_json) {
+      try { prefs = cleanDashPrefs(JSON.parse(rows[0].prefs_json)); } catch (e) { prefs = { hidden: [] }; }
+    }
+    res.json({ success: true, data: prefs, widgets: DASH_WIDGETS });
+  } catch (e) { res.status(500).json({ error: e.message || 'Dashboard preferences unavailable.' }); }
+});
+
+app.post('/api/admin/dashboard/prefs', requireMainAdmin, async (req, res) => {
+  try {
+    await ensureDashPrefsTable();
+    const prefs = cleanDashPrefs(req.body);
+    const adminUid = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
+    const json = JSON.stringify(prefs);
+    await pool.query(
+      'INSERT INTO admin_dashboard_prefs (admin_uid, prefs_json, updated_at) VALUES (?,?,?) ON DUPLICATE KEY UPDATE prefs_json=VALUES(prefs_json), updated_at=VALUES(updated_at)',
+      [adminUid, json, Date.now()]);
+    await logAdminAction({ adminUid, action: 'dashboard_prefs_saved', metadata: { hidden: prefs.hidden } });
+    res.json({ success: true, data: prefs });
+  } catch (e) { res.status(500).json({ error: e.message || 'Unable to save dashboard preferences.' }); }
+});
+
 // Automatic backups: hourly check; runs at most once per 24h when enabled.
 let autoBackupRunning = false;
 const autoBackupTimer = setInterval(async () => {

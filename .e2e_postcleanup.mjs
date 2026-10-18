@@ -73,15 +73,16 @@ const w = p.window;
 const bodyText = w.document.body.textContent || '';
 check(!(w.__MODULE_ERRORS__ || []).length, 'Home.html no module errors', (w.__MODULE_ERRORS__ || []).slice(0, 2));
 check(p.pageErrors.length === 0, 'Home.html no page errors', p.pageErrors.slice(0, 2));
+// The Active Users card was REMOVED on the owner's order and replaced with a
+// premium branding card that shows no statistics and no fake counts.
 const activeLabel = /active\s*users/i.test(bodyText);
-check(activeLabel, 'Home shows Active Users section');
-// The Active Users value lives in #platform-active-users (BEFORE the label)
-// and is polled from the backend every 2s by the local Ref shim.
+check(!activeLabel, 'Home no longer shows an Active Users section', activeLabel);
 const activeEl = textOf(w, 'platform-active-users');
 const wdEl = textOf(w, 'platform-total-withdrawals');
-console.log('--- platform-active-users:', JSON.stringify(activeEl), '| platform-total-withdrawals:', JSON.stringify(wdEl));
-check(activeEl != null, 'Active Users element exists', activeEl);
-check(/^\d[\d,]*$/.test(String(activeEl || '').trim()), 'Active Users shows a live number', activeEl);
+const brandText = String((w.document.querySelector('.highlight-stat-brand') || {}).textContent || '').replace(/\s+/g, ' ').trim();
+console.log('--- branding card:', JSON.stringify(brandText), '| platform-total-withdrawals:', JSON.stringify(wdEl));
+check(activeEl == null, 'Active Users element removed from Home', activeEl);
+check(/POWERING YOUR PROGRESS/i.test(brandText) && /Smarter Tools\. Seemless Experience\.|Smarter Tools\. Seamless Experience\./.test(brandText), 'POWERING YOUR PROGRESS branding card with subtitle rendered', brandText);
 check(wdEl != null && /₹|USDT/.test(String(wdEl)), 'Total Withdrawals shows a live amount', wdEl);
 p.dom.window.close();
 

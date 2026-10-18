@@ -32,7 +32,7 @@ const PUBLIC = [
   ['admin_2.html', '#login-modal', 4000]
 ];
 const AUTHED = [
-  ['Home.html', '#platform-active-users', 5000],
+  ['Home.html', '.highlight-stat-brand', 5000],
   ['Product.html', '#withdrawalList', 6000],
   ['Profile.html', '#agentApplyBtn', 8000],
   ['Team.html', '#directRef', 8000]

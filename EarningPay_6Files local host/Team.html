@@ -29,7 +29,7 @@
 
         .ambient-bubble {
             position: absolute;
-            background: radial-gradient(circle, rgba(212, 175, 55, 0.15) 0%, rgba(212, 175, 55, 0) 70%);
+            background: radial-gradient(circle, rgba(var(--ep-primary-rgb, 212, 175, 55), 0.15) 0%, rgba(var(--ep-primary-rgb, 212, 175, 55), 0) 70%);
             border-radius: 50%;
             z-index: 0;
             pointer-events: none;
@@ -78,7 +78,7 @@
             font-family: 'Cinzel', serif;
             font-size: 30px;
             font-weight: 700;
-            background: linear-gradient(45deg, #D4AF37, #F3E5AB, #D4AF37);
+            background: linear-gradient(45deg, var(--ep-primary, #D4AF37), var(--ep-secondary, #F3E5AB), var(--ep-primary, #D4AF37));
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
             letter-spacing: 3px;
@@ -102,24 +102,24 @@
         }
 
         .header-icons .icon:hover {
-            color: #D4AF37;
+            color: var(--ep-primary, #D4AF37);
         }
 
         .section-title {
             font-family: 'Cinzel', serif;
             font-size: 18px;
-            color: #D4AF37;
+            color: var(--ep-primary, #D4AF37);
             margin-bottom: 24px;
             text-transform: uppercase;
             letter-spacing: 2px;
-            border-left: 2px solid #D4AF37;
+            border-left: 2px solid var(--ep-primary, #D4AF37);
             padding-left: 12px;
         }
 
         .team-stats {
             background: rgba(20, 20, 20, 0.7);
             backdrop-filter: blur(20px);
-            border: 1px solid rgba(212, 175, 55, 0.3);
+            border: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.3);
             border-radius: 18px;
             padding: 24px;
             margin-bottom: 24px;
@@ -139,15 +139,15 @@
             font-family: 'Cinzel', serif;
             font-size: 36px;
             font-weight: 700;
-            color: #D4AF37;
-            text-shadow: 0 0 10px rgba(212, 175, 55, 0.3);
+            color: var(--ep-primary, #D4AF37);
+            text-shadow: 0 0 10px rgba(var(--ep-primary-rgb, 212, 175, 55), 0.3);
             margin-bottom: 20px;
         }
 
         .stats-grid {
             display: flex;
             justify-content: space-between;
-            border-top: 1px solid rgba(212, 175, 55, 0.2);
+            border-top: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.2);
             padding-top: 16px;
         }
 
@@ -172,7 +172,7 @@
         .referral-section {
             background: rgba(20, 20, 20, 0.7);
             backdrop-filter: blur(20px);
-            border: 1px solid rgba(212, 175, 55, 0.3);
+            border: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.3);
             border-radius: 18px;
             padding: 24px;
             margin-bottom: 24px;
@@ -190,7 +190,7 @@
 
         .link-box {
             background: #0A0A0A;
-            border: 1px solid rgba(212, 175, 55, 0.4);
+            border: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.4);
             border-radius: 12px;
             padding: 14px;
             display: flex;
@@ -199,7 +199,7 @@
         }
 
         .link-text {
-            color: #D4AF37;
+            color: var(--ep-primary, #D4AF37);
             font-size: 13px;
             font-weight: 600;
             word-break: break-all;
@@ -207,7 +207,7 @@
         }
 
         .btn-copy {
-            background: linear-gradient(45deg, #D4AF37, #F3E5AB, #D4AF37);
+            background: linear-gradient(45deg, var(--ep-primary, #D4AF37), var(--ep-secondary, #F3E5AB), var(--ep-primary, #D4AF37));
             color: #1A1A1A;
             border: none;
             padding: 10px 16px;
@@ -222,7 +222,7 @@
 
         .btn-copy:hover {
             transform: translateY(-2px);
-            box-shadow: 0 8px 15px rgba(212, 175, 55, 0.4);
+            box-shadow: 0 8px 15px rgba(var(--ep-primary-rgb, 212, 175, 55), 0.4);
         }
 
         .play-store-link {
@@ -233,7 +233,7 @@
             width: 100%;
             margin-top: 14px;
             padding: 13px 16px;
-            background: linear-gradient(45deg, #D4AF37, #F3E5AB, #D4AF37);
+            background: linear-gradient(45deg, var(--ep-primary, #D4AF37), var(--ep-secondary, #F3E5AB), var(--ep-primary, #D4AF37));
             color: #1A1A1A;
             border: none;
             border-radius: 10px;
@@ -247,7 +247,7 @@
 
         .play-store-link:hover {
             transform: translateY(-2px);
-            box-shadow: 0 8px 15px rgba(212, 175, 55, 0.4);
+            box-shadow: 0 8px 15px rgba(var(--ep-primary-rgb, 212, 175, 55), 0.4);
         }
 
         .play-store-link i {
@@ -261,7 +261,7 @@
         .founder-card {
             background: rgba(20, 20, 20, 0.7);
             backdrop-filter: blur(20px);
-            border: 1px solid rgba(212, 175, 55, 0.3);
+            border: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.3);
             border-radius: 18px;
             padding: 16px 20px;
             margin-bottom: 14px;
@@ -273,7 +273,7 @@
 
         .founder-card:hover {
             transform: translateY(-2px);
-            border-color: #D4AF37;
+            border-color: var(--ep-primary, #D4AF37);
         }
 
         .founder-avatar {
@@ -281,10 +281,10 @@
             height: 60px;
             border-radius: 50%;
             overflow: hidden;
-            border: 2px solid #D4AF37;
+            border: 2px solid var(--ep-primary, #D4AF37);
             margin-right: 16px;
             flex-shrink: 0;
-            box-shadow: 0 0 12px rgba(212, 175, 55, 0.4);
+            box-shadow: 0 0 12px rgba(var(--ep-primary-rgb, 212, 175, 55), 0.4);
             background: #1A1A1A;
         }
 
@@ -308,7 +308,7 @@
         .founder-local-name {
             display: inline-block;
             margin-left: 6px;
-            color: #D4AF37;
+            color: var(--ep-primary, #D4AF37);
             font-family: inherit;
             font-size: 0.88em;
             font-weight: 600;
@@ -326,7 +326,7 @@
         }
 
         .founder-info p {
-            color: #D4AF37;
+            color: var(--ep-primary, #D4AF37);
             font-size: 11px;
             font-weight: 600;
             text-transform: uppercase;
@@ -349,19 +349,19 @@
 
         .modal-card {
             background: rgba(20, 20, 20, 0.95);
-            border: 1px solid #D4AF37;
+            border: 1px solid var(--ep-primary, #D4AF37);
             border-radius: 20px;
             padding: 24px;
             width: 90%;
             max-width: 380px;
             text-align: center;
-            box-shadow: 0 10px 30px rgba(212, 175, 55, 0.2);
+            box-shadow: 0 10px 30px rgba(var(--ep-primary-rgb, 212, 175, 55), 0.2);
             position: relative;
         }
 
         .modal-card h3 {
             font-family: 'Cinzel', serif;
-            color: #D4AF37;
+            color: var(--ep-primary, #D4AF37);
             margin-bottom: 20px;
             letter-spacing: 2px;
             text-transform: uppercase;
@@ -379,7 +379,7 @@
             justify-content: flex-start;
             padding: 12px 16px;
             background: #0A0A0A;
-            border: 1px solid rgba(212, 175, 55, 0.3);
+            border: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.3);
             border-radius: 12px;
             color: #E2E8F0;
             text-decoration: none;
@@ -389,14 +389,14 @@
         }
 
         .support-link-btn:hover {
-            border-color: #D4AF37;
+            border-color: var(--ep-primary, #D4AF37);
             transform: translateY(-2px);
         }
 
         .support-link-btn i {
             font-size: 18px;
             margin-right: 12px;
-            color: #D4AF37;
+            color: var(--ep-primary, #D4AF37);
             width: 24px;
             text-align: center;
         }
@@ -411,7 +411,7 @@
         }
 
         .close-btn:hover {
-            color: #D4AF37;
+            color: var(--ep-primary, #D4AF37);
         }
 
         .notification-drawer {
@@ -423,7 +423,7 @@
             height: 100%;
             background: rgba(15, 15, 15, 0.95);
             backdrop-filter: blur(15px);
-            border-left: 1px solid #D4AF37;
+            border-left: 1px solid var(--ep-primary, #D4AF37);
             z-index: 101;
             transition: right 0.4s ease;
             padding: 24px;
@@ -439,13 +439,13 @@
             justify-content: space-between;
             align-items: center;
             margin-bottom: 20px;
-            border-bottom: 1px solid rgba(212, 175, 55, 0.3);
+            border-bottom: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.3);
             padding-bottom: 12px;
         }
 
         .drawer-header h3 {
             font-family: 'Cinzel', serif;
-            color: #D4AF37;
+            color: var(--ep-primary, #D4AF37);
             font-size: 18px;
         }
 
@@ -463,7 +463,7 @@
             display: flex;
             justify-content: space-around;
             align-items: center;
-            border: 1px solid rgba(212, 175, 55, 0.2);
+            border: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.2);
             box-shadow: 0 12px 26px rgba(0, 0, 0, 0.5);
             z-index: 10;
             box-sizing: border-box;
@@ -479,7 +479,7 @@
 
         .nav-item.active,
         .nav-item:hover {
-            color: #D4AF37;
+            color: var(--ep-primary, #D4AF37);
         }
 
         .nav-item i {
@@ -540,7 +540,7 @@
     </style>
 
     <!-- Firebase JS SDK -->
-    <script>window.EP_API_BASE=window.EP_API_BASE||(function(){try{var s=localStorage.getItem("ep_api_base");if(s&&/^https?:\/\//.test(s))return s.replace(/\/+$/,"");}catch(e){}if(!/^https?:$/.test(location.protocol))return "http://localhost:3000";var h=location.hostname;if(h==="localhost"||h==="127.0.0.1"||/^\d{1,3}(\.\d{1,3}){3}$/.test(h))return location.origin;return "https://3000-igwkj7pc1u9wwjdrajyjm.e2b.app";})();</script><script>(function(){
+    <script>window.EP_API_BASE=window.EP_API_BASE||(function(){try{var s=localStorage.getItem("ep_api_base");if(s&&/^https?:\/\//.test(s))return s.replace(/\/+$/,"");}catch(e){}if(!/^https?:$/.test(location.protocol))return "http://localhost:3000";var h=location.hostname;if(h==="localhost"||h==="127.0.0.1"||/^\d{1,3}(\.\d{1,3}){3}$/.test(h))return location.origin;return location.origin;})();</script><script>(function(){try{fetch((window.EP_API_BASE||location.origin)+'/api/brand-theme',{cache:'no-store'}).then(function(r){return r&&r.ok?r.json():null;}).then(function(d){var t=d&&d.data;if(!t)return;var H=/^#[0-9a-f]{6}$/i,R=/^\d{1,3},\s*\d{1,3},\s*\d{1,3}$/;var c=':root{';if(H.test(t.primary||'')){c+='--ep-primary:'+t.primary+';';if(R.test(t.primaryRgb||''))c+='--ep-primary-rgb:'+t.primaryRgb+';';}if(H.test(t.secondary||''))c+='--ep-secondary:'+t.secondary+';';if(H.test(t.tertiary||''))c+='--ep-tertiary:'+t.tertiary+';';var K=['bg','surface','card','text','textMuted','textSoft','border','success','warning','error','gradientFrom','gradientTo','glow','panelAccent','panelHighlight'];for(var ii=0;ii<K.length;ii++){var vv=t[K[ii]];if(H.test(String(vv||'')))c+='--ep-'+K[ii]+':'+vv+';';}c+='}';if(c===':root{}')return;function epThemeAnimCss(a){a=a||{};var RM='@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:.001s!important;animation-delay:0s!important;transition-duration:.001s!important;transition-delay:0s!important}}';if(a.enabled===false){return '*,*::before,*::after{animation-duration:.001s!important;animation-delay:0s!important;transition-duration:.001s!important;transition-delay:0s!important}'+RM;}var dur=a.speed==='slow'?'.55s':a.speed==='fast'?'.15s':'.3s';var lift=a.intensity==='subtle'?'2px':a.intensity==='dynamic'?'7px':'4px';var sh=a.intensity==='subtle'?'.12':a.intensity==='dynamic'?'.34':'.2';var x=':root{--ep-anim-dur:'+dur+';--ep-lift:'+lift+';--ep-shadow-a:'+sh+';}';x+='button,a,.btn,.nav-item,input,select,textarea,summary,[class*="card"],[class*="btn"]{transition-property:transform,box-shadow,background-color,border-color,color,opacity!important;transition-duration:var(--ep-anim-dur,.3s)!important;transition-timing-function:ease!important}';x+=a.cardHover===false?'[class*="card"]:hover{transform:none!important}':'[class*="card"]:hover{transform:translateY(calc(-1 * var(--ep-lift,4px)))!important}';x+=a.buttonHover===false?'button:hover,.btn:hover,button:active,.btn:active{transform:none!important}':'button:hover,.btn:hover{transform:translateY(calc(-1 * var(--ep-lift,4px)))}button:active,.btn:active{transform:scale(.97)!important}';if(a.glow===false)x+='*::before,*::after,*{box-shadow:none!important;text-shadow:none!important}';if(a.navTransitions===false)x+='.nav-item,nav a{transition:none!important}';if(a.pageTransitions===false)x+='[class*="section"],.section-title,main>*,.animate-in{animation:none!important}';return x+RM;}var css=c;if(t.preset&&t.preset!=='official'){if(H.test(String(t.bg||'')))css+='body{background-color:'+t.bg+' !important;}';if(H.test(String(t.text||'')))css+='body{color:'+t.text+' !important;}';if(H.test(String(t.border||'')))css+='header,[class*="-card"],.glass-card{border-color:'+t.border+' !important;}';if(H.test(String(t.surface||'')))css+='header{background-color:'+t.surface+' !important;}';}css+=epThemeAnimCss(t.animations);var s=document.createElement('style');s.id='ep-user-theme';s.textContent=css;document.head.appendChild(s);}).catch(function(){});}catch(e){}})();</script><script>(function(){
 
   // Local Node/MySQL adapter (same shim as Home/Profile/Login/Product/index):
   // the Team page reads the signed-in user's real database record and the
@@ -686,8 +686,8 @@
                     <span id="principalProgressText">0 / 30 Active Direct</span>
                     <span id="principalProgressPercent">0%</span>
                 </div>
-                <div style="height:8px;background:#0A0A0A;border:1px solid rgba(212,175,55,0.2);border-radius:999px;overflow:hidden;">
-                    <div id="principalProgressBar" style="height:100%;width:0%;background:linear-gradient(45deg,#D4AF37,#F3E5AB,#D4AF37);transition:width .3s ease;"></div>
+                <div style="height:8px;background:#0A0A0A;border:1px solid rgba(var(--ep-primary-rgb, 212,175,55),0.2);border-radius:999px;overflow:hidden;">
+                    <div id="principalProgressBar" style="height:100%;width:0%;background:linear-gradient(45deg,var(--ep-primary, #D4AF37),var(--ep-secondary, #F3E5AB),var(--ep-primary, #D4AF37));transition:width .3s ease;"></div>
                 </div>
             </div>
         </div>
@@ -1502,8 +1502,8 @@
                 container.innerHTML = list.slice(0, 30).map(function(item) {
                     const title = String(item.title || item.type || 'Notification');
                     const message = String(item.message || item.body || '');
-                    return '<div style="padding:14px 0;border-bottom:1px solid rgba(212,175,55,0.15);">' +
-                        '<div style="color:#D4AF37;font-family:Cinzel,serif;font-size:13px;margin-bottom:5px;">' + escapeHtml(title) + '</div>' +
+                    return '<div style="padding:14px 0;border-bottom:1px solid rgba(var(--ep-primary-rgb, 212,175,55),0.15);">' +
+                        '<div style="color:var(--ep-primary, #D4AF37);font-family:Cinzel,serif;font-size:13px;margin-bottom:5px;">' + escapeHtml(title) + '</div>' +
                         '<div style="color:#E2E8F0;font-size:12px;line-height:1.5;">' + escapeHtml(message) + '</div>' +
                     '</div>';
                 }).join('');
@@ -1598,6 +1598,58 @@
       .catch(function(){});
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', load); else load();
+})();
+</script>
+<script>
+/* Founders sync (U044) — the SAME founder rows the Admin Panel manages.
+   The static cards below are the design fallback: if the API is unreachable
+   or returns nothing, the page stays exactly as built. When rows come back,
+   each card matched by anchor_id is updated in place (photos untouched),
+   hidden founders disappear, and newly added founders get a text card. */
+(function(){
+  var API=(window.EP_API_BASE||'http://localhost:3000')+'/api/founders';
+  function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+  function applyFounders(rows){
+    var section=document.querySelector('.founders-section');
+    if(!section||!rows.length) return;
+    var byAnchor={};
+    rows.forEach(function(f){ if(f.anchor_id) byAnchor[f.anchor_id]=f; });
+    // Update or hide each static card
+    var cards=section.querySelectorAll('.founder-card[id]');
+    var handled={};
+    cards.forEach(function(card){
+      var f=byAnchor[card.id];
+      if(!f){ card.style.display='none'; return; }
+      handled[f.anchor_id]=true;
+      card.style.display='';
+      var h4=card.querySelector('h4');
+      if(h4){
+        var local=h4.querySelector('.founder-local-name');
+        h4.textContent=f.name||'';
+        if(local&&f.local_name){ local.textContent=f.local_name; h4.appendChild(local); }
+      }
+      var flag=card.querySelector('.country-flag');
+      if(flag&&f.flag) flag.textContent=f.flag;
+      var meta=card.querySelector('.founder-meta p');
+      if(meta) meta.textContent=(f.country?f.country+' - ':'')+(f.role_title||'');
+    });
+    // Append cards for founders added later in the Admin Panel
+    rows.forEach(function(f){
+      if(!f.anchor_id||handled[f.anchor_id]) return;
+      var el=document.createElement('div');
+      el.className='founder-card';
+      el.innerHTML='<div class="founder-avatar" style="font-size:34px;display:flex;align-items:center;justify-content:center;">'+esc(f.flag||'★')+'</div>'+
+        '<div class="founder-info"><h4>'+esc(f.name)+'<span class="founder-local-name">'+esc(f.local_name)+'</span></h4>'+
+        '<div class="founder-meta"><span class="country-flag">'+esc(f.flag||'')+'</span><p>'+esc((f.country?f.country+' - ':'')+(f.role_title||''))+'</p></div></div>';
+      section.appendChild(el);
+    });
+  }
+  function load(){
+    fetch(API).then(function(r){return r.json();})
+      .then(function(d){ if(d&&Array.isArray(d.data)&&d.data.length) applyFounders(d.data); })
+      .catch(function(){});
+  }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',load); else load();
 })();
 </script>
 

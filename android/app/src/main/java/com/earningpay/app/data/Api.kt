@@ -22,7 +22,7 @@ class ApiException(val userMessage: String, val offline: Boolean = false, val st
  * route the website already uses — no new business logic lives in the app.
  */
 object Api {
-    const val DEFAULT_BASE_URL = "https://3000-igwkj7pc1u9wwjdrajyjm.e2b.app"
+    const val DEFAULT_BASE_URL = "https://earningpay.in"
     @Volatile
     var baseUrl: String = DEFAULT_BASE_URL
 

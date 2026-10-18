@@ -248,8 +248,12 @@ check(r.status === 200 && r.d.enabled === true, 'admin: spin enabled again', r.d
   check(svg.includes('₹25 Dhamaka') && svg.includes('Try Again'), 'wheel: segment labels rendered on the SVG');
   check(svg.includes('<text') && (svg.match(/rotate\(/g) || []).length >= 2,
     'wheel: labels placed/rotated per segment');
-  check(/border-left:12px solid transparent/.test(ov.innerHTML) && /border-top:20px solid #F3E5AB/.test(ov.innerHTML),
-    'wheel overlay: central pointer triangle present above the wheel');
+  // The pointer keeps the official cream either as a literal hex or through
+  // the new var(--ep-secondary, #F3E5AB) theming wrapper — both carry the
+  // exact same color in a real browser.
+  check(/border-left:12px solid transparent/.test(ov.innerHTML) && /border-top:20px solid (var\(--ep-secondary, #F3E5AB\)|#F3E5AB)/.test(ov.innerHTML),
+    'wheel overlay: central pointer triangle present above the wheel',
+    (ov.innerHTML.match(/border-top:20px solid [^;"]*/) || [])[0]);
   check(/width:58px;height:58px;border-radius:50%/.test(ov.innerHTML),
     'wheel overlay: central hub disc present');
   const btn = d.getElementById('ep-spin-wheel-btn');

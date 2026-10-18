@@ -205,6 +205,9 @@
                 <button onclick="updateWithdrawalStatus('rejected')" class="flex-1 bg-rose-600 hover:bg-rose-500 text-white font-bold py-3 rounded-xl text-sm transition shadow-lg shadow-rose-600/20">
                     Reject Request
                 </button>
+                <button onclick="epRupayxPayoutForCurrent()" class="flex-1 bg-cyan-600 hover:bg-cyan-500 text-white font-bold py-3 rounded-xl text-sm transition shadow-lg shadow-cyan-600/20">
+                    💸 Send RuPayX Payout
+                </button>
             </div>
 
             <button onclick="closeWithdrawalModal()" class="w-full bg-gray-800/80 hover:bg-gray-800 text-gray-300 font-bold py-2.5 rounded-xl transition text-sm">
@@ -489,17 +492,22 @@
                         </a>
                     </li>
                     <li>
+                        <a href="#" onclick="switchTab('founders')" class="flex items-center space-x-3 py-3 px-4 rounded-xl hover:bg-gray-800/60 text-gray-300 font-medium transition" id="nav-founders">
+                            <span>👥 Founders</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="#" onclick="switchTab('legal')" class="flex items-center space-x-3 py-3 px-4 rounded-xl hover:bg-gray-800/60 text-gray-300 font-medium transition" id="nav-legal">
+                            <span>⚖️ Legal &amp; Policies</span>
+                        </a>
+                    </li>
+                    <li>
                         <a href="#" onclick="switchTab('courses')" class="flex items-center space-x-3 py-3 px-4 rounded-xl hover:bg-gray-800/60 text-gray-300 font-medium transition" id="nav-courses">
                             <span>🎓 Course Emails</span>
                         </a>
                     </li>
 
                     <li class="admin-nav-section">Growth &amp; Engagement</li>
-                    <li>
-                        <a href="#" onclick="switchTab('premium')" class="flex items-center space-x-3 py-3 px-4 rounded-xl hover:bg-gray-800/60 text-gray-300 font-medium transition" id="nav-premium">
-                            <span>🎖️ Premium &amp; VIP</span>
-                        </a>
-                    </li>
                     <li>
                         <a href="#" onclick="switchTab('offers')" class="flex items-center space-x-3 py-3 px-4 rounded-xl hover:bg-gray-800/60 text-gray-300 font-medium transition" id="nav-offers">
                             <span>🏷️ Offers &amp; Promotions</span>
@@ -520,6 +528,11 @@
                     <li>
                         <a href="#" onclick="switchTab('system-controls')" class="flex items-center space-x-3 py-3 px-4 rounded-xl hover:bg-gray-800/60 text-gray-300 font-medium transition" id="nav-system-controls">
                             <span>🎛️ System Controls</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a href="#" onclick="switchTab('theme-studio')" class="flex items-center space-x-3 py-3 px-4 rounded-xl hover:bg-gray-800/60 text-gray-300 font-medium transition" id="nav-theme-studio">
+                            <span>🎨 Theme Studio</span>
                         </a>
                     </li>
                     <li>
@@ -586,8 +599,26 @@
                     </div>
                 </div>
 
+                <!-- Dashboard Customization (U073) — Main Admin chooses which
+                     widgets are visible; the layout is stored server-side. -->
+                <div class="glass-card p-5 rounded-2xl border border-amber-500/20">
+                    <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                        <div>
+                            <h3 class="text-sm font-black text-gold uppercase tracking-wider">Customize Dashboard</h3>
+                            <p class="text-gray-400 text-xs mt-1">Show or hide widgets — saved to your admin account.</p>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-3" id="dash-widget-toggles">
+                            <label class="flex items-center space-x-2 text-xs text-gray-300 font-semibold"><input type="checkbox" data-dash-toggle="stats" checked class="w-4 h-4 rounded"><span>Stats</span></label>
+                            <label class="flex items-center space-x-2 text-xs text-gray-300 font-semibold"><input type="checkbox" data-dash-toggle="rules" checked class="w-4 h-4 rounded"><span>Rules</span></label>
+                            <label class="flex items-center space-x-2 text-xs text-gray-300 font-semibold"><input type="checkbox" data-dash-toggle="top-referrer" checked class="w-4 h-4 rounded"><span>Top Referrer</span></label>
+                            <label class="flex items-center space-x-2 text-xs text-gray-300 font-semibold"><input type="checkbox" data-dash-toggle="fund-control" checked class="w-4 h-4 rounded"><span>Fund Control</span></label>
+                            <button type="button" onclick="saveDashboardPrefs()" class="bg-gold text-gray-950 px-4 py-2 rounded-xl font-extrabold text-xs">Save Layout</button>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- Stats Grid -->
-                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-6">
+                <div data-dash-widget="stats" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-6">
 
                     <div class="glass-card p-6 rounded-2xl border border-amber-500/20 relative overflow-hidden group hover:border-amber-500/50 transition">
                         <p class="text-gray-400 text-xs uppercase tracking-wider font-semibold">Total Users</p>
@@ -616,7 +647,7 @@
                 </div>
 
                 <!-- Agreed EarningPay Rules Monitor -->
-                <div class="glass-card p-6 rounded-2xl border border-amber-500/20">
+                <div data-dash-widget="rules" class="glass-card p-6 rounded-2xl border border-amber-500/20">
                     <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
                         <div>
                             <h3 class="text-lg font-black text-gold">Commission & Team Rules</h3>
@@ -633,7 +664,7 @@
                 </div>
 
                 <!-- Top Referrer Banner -->
-                <div class="glass-card p-6 rounded-2xl border border-amber-500/30 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+                <div data-dash-widget="top-referrer" class="glass-card p-6 rounded-2xl border border-amber-500/30 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
 
                     <div class="flex items-center space-x-4">
                         <div class="p-3 bg-amber-500/10 border border-amber-500/30 rounded-xl text-gold">
@@ -665,7 +696,7 @@
                 </div>
 
                 <!-- Manual Deposit & Balance Controls -->
-                <div class="glass-card p-8 rounded-2xl border border-amber-500/20 space-y-6">
+                <div data-dash-widget="fund-control" class="glass-card p-8 rounded-2xl border border-amber-500/20 space-y-6">
 
                     <div class="border-b border-gray-800/80 pb-4">
                         <h3 class="text-lg font-bold text-gold">
@@ -1026,60 +1057,6 @@
             </div>
 
             <!-- ================= GROWTH & ENGAGEMENT: PREMIUM / OFFERS / SPIN ================= -->
-            <div id="tab-premium" class="space-y-6 hidden max-w-6xl mx-auto">
-                <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-gray-800/80 pb-5">
-                    <div>
-                        <h2 class="text-3xl font-black tracking-tight text-white">Premium <span class="text-gold">& VIP</span></h2>
-                        <p class="text-gray-400 text-xs mt-1">Admin-managed membership plans. Main Admin grants or revokes access — every action is audit-logged (admin UID, target UID, timestamp).</p>
-                    </div>
-                    <button type="button" onclick="loadPremiumTab()" class="px-4 py-2.5 bg-gray-800 hover:bg-gray-700 text-gray-200 rounded-xl text-xs font-bold">↻ Refresh</button>
-                </div>
-                <div class="glass-card rounded-2xl border border-gray-800 p-5 space-y-3">
-                    <b class="text-sm text-white">Create / Update Plan</b>
-                    <input type="hidden" id="pp-id">
-                    <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-                        <input id="pp-name" placeholder="Plan name (e.g. Gold VIP)" class="px-3 py-2.5 bg-gray-900 border border-gray-800 rounded-xl text-white text-xs">
-                        <select id="pp-tier" class="px-3 py-2.5 bg-gray-900 border border-gray-800 rounded-xl text-white text-xs">
-                            <option value="premium">Premium</option><option value="gold">Gold</option><option value="platinum">Platinum</option><option value="vip">VIP</option>
-                        </select>
-                        <input id="pp-days" type="number" min="1" max="3650" value="30" placeholder="Duration (days)" class="px-3 py-2.5 bg-gray-900 border border-gray-800 rounded-xl text-white text-xs">
-                        <input id="pp-price-inr" type="number" min="0" placeholder="Display price INR ₹" class="px-3 py-2.5 bg-gray-900 border border-gray-800 rounded-xl text-white text-xs">
-                        <input id="pp-price-usdt" type="number" min="0" placeholder="Display price USDT $" class="px-3 py-2.5 bg-gray-900 border border-gray-800 rounded-xl text-white text-xs">
-                        <label class="flex items-center gap-2 text-xs text-gray-300"><input id="pp-active" type="checkbox" checked> Active (selectable by users)</label>
-                        <input id="pp-order" type="number" min="-10000" max="10000" value="0" placeholder="Display order (lower = first)" class="px-3 py-2.5 bg-gray-900 border border-gray-800 rounded-xl text-white text-xs">
-                    </div>
-                    <textarea id="pp-benefits" rows="2" placeholder="Benefits (shown to the user — one per line)" class="w-full px-3 py-2.5 bg-gray-900 border border-gray-800 rounded-xl text-white text-xs"></textarea>
-                    <div class="flex gap-2">
-                        <button onclick="savePremiumPlan()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold">Save Plan</button>
-                        <button onclick="clearPremiumPlan()" class="px-4 py-2 bg-gray-800 hover:bg-gray-700 text-gray-200 rounded-xl text-xs font-bold">New</button>
-                    </div>
-                </div>
-                <div class="glass-card rounded-2xl border border-gray-800 overflow-hidden">
-                    <div class="p-4 border-b border-gray-800"><b class="text-sm text-white">Plans</b></div>
-                    <div class="overflow-x-auto"><table class="w-full text-xs">
-                        <thead><tr class="text-left text-gray-400 border-b border-gray-800"><th class="p-3">ID</th><th class="p-3">Name</th><th class="p-3">Tier</th><th class="p-3">Price</th><th class="p-3">Duration</th><th class="p-3">Status</th><th class="p-3">Order</th><th class="p-3">Action</th></tr></thead>
-                        <tbody id="pp-table-body"><tr><td colspan="8" class="p-6 text-center text-gray-500">Loading plans…</td></tr></tbody>
-                    </table></div>
-                </div>
-                <div class="glass-card rounded-2xl border border-gray-800 p-5 space-y-3">
-                    <b class="text-sm text-white">Grant Membership to a User</b>
-                    <div class="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
-                        <input id="pg-uid" placeholder="User UID (e.g. U12345M)" class="px-3 py-2.5 bg-gray-900 border border-gray-800 rounded-xl text-white text-xs">
-                        <select id="pg-plan" class="px-3 py-2.5 bg-gray-900 border border-gray-800 rounded-xl text-white text-xs"><option value="">No active plans</option></select>
-                        <input id="pg-days" type="number" min="1" max="3650" placeholder="Days (blank = plan default)" class="px-3 py-2.5 bg-gray-900 border border-gray-800 rounded-xl text-white text-xs">
-                        <input id="pg-reason" maxlength="300" placeholder="Reason (audit note)" class="px-3 py-2.5 bg-gray-900 border border-gray-800 rounded-xl text-white text-xs">
-                    </div>
-                    <button onclick="grantPremium()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold">Grant Membership</button>
-                </div>
-                <div class="glass-card rounded-2xl border border-gray-800 overflow-hidden">
-                    <div class="p-4 border-b border-gray-800"><b class="text-sm text-white">Memberships</b></div>
-                    <div class="overflow-x-auto"><table class="w-full text-xs">
-                        <thead><tr class="text-left text-gray-400 border-b border-gray-800"><th class="p-3">User</th><th class="p-3">Plan</th><th class="p-3">Status</th><th class="p-3">Expires</th><th class="p-3">Granted by</th><th class="p-3">Action</th></tr></thead>
-                        <tbody id="pm-table-body"><tr><td colspan="6" class="p-6 text-center text-gray-500">Loading memberships…</td></tr></tbody>
-                    </table></div>
-                </div>
-            </div>
-
             <div id="tab-offers" class="space-y-6 hidden max-w-6xl mx-auto">
                 <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-gray-800/80 pb-5">
                     <div>
@@ -1132,6 +1109,22 @@
                     </div>
                 </div>
                 <div class="glass-card rounded-2xl border border-gray-800 p-5 space-y-3">
+                    <b class="text-sm text-white">Planned 5-Spin Sequence</b>
+                    <p class="text-[11px] text-gray-400">Owner control: set the exact slot the server must award for each of the next five spins (platform-wide). Leave a step on “— Random —” for the normal weighted pick. A disabled slot is rejected. After the planned steps are consumed the wheel returns to weighted-random. Saved changes reset the consumed counter.</p>
+                    <div class="grid grid-cols-2 md:grid-cols-5 gap-3 text-xs">
+                        <label class="block text-gray-400">Spin 1<select id="sp-plan-0" class="mt-1 w-full px-2 py-2 bg-gray-900 border border-gray-800 rounded-lg text-white text-xs"></select></label>
+                        <label class="block text-gray-400">Spin 2<select id="sp-plan-1" class="mt-1 w-full px-2 py-2 bg-gray-900 border border-gray-800 rounded-lg text-white text-xs"></select></label>
+                        <label class="block text-gray-400">Spin 3<select id="sp-plan-2" class="mt-1 w-full px-2 py-2 bg-gray-900 border border-gray-800 rounded-lg text-white text-xs"></select></label>
+                        <label class="block text-gray-400">Spin 4<select id="sp-plan-3" class="mt-1 w-full px-2 py-2 bg-gray-900 border border-gray-800 rounded-lg text-white text-xs"></select></label>
+                        <label class="block text-gray-400">Spin 5<select id="sp-plan-4" class="mt-1 w-full px-2 py-2 bg-gray-900 border border-gray-800 rounded-lg text-white text-xs"></select></label>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <button onclick="saveSpinPlan()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold">Save Sequence</button>
+                        <button onclick="clearSpinPlan()" class="px-4 py-2 bg-gray-800 hover:bg-gray-700 text-gray-200 rounded-xl text-xs font-bold">Clear (random only)</button>
+                        <span id="sp-plan-state" class="text-[11px] text-gray-500"></span>
+                    </div>
+                </div>
+                <div class="glass-card rounded-2xl border border-gray-800 p-5 space-y-3">
                     <b class="text-sm text-white">Wheel Segments</b>
                     <input type="hidden" id="sg-id">
                     <div class="grid grid-cols-1 md:grid-cols-6 gap-3 text-xs">
@@ -1150,8 +1143,8 @@
                 <div class="glass-card rounded-2xl border border-gray-800 overflow-hidden">
                     <div class="p-4 border-b border-gray-800"><b class="text-sm text-white">Recent Spins</b></div>
                     <div class="overflow-x-auto"><table class="w-full text-xs">
-                        <thead><tr class="text-left text-gray-400 border-b border-gray-800"><th class="p-3">User</th><th class="p-3">Day</th><th class="p-3">Segment</th><th class="p-3">Prize</th><th class="p-3">Balance after</th><th class="p-3">When</th></tr></thead>
-                        <tbody id="sh-table-body"><tr><td colspan="6" class="p-6 text-center text-gray-500">Loading spin history…</td></tr></tbody>
+                        <thead><tr class="text-left text-gray-400 border-b border-gray-800"><th class="p-3">User</th><th class="p-3">Day</th><th class="p-3">Segment</th><th class="p-3">Prize</th><th class="p-3">Balance after</th><th class="p-3">Source</th><th class="p-3">When</th></tr></thead>
+                        <tbody id="sh-table-body"><tr><td colspan="7" class="p-6 text-center text-gray-500">Loading spin history…</td></tr></tbody>
                     </table></div>
                 </div>
             </div>
@@ -1204,6 +1197,27 @@
                     <h2 class="text-3xl font-black tracking-tight text-white">System <span class="text-gold">Controls</span></h2>
                     <p class="text-gray-400 text-xs mt-1">Main Admin only — owner-level switches enforced on the server. Sab toggles default OFF.</p>
                 </div>
+                <div class="glass-card rounded-2xl border border-amber-500/20 p-5 shadow-2xl" id="brand-theme-card">
+                    <h3 class="text-lg font-black text-white mb-2">Theme &amp; Appearance</h3>
+                    <p class="text-xs text-gray-400">Brand colors — database me save hote hain aur Admin Panel + website pages par live apply hote hain. Sirf #RRGGBB hex values accept hote hain; invalid values save nahi hote. Reset ke baad official EarningPay palette wapas aa jata hai.</p>
+                    <div class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-4 mt-4">
+                        <div><label class="block text-gray-300 text-xs font-semibold uppercase tracking-wider mb-1.5" for="bt-primary">Website Primary</label>
+                            <input id="bt-primary" type="color" value="#D4AF37" class="w-full h-11 bg-gray-900 border border-gray-800 rounded-xl cursor-pointer"></div>
+                        <div><label class="block text-gray-300 text-xs font-semibold uppercase tracking-wider mb-1.5" for="bt-secondary">Website Secondary</label>
+                            <input id="bt-secondary" type="color" value="#F3E5AB" class="w-full h-11 bg-gray-900 border border-gray-800 rounded-xl cursor-pointer"></div>
+                        <div><label class="block text-gray-300 text-xs font-semibold uppercase tracking-wider mb-1.5" for="bt-tertiary">Website Accent</label>
+                            <input id="bt-tertiary" type="color" value="#996515" class="w-full h-11 bg-gray-900 border border-gray-800 rounded-xl cursor-pointer"></div>
+                        <div><label class="block text-gray-300 text-xs font-semibold uppercase tracking-wider mb-1.5" for="bt-panelAccent">Panel Accent</label>
+                            <input id="bt-panelAccent" type="color" value="#2196FF" class="w-full h-11 bg-gray-900 border border-gray-800 rounded-xl cursor-pointer"></div>
+                        <div><label class="block text-gray-300 text-xs font-semibold uppercase tracking-wider mb-1.5" for="bt-panelHighlight">Panel Highlight</label>
+                            <input id="bt-panelHighlight" type="color" value="#A855F7" class="w-full h-11 bg-gray-900 border border-gray-800 rounded-xl cursor-pointer"></div>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-3 mt-4">
+                        <button type="button" onclick="epSaveBrandTheme()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold">Save Theme</button>
+                        <button type="button" onclick="epResetBrandTheme()" class="px-4 py-2 bg-gray-800 hover:bg-gray-700 text-gray-200 rounded-xl text-xs font-bold">Reset to Brand Defaults</button>
+                        <span id="bt-status" class="text-[11px] text-gray-500">Loading theme…</span>
+                    </div>
+                </div>
                 <div class="glass-card rounded-2xl border border-amber-500/20 p-5 shadow-2xl">
                     <div id="sc-toggles" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
                 </div>
@@ -1211,6 +1225,11 @@
                     <h3 class="text-lg font-black text-white mb-2">INR Gateway (RuPayX)</h3>
                     <p id="sc-rupayx" class="text-xs text-gray-400">Loading…</p>
                     <p id="sc-rupayx-state" class="text-[11px] text-gray-500 mt-1"></p>
+                    <div class="flex flex-wrap items-center gap-2 mt-3">
+                        <span id="rx-mode-badge" class="px-3 py-1.5 rounded-lg text-[11px] font-black uppercase tracking-wider bg-gray-800 text-gray-300 border border-gray-700">MODE: …</span>
+                        <button id="rx-test-btn" onclick="epTestRupayx()" class="px-3.5 py-1.5 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 rounded-lg text-[11px] font-bold transition">Test Connection (read-only)</button>
+                        <span id="rx-test-result" class="text-[11px] text-gray-500"></span>
+                    </div>
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
                         <div>
                             <label class="block text-gray-300 text-xs font-semibold uppercase tracking-wider mb-1.5">API Base URL</label>
@@ -1227,6 +1246,70 @@
                     </label>
                     <div class="flex justify-end mt-4">
                         <button onclick="epSaveRupayx()" class="px-6 py-2.5 bg-gold hover:bg-amber-600 text-gray-950 rounded-xl text-xs font-extrabold transition shadow-md">Save Gateway Settings</button>
+                    </div>
+                </div>
+            </div>
+
+            <div id="tab-theme-studio" class="space-y-6 hidden max-w-7xl mx-auto">
+                <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-gray-800/80 pb-5">
+                    <div>
+                        <h2 class="text-3xl font-black tracking-tight text-white">Theme <span class="text-gold">Studio</span></h2>
+                        <p class="text-gray-400 text-xs mt-1">Complete design systems — preview aur compare karo, phir Apply karo. Sirf Apply live website badalta hai; Preview sirf yahan dikhaata hai. Sab settings database me save hoti hain (server restart ke baad bhi). Reset = official EarningPay palette.</p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button type="button" onclick="epLoadThemeStudio()" class="px-4 py-2.5 bg-gray-800 hover:bg-gray-700 text-gray-200 rounded-xl text-xs font-bold">↻ Refresh</button>
+                        <button type="button" onclick="epStudioReset()" class="px-4 py-2.5 bg-rose-600/10 hover:bg-rose-600/20 text-rose-300 border border-rose-500/30 rounded-xl text-xs font-bold">↺ Reset Theme</button>
+                    </div>
+                </div>
+
+                <div class="glass-card rounded-2xl border border-amber-500/20 p-4 shadow-2xl flex flex-wrap items-center justify-between gap-3" id="ts-status-card">
+                    <div class="text-xs text-gray-300">Active theme: <b id="ts-active-name" class="text-white">…</b> <span id="ts-active-badge" class="ml-2 px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] font-black uppercase"></span></div>
+                    <div class="flex items-center gap-2">
+                        <span id="ts-compare-count" class="text-[11px] text-gray-500">Compare: 0/3</span>
+                        <button type="button" onclick="epStudioCompareOpen()" id="ts-compare-btn" class="px-4 py-2 bg-gray-800 hover:bg-gray-700 text-gray-200 rounded-xl text-xs font-bold disabled:opacity-40" disabled>Compare Selected</button>
+                    </div>
+                </div>
+                <div id="ts-status" class="text-[11px] text-gray-500"></div>
+
+                <div id="ts-gallery" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5"></div>
+
+                <div class="glass-card rounded-2xl border border-amber-500/20 p-5 shadow-2xl" id="ts-custom-card">
+                    <h3 class="text-lg font-black text-white mb-1">Custom Palette</h3>
+                    <p class="text-xs text-gray-400 mb-4">Kisi bhi preset ko tweak karke save kar sakte ho (custom theme). Sirf #RRGGBB values accept hoti hain — invalid values server reject karta hai.</p>
+                    <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4" id="ts-custom-grid"></div>
+                    <div class="flex flex-wrap items-center gap-3 mt-4">
+                        <button type="button" onclick="epStudioSaveCustom()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold">Save Custom Palette</button>
+                        <span id="ts-custom-status" class="text-[11px] text-gray-500"></span>
+                    </div>
+                </div>
+
+                <div class="glass-card rounded-2xl border border-amber-500/20 p-5 shadow-2xl" id="ts-anim-card">
+                    <h3 class="text-lg font-black text-white mb-1">Animation Settings</h3>
+                    <p class="text-xs text-gray-400 mb-4">Website + Admin Panel dono par apply hote hain. Reduced-motion users ke liye OS preference hamesha respect hoti hai. Intensity = micro-interaction speed; Global OFF = sab transitions/animations band.</p>
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                        <label class="flex items-center gap-2 text-xs text-gray-300 cursor-pointer"><input id="ts-anim-enabled" type="checkbox" class="w-4 h-4"> Enable animations</label>
+                        <label class="flex items-center gap-2 text-xs text-gray-300 cursor-pointer"><input id="ts-anim-cardHover" type="checkbox" class="w-4 h-4"> Card hover effects</label>
+                        <label class="flex items-center gap-2 text-xs text-gray-300 cursor-pointer"><input id="ts-anim-buttonHover" type="checkbox" class="w-4 h-4"> Button hover &amp; click effects</label>
+                        <label class="flex items-center gap-2 text-xs text-gray-300 cursor-pointer"><input id="ts-anim-pageTransitions" type="checkbox" class="w-4 h-4"> Page transition effects</label>
+                        <label class="flex items-center gap-2 text-xs text-gray-300 cursor-pointer"><input id="ts-anim-glow" type="checkbox" class="w-4 h-4"> Gradient &amp; glow effects</label>
+                        <label class="flex items-center gap-2 text-xs text-gray-300 cursor-pointer"><input id="ts-anim-navTransitions" type="checkbox" class="w-4 h-4"> Navigation &amp; tab transitions</label>
+                        <div><label class="block text-gray-300 text-xs font-semibold uppercase tracking-wider mb-1.5" for="ts-anim-intensity">Intensity</label>
+                            <select id="ts-anim-intensity" class="w-full px-3.5 py-2.5 bg-gray-900 border border-gray-800 rounded-xl text-white text-xs"><option value="subtle">Subtle</option><option value="balanced">Balanced</option><option value="dynamic">Dynamic</option></select></div>
+                        <div><label class="block text-gray-300 text-xs font-semibold uppercase tracking-wider mb-1.5" for="ts-anim-speed">Speed</label>
+                            <select id="ts-anim-speed" class="w-full px-3.5 py-2.5 bg-gray-900 border border-gray-800 rounded-xl text-white text-xs"><option value="slow">Slow</option><option value="normal">Normal</option><option value="fast">Fast</option></select></div>
+                    </div>
+                    <div class="mt-4 p-4 rounded-xl bg-gray-900/60 border border-gray-800" id="ts-anim-preview-box">
+                        <div class="text-[11px] text-gray-500 mb-2">Live preview sample (hover karo — par yeh abhi sirf panel par sample hai; Save karne par website + panel par real apply hoga):</div>
+                        <div id="ts-anim-sample" class="p-4 rounded-xl bg-gray-950/80 border border-amber-500/20 transition cursor-pointer" style="transition-property:transform,box-shadow;">
+                            <div class="text-white text-sm font-bold">₹12,450.00</div>
+                            <div class="text-[11px] text-gray-400">Total Balance · hover me lift + glow</div>
+                        </div>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-3 mt-4">
+                        <button type="button" onclick="epStudioSaveAnimations()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold">Save Animation Settings</button>
+                        <button type="button" onclick="epStudioPreviewAnimations()" class="px-4 py-2 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 rounded-xl text-xs font-bold">Preview on Panel</button>
+                        <button type="button" onclick="epStudioCancelAnimPreview()" class="px-4 py-2 bg-gray-800 hover:bg-gray-700 text-gray-200 rounded-xl text-xs font-bold">Cancel Preview</button>
+                        <span id="ts-anim-status" class="text-[11px] text-gray-500"></span>
                     </div>
                 </div>
             </div>
@@ -1563,6 +1646,13 @@
                     </p>
                 </div>
 
+                <div class="flex flex-wrap items-center gap-2 mt-4" id="withdrawal-filters">
+                    <button data-wfilter="pending" onclick="setWithdrawalFilter('pending')" class="px-4 py-2 rounded-xl text-xs font-black transition bg-amber-500 text-gray-950 shadow-md">Pending</button>
+                    <button data-wfilter="approved" onclick="setWithdrawalFilter('approved')" class="px-4 py-2 rounded-xl text-xs font-bold transition bg-gray-900/60 text-emerald-300 border border-gray-800 hover:border-emerald-500/40">Approved</button>
+                    <button data-wfilter="rejected" onclick="setWithdrawalFilter('rejected')" class="px-4 py-2 rounded-xl text-xs font-bold transition bg-gray-900/60 text-rose-300 border border-gray-800 hover:border-rose-500/40">Rejected / Failed</button>
+                    <button data-wfilter="all" onclick="setWithdrawalFilter('all')" class="px-4 py-2 rounded-xl text-xs font-bold transition bg-gray-900/60 text-gray-300 border border-gray-800 hover:border-amber-500/40">All</button>
+                </div>
+
                 <div class="glass-card rounded-2xl border border-amber-500/20 overflow-hidden shadow-2xl">
 
                     <div class="overflow-x-auto">
@@ -1575,13 +1665,14 @@
                                     <th class="p-4">User ID</th>
                                     <th class="p-4">Amount</th>
                                     <th class="p-4">Method Type</th>
+                                    <th class="p-4">Status</th>
                                     <th class="p-4">Action</th>
                                 </tr>
                             </thead>
 
                             <tbody id="withdrawals-table-body" class="text-sm divide-y divide-gray-800/60">
                                 <tr>
-                                    <td colspan="5" class="p-8 text-center text-gray-500 font-medium">
+                                    <td colspan="6" class="p-8 text-center text-gray-500 font-medium">
                                         No withdrawal requests found.
                                     </td>
                                 </tr>
@@ -1663,6 +1754,160 @@
                         <div class="flex items-center justify-between gap-3 flex-wrap mt-5">
                             <span id="support-settings-status" class="text-xs text-gray-500">Loading existing support settings…</span>
                             <button type="button" onclick="saveSupportSettings()" class="bg-gold text-gray-950 px-6 py-3 rounded-xl font-extrabold text-sm">Save Support Settings</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- SUPPORT TICKET QUEUE (U046) — users open tickets from the
+                     website/app; any active admin role replies here. -->
+                <div class="glass-card rounded-2xl border border-amber-500/20 overflow-hidden shadow-2xl">
+                    <div class="p-6 border-b border-gray-800/80 flex items-center justify-between gap-3 flex-wrap">
+                        <div>
+                            <h3 class="text-xl font-bold text-gold">Support Ticket Queue</h3>
+                            <p class="text-gray-400 text-xs mt-1">Tickets submitted by users — reply and set the status (open / pending / resolved / closed).</p>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <select id="support-ticket-filter" class="px-3 py-2 bg-gray-900/90 border border-gray-800 rounded-xl text-white text-xs">
+                                <option value="">All tickets</option>
+                                <option value="open">Open</option>
+                                <option value="pending">Pending</option>
+                                <option value="resolved">Resolved</option>
+                                <option value="closed">Closed</option>
+                            </select>
+                            <button type="button" onclick="loadSupportTickets()" class="px-3 py-2 bg-gray-800 hover:bg-gray-700 text-gray-200 rounded-lg text-xs font-bold">↻ Refresh</button>
+                        </div>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-sm min-w-[1000px]">
+                            <thead>
+                                <tr class="text-gray-400 text-[11px] uppercase tracking-wider border-b border-gray-800">
+                                    <th class="text-left py-3 px-3">Ticket</th>
+                                    <th class="text-left py-3 px-3">User</th>
+                                    <th class="text-left py-3 px-3">Category</th>
+                                    <th class="text-left py-3 px-3">Subject / Message</th>
+                                    <th class="text-left py-3 px-3">Status</th>
+                                    <th class="text-left py-3 px-3">Reply</th>
+                                </tr>
+                            </thead>
+                            <tbody id="support-tickets-body">
+                                <tr><td colspan="6" class="text-center py-8 text-gray-500 italic">Loading tickets…</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Founders Tab (U044) — manages the SAME six founders the Team page displays -->
+            <div id="tab-founders" class="space-y-6 hidden max-w-5xl mx-auto">
+                <div class="border-b border-gray-800/80 pb-5">
+                    <h2 class="text-3xl font-black tracking-tight text-white">
+                        Founder <span class="text-gold">Management</span>
+                    </h2>
+                    <p class="text-gray-400 text-xs mt-1">The same founders the website Team page shows — edit names, roles, order and visibility. Photos stay in the page's own artwork.</p>
+                </div>
+
+                <div class="glass-card rounded-2xl border border-amber-500/20 overflow-hidden shadow-2xl">
+                    <div class="p-6 border-b border-gray-800/80 flex items-center justify-between gap-3 flex-wrap">
+                        <h3 class="text-xl font-bold text-gold">Founders &amp; Leadership</h3>
+                        <button type="button" onclick="loadFoundersTab()" class="px-3 py-2 bg-gray-800 hover:bg-gray-700 text-gray-200 rounded-lg text-xs font-bold">↻ Refresh</button>
+                    </div>
+                    <div class="p-6 space-y-4 border-b border-gray-800/80">
+                        <input type="hidden" id="founder-edit-id">
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                            <div>
+                                <label class="block text-gray-400 text-xs uppercase tracking-wider font-semibold mb-2">Name *</label>
+                                <input id="founder-name" type="text" class="w-full px-4 py-3 bg-gray-900/90 border border-gray-800 rounded-xl text-white text-sm" placeholder="e.g. Kenji Sato">
+                            </div>
+                            <div>
+                                <label class="block text-gray-400 text-xs uppercase tracking-wider font-semibold mb-2">Local Name</label>
+                                <input id="founder-local" type="text" class="w-full px-4 py-3 bg-gray-900/90 border border-gray-800 rounded-xl text-white text-sm" placeholder="Native-script name">
+                            </div>
+                            <div>
+                                <label class="block text-gray-400 text-xs uppercase tracking-wider font-semibold mb-2">Role</label>
+                                <input id="founder-role" type="text" class="w-full px-4 py-3 bg-gray-900/90 border border-gray-800 rounded-xl text-white text-sm" placeholder="Co-Founder &amp; CEO">
+                            </div>
+                            <div>
+                                <label class="block text-gray-400 text-xs uppercase tracking-wider font-semibold mb-2">Country / City</label>
+                                <input id="founder-country" type="text" class="w-full px-4 py-3 bg-gray-900/90 border border-gray-800 rounded-xl text-white text-sm" placeholder="Japan">
+                            </div>
+                            <div>
+                                <label class="block text-gray-400 text-xs uppercase tracking-wider font-semibold mb-2">Flag Emoji</label>
+                                <input id="founder-flag" type="text" class="w-full px-4 py-3 bg-gray-900/90 border border-gray-800 rounded-xl text-white text-sm" placeholder="🇯🇵">
+                            </div>
+                            <div>
+                                <label class="block text-gray-400 text-xs uppercase tracking-wider font-semibold mb-2">Sort Order</label>
+                                <input id="founder-sort" type="number" min="0" max="999" class="w-full px-4 py-3 bg-gray-900/90 border border-gray-800 rounded-xl text-white text-sm" placeholder="0">
+                            </div>
+                        </div>
+                        <div class="flex items-center justify-between gap-3 flex-wrap">
+                            <label class="flex items-center space-x-2 text-xs text-gray-300 font-semibold">
+                                <input id="founder-active" type="checkbox" checked class="w-4 h-4 rounded">
+                                <span>Visible on the website</span>
+                            </label>
+                            <div class="flex items-center gap-2">
+                                <button type="button" onclick="resetFounderForm()" class="px-4 py-2.5 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded-xl text-xs font-bold">Clear</button>
+                                <button type="button" onclick="saveFounder()" class="bg-gold text-gray-950 px-6 py-2.5 rounded-xl font-extrabold text-sm">Save Founder</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-sm min-w-[860px]">
+                            <thead>
+                                <tr class="text-gray-400 text-[11px] uppercase tracking-wider border-b border-gray-800">
+                                    <th class="text-left py-3 px-3">#</th>
+                                    <th class="text-left py-3 px-3">Name</th>
+                                    <th class="text-left py-3 px-3">Local Name</th>
+                                    <th class="text-left py-3 px-3">Role</th>
+                                    <th class="text-left py-3 px-3">Country</th>
+                                    <th class="text-left py-3 px-3">Visible</th>
+                                    <th class="text-left py-3 px-3">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="founders-table-body">
+                                <tr><td colspan="7" class="text-center py-8 text-gray-500 italic">Loading founders…</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Legal & Policies Tab (U055) — owner-editable legal documents -->
+            <div id="tab-legal" class="space-y-6 hidden max-w-5xl mx-auto">
+                <div class="border-b border-gray-800/80 pb-5">
+                    <h2 class="text-3xl font-black tracking-tight text-white">
+                        Legal <span class="text-gold">&amp; Policies</span>
+                    </h2>
+                    <p class="text-gray-400 text-xs mt-1">Terms, privacy, refund and disclaimer content served to the website and app from the same database.</p>
+                </div>
+
+                <div class="glass-card rounded-2xl border border-amber-500/20 overflow-hidden shadow-2xl">
+                    <div class="p-6 border-b border-gray-800/80 flex items-center justify-between gap-3 flex-wrap">
+                        <div>
+                            <h3 class="text-xl font-bold text-gold" id="legal-doc-title">Document</h3>
+                            <p class="text-gray-400 text-xs mt-1">Select a document, edit its content and save. Changes are audit-logged.</p>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <select id="legal-doc-select" onchange="selectLegalDoc(this.value)" class="px-3 py-2 bg-gray-900/90 border border-gray-800 rounded-xl text-white text-xs">
+                                <option value="terms">Terms &amp; Conditions</option>
+                                <option value="privacy">Privacy Policy</option>
+                                <option value="refund">Refund &amp; Settlement Policy</option>
+                                <option value="disclaimer">Risk Disclaimer</option>
+                            </select>
+                            <button type="button" onclick="loadLegalTab()" class="px-3 py-2 bg-gray-800 hover:bg-gray-700 text-gray-200 rounded-lg text-xs font-bold">↻ Reload</button>
+                        </div>
+                    </div>
+                    <div class="p-6 space-y-4">
+                        <div>
+                            <label class="block text-gray-400 text-xs uppercase tracking-wider font-semibold mb-2">Title</label>
+                            <input id="legal-doc-heading" type="text" class="w-full px-4 py-3 bg-gray-900/90 border border-gray-800 rounded-xl text-white text-sm" placeholder="Document title">
+                        </div>
+                        <div>
+                            <label class="block text-gray-400 text-xs uppercase tracking-wider font-semibold mb-2">Content</label>
+                            <textarea id="legal-doc-body" rows="16" class="w-full px-4 py-3 bg-gray-900/90 border border-gray-800 rounded-xl text-white text-sm font-mono" placeholder="Document content…"></textarea>
+                        </div>
+                        <div class="flex items-center justify-between gap-3 flex-wrap">
+                            <span id="legal-doc-status" class="text-xs text-gray-500">Loading document…</span>
+                            <button type="button" onclick="saveLegalDoc()" class="bg-gold text-gray-950 px-6 py-3 rounded-xl font-extrabold text-sm">Save Document</button>
                         </div>
                     </div>
                 </div>
@@ -1843,7 +2088,7 @@
          * login gate alone can never authorize a backend action.
          * ============================================================
          */
-        window.EP_API_BASE = window.EP_API_BASE || (function(){ try { var s = localStorage.getItem("ep_api_base"); if (s && /^https?:\/\//.test(s)) return s.replace(/\/+$/, ""); } catch (e) {} if (!/^https?:$/.test(location.protocol)) return "http://localhost:3000"; var h = location.hostname; if (h === "localhost" || h === "127.0.0.1" || /^\d{1,3}(\.\d{1,3}){3}$/.test(h)) return location.origin; return "https://3000-igwkj7pc1u9wwjdrajyjm.e2b.app"; })();
+        window.EP_API_BASE = window.EP_API_BASE || (function(){ try { var s = localStorage.getItem("ep_api_base"); if (s && /^https?:\/\//.test(s)) return s.replace(/\/+$/, ""); } catch (e) {} if (!/^https?:$/.test(location.protocol)) return "http://localhost:3000"; var h = location.hostname; if (h === "localhost" || h === "127.0.0.1" || /^\d{1,3}(\.\d{1,3}){3}$/.test(h)) return location.origin; return location.origin; })();
         const EP_API = String(window.EP_API_BASE).replace(/\/+$/, '');
         function epSessionToken() {
             try {
@@ -2112,12 +2357,40 @@
 
         function getWithdrawalAmount(user) {
 
-            return Number(
-                user.total_withdrawal ??
-                user.withdrawal ??
-                user.totalWithdrawal ??
-                0
-            ) || 0;
+            // AUTHORITATIVE SOURCE: the withdrawal rows themselves.
+            // The old lookup read user.total_withdrawal / user.withdrawal /
+            // user.totalWithdrawal — none of which exist in the users table
+            // (the real columns are total_withdrawals/totalWithdrawals and
+            // they are only maintained at platform level), so this cell
+            // always rendered ₹0 even for a real withdrawal (the "₹60 shows
+            // zero" defect). Only COMPLETED withdrawals count — a pending or
+            // rejected request is not money the user has actually withdrawn.
+            const uid = String(user.uid || user.custom_uid || user.id || '').trim();
+            const COMPLETED = ['approved','completed','complete','processed','paid','success','successful','sent','done'];
+            const rows = (Array.isArray(globalWithdrawalsCache) ? globalWithdrawalsCache : [])
+                .filter(r => COMPLETED.includes(String(r.status || '').toLowerCase()))
+                .filter(r => uid && [r.uid, r.user_id].some(v => String(v || '').trim() === uid));
+            if (!rows.length) {
+                // No completed rows for this user (or cache not loaded yet):
+                // fall back to whatever mirror columns exist, never inventing a value.
+                return String(Number(
+                    user.total_withdrawals ??
+                    user.totalWithdrawals ??
+                    user.total_withdrawal ??
+                    user.withdrawal ??
+                    user.totalWithdrawal ??
+                    0
+                ) || 0);
+            }
+            const inr = rows
+                .filter(r => String(r.currency || r.currency_type || 'INR').toUpperCase() !== 'USDT')
+                .reduce((s, r) => s + Number(r.amount || 0), 0);
+            const usdt = rows
+                .filter(r => String(r.currency || r.currency_type || '').toUpperCase() === 'USDT')
+                .reduce((s, r) => s + Number(r.amount || 0), 0);
+            return usdt
+                ? `${inr.toFixed(0)} + $${usdt.toFixed(2)} USDT`
+                : inr.toFixed(0);
         }
 
 
@@ -2299,10 +2572,13 @@
                 const data = payload.data || {};
 
                 // USERS
+                // NOTE: the users table is rendered AFTER the withdrawals
+                // cache below — its Withdrawals column is computed from the
+                // withdrawal rows, so rendering it here (before those rows
+                // exist) always showed ₹0 / stale values.
                 globalUsersCache = Array.isArray(data.users)
                     ? data.users.map((u, i) => ({ id: String(u.id ?? u.uid ?? i), ...u }))
                     : [];
-                renderUsersTable(globalUsersCache);
 
                 // DEPOSITS / PAYMENTS / PROCESSED PAYMENTS
                 const depositRows = [];
@@ -2328,6 +2604,9 @@
                     : [];
                 globalWithdrawalsCache.sort((a,b) => Number(b.created_at ?? b.createdAt ?? b.timestamp ?? 0) - Number(a.created_at ?? a.createdAt ?? a.timestamp ?? 0));
                 renderWithdrawals(globalWithdrawalsCache);
+                // Users depend on the withdrawal rows above (the Withdrawals
+                // column), so the table is rendered here — not before them.
+                renderUsersTable(globalUsersCache);
 
                 // AGENT DATA
                 const agentMap = new Map();
@@ -2867,6 +3146,7 @@
         ];
         let epSystemOptions = [];
         window.loadSystemControls = async function() {
+            window.epLoadBrandTheme && window.epLoadBrandTheme();
             try {
                 const payload = await epFetch('/api/admin/all-data', { cache: 'no-store' });
                 epSystemOptions = (payload && payload.data && payload.data.payment_options) || [];
@@ -2893,6 +3173,434 @@
                 : 'Row missing — server boot par seed hota hai.';            window.epLoadRupayxSettings();
         };
 
+        // ---------------------------------------------------------------------
+        // BRAND THEME controls — colors live in the brand_theme table (Main
+        // Admin only, enforced server-side). Loaded on panel startup so a
+        // refresh keeps the saved look; input[type=color] + a hex re-check keep
+        // invalid values out before they ever reach the API.
+        window.epApplyBrandTheme = function (t) {
+            if (!t) return;
+            var H = /^#[0-9a-f]{6}$/i;
+            var css = ':root{';
+            if (H.test(String(t.primary || ''))) css += '--ep-primary:' + t.primary + ';';
+            if (H.test(String(t.primaryRgb || ''))) css += '--ep-primary-rgb:' + t.primaryRgb + ';';
+            if (H.test(String(t.secondary || ''))) css += '--ep-secondary:' + t.secondary + ';';
+            if (H.test(String(t.tertiary || ''))) css += '--ep-tertiary:' + t.tertiary + ';';
+            if (H.test(String(t.panelAccent || ''))) css += '--ep-blue-bright:' + t.panelAccent + ';';
+            if (H.test(String(t.panelHighlight || ''))) css += '--ep-purple-accent:' + t.panelHighlight + ';';
+            // Full Theme Studio palette → Admin Panel design tokens (panel copy
+            // of the same map the website-page loaders apply). Applied ONLY when
+            // a Studio preset/custom theme is actually active — with the official
+            // default configuration the panel keeps its built-in navy design
+            // tokens, so Reset restores the exact pre-Theme-Studio look.
+            if (t.preset && t.preset !== 'official') {
+                var PMap = [['bg','--ep-bg'],['surface','--ep-navy'],['card','--ep-card'],['border','--ep-border'],['primary','--ep-blue'],['tertiary','--ep-purple'],['text','--ep-white'],['textSoft','--ep-text-2'],['textMuted','--ep-text-3'],['success','--ep-green'],['error','--ep-red'],['warning','--ep-amber']];
+                for (var pi = 0; pi < PMap.length; pi++) { var pv = t[PMap[pi][0]]; if (H.test(String(pv || ''))) css += PMap[pi][1] + ':' + pv + ';'; }
+                if (H.test(String(t.border || ''))) css += '--ep-border-dark:' + t.border + ';';
+            }
+            css += '}';
+            if (css === ':root{}') return;
+            var s = document.getElementById('ep-theme-override');
+            if (!s) { s = document.createElement('style'); s.id = 'ep-theme-override'; document.head.appendChild(s); }
+            s.textContent = css;
+            // Animation settings (Theme Studio): panel copy — website pages get
+            // the equivalent rules from their own /api/brand-theme loader.
+            var as = document.getElementById('ep-anim-override');
+            if (!as) { as = document.createElement('style'); as.id = 'ep-anim-override'; document.head.appendChild(as); }
+            as.textContent = window.epAnimCss ? window.epAnimCss(t.animations || {}) : '';
+        };
+        window.epLoadBrandTheme = async function () {
+            var st = document.getElementById('bt-status');
+            try {
+                var d = await epFetch('/api/brand-theme', { cache: 'no-store' });
+                var t = (d && d.data) || {};
+                window.epApplyBrandTheme(t);
+                var set = function (id, v) { var el = document.getElementById(id); if (el && /^#[0-9a-f]{6}$/i.test(String(v || ''))) el.value = v; };
+                set('bt-primary', t.primary); set('bt-secondary', t.secondary); set('bt-tertiary', t.tertiary);
+                set('bt-panelAccent', t.panelAccent); set('bt-panelHighlight', t.panelHighlight);
+                if (st) st.textContent = (t.updatedAt ? '✓ Saved theme loaded · ' + new Date(t.updatedAt).toLocaleString() : 'Brand defaults active (never customized)');
+            } catch (e) {
+                if (st) st.textContent = 'Theme load failed: ' + ((e && e.message) || e) + ' — official brand defaults stay active.';
+            }
+        };
+        window.epSaveBrandTheme = async function () {
+            if (!window.epIsMainAdmin()) { alert('Yeh action sirf Main Admin ke li hai. (Main Admin only.)'); return; }
+            var pairs = [['primary', 'bt-primary'], ['secondary', 'bt-secondary'], ['tertiary', 'bt-tertiary'], ['panelAccent', 'bt-panelAccent'], ['panelHighlight', 'bt-panelHighlight']];
+            var body = {};
+            pairs.forEach(function (p) {
+                var el = document.getElementById(p[1]);
+                var v = el ? String(el.value || '') : '';
+                if (/^#[0-9a-f]{6}$/i.test(v)) body[p[0]] = v;
+            });
+            if (!Object.keys(body).length) { alert('No valid #RRGGBB colors selected.'); return; }
+            if (!confirm('Save this theme? Website + Admin Panel will use these colors immediately.')) return;
+            var st = document.getElementById('bt-status');
+            if (st) st.textContent = 'Saving…';
+            try {
+                var d = await epFetch('/api/admin/brand-theme/save', { method: 'POST', body: JSON.stringify(body) });
+                window.epApplyBrandTheme((d && d.data) || d || {});
+                if (st) st.textContent = '✓ Theme saved and applied (validation: hex only).';
+                alert('Theme saved and applied.');
+            } catch (e) {
+                if (st) st.textContent = 'Save failed: ' + ((e && e.message) || e);
+                alert('Save failed: ' + ((e && e.message) || e));
+            }
+        };
+        window.epResetBrandTheme = async function () {
+            if (!window.epIsMainAdmin()) { alert('Yeh action sirf Main Admin ke li hai. (Main Admin only.)'); return; }
+            if (!confirm('Reset theme to the official EarningPay brand defaults?')) return;
+            var st = document.getElementById('bt-status');
+            if (st) st.textContent = 'Resetting…';
+            try {
+                var d = await epFetch('/api/admin/brand-theme/reset', { method: 'POST' });
+                window.epApplyBrandTheme((d && d.data) || d || {});
+                var set = function (id, v) { var el = document.getElementById(id); if (el && v) el.value = v; };
+                var t = (d && d.data) || {};
+                set('bt-primary', t.primary); set('bt-secondary', t.secondary); set('bt-tertiary', t.tertiary);
+                set('bt-panelAccent', t.panelAccent); set('bt-panelHighlight', t.panelHighlight);
+                if (st) st.textContent = '✓ Reset to brand defaults.';
+            } catch (e) {
+                if (st) st.textContent = 'Reset failed: ' + ((e && e.message) || e);
+                alert('Reset failed: ' + ((e && e.message) || e));
+            }
+        };
+
+        // ---------------------------------------------------------------------
+        // THEME STUDIO — 6 complete design systems: booklet-style gallery,
+        // realistic in-panel preview, side-by-side compare (max 3), confirmed
+        // Apply/Reset, a full custom palette and animation settings.
+        // Preview/Compare render LOCALLY ONLY — nothing reaches the database
+        // until Apply/Save posts to the Main-Admin-only brand-theme API.
+        // ---------------------------------------------------------------------
+        const EP_TS_COLOR_KEYS = ['bg', 'surface', 'card', 'primary', 'secondary', 'tertiary', 'gradientFrom', 'gradientTo', 'text', 'textSoft', 'textMuted', 'border', 'success', 'warning', 'error', 'glow', 'panelAccent', 'panelHighlight'];
+        const EP_TS_COLOR_LABELS = { bg: 'Page Background', surface: 'Surface / Panel', card: 'Cards & Panels', primary: 'Primary Action', secondary: 'Secondary Action', tertiary: 'Accent', gradientFrom: 'Gradient Start', gradientTo: 'Gradient End', text: 'Headings / Body', textSoft: 'Soft Text', textMuted: 'Muted Text', border: 'Borders', success: 'Success', warning: 'Warning', error: 'Error', glow: 'Glow', panelAccent: 'Panel Accent', panelHighlight: 'Panel Highlight' };
+        const EP_HEX = /^#[0-9a-f]{6}$/i;
+        window.__epStudio = { view: null, compare: [] };
+        const epTsEsc = s => escapeHtmlValue(String(s == null ? '' : s));
+        const epTsOn = h => { const n = parseInt(String(h).slice(1), 16); return (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) > 150 ? '#0B1020' : '#FFFFFF'; };
+        function epTsName(id, presets) {
+            if (id === 'official') return 'Official EarningPay';
+            if (!id || id === 'custom') return 'Custom Palette';
+            const p = (presets || []).find(x => String(x.id) === String(id));
+            return p ? p.name : String(id);
+        }
+        function epTsSwatches(colors) {
+            const keys = ['bg', 'surface', 'card', 'primary', 'secondary', 'tertiary', 'gradientFrom', 'gradientTo', 'text', 'textSoft', 'textMuted', 'border', 'success', 'warning', 'error', 'glow'];
+            return '<div class="flex flex-wrap gap-1.5">' + keys.filter(k => EP_HEX.test(String(colors[k] || ''))).map(k =>
+                '<span title="' + epTsEsc(EP_TS_COLOR_LABELS[k] || k) + ' ' + epTsEsc(colors[k]) + '" class="inline-flex items-center gap-1 px-1.5 py-1 rounded-md border border-white/10 bg-black/40 text-[9px] text-gray-400 font-mono"><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:' + colors[k] + '"></span>' + colors[k] + '</span>').join('') + '</div>';
+        }
+        function epTsMiniPreview(c) {
+            const g = (k, d) => EP_HEX.test(String(c[k] || '')) ? c[k] : d;
+            const bg = g('bg', '#0A0A0A'), surf = g('surface', '#121212'), card = g('card', '#191919');
+            const pri = g('primary', '#D4AF37'), sec = g('secondary', '#F3E5AB'), ter = g('tertiary', '#996515');
+            const txt = g('text', '#E2E8F0'), mut = g('textMuted', '#8C8C8C'), bord = g('border', '#2A2417');
+            const ok = g('success', '#28A745'), warn = g('warning', '#F59E0B'), err = g('error', '#DC3545');
+            const onPri = epTsOn(pri);
+            const chip = (label, col) => '<span style="display:inline-block;padding:2px 7px;border-radius:999px;font-size:9px;font-weight:800;background:' + col + '22;color:' + col + ';border:1px solid ' + col + '55">' + label + '</span>';
+            return '' +
+                '<div style="background:' + bg + ';border:1px solid ' + bord + ';border-radius:14px;overflow:hidden;font-size:11px;line-height:1.4">' +
+                  '<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;background:' + surf + ';border-bottom:1px solid ' + bord + '">' +
+                    '<span style="font-weight:900;letter-spacing:.08em;color:' + pri + '">EARNINGPAY</span>' +
+                    '<span style="display:flex;gap:9px;font-size:10px;color:' + mut + '"><b style="color:' + pri + '">Home</b><span>Team</span><span>Wallet</span></span>' +
+                  '</div>' +
+                  '<div style="padding:10px">' +
+                    '<div style="background:' + card + ';border:1px solid ' + bord + ';border-radius:10px;padding:9px 10px">' +
+                      '<div style="font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:' + mut + '">Total Balance</div>' +
+                      '<div style="font-size:17px;font-weight:900;color:' + txt + ';margin-top:2px">₹12,450.00</div>' +
+                      '<div style="display:flex;gap:6px;margin-top:8px">' +
+                        '<span style="flex:1;text-align:center;padding:6px 8px;border-radius:8px;font-weight:800;font-size:10px;background:linear-gradient(135deg,' + pri + ',' + ter + ');color:' + onPri + '">+ Add Funds</span>' +
+                        '<span style="flex:1;text-align:center;padding:6px 8px;border-radius:8px;font-weight:800;font-size:10px;border:1px solid ' + sec + ';color:' + sec + '">Withdraw</span>' +
+                      '</div>' +
+                    '</div>' +
+                    '<div style="display:flex;gap:5px;margin-top:8px;flex-wrap:wrap">' + chip('Success', ok) + chip('Pending', warn) + chip('Failed', err) + '</div>' +
+                    '<div style="margin-top:8px;background:' + surf + ';border:1px solid ' + bord + ';border-radius:8px;padding:7px 9px;color:' + mut + ';font-size:10px">UPI ID <b style="color:' + txt + '">name@upi</b></div>' +
+                    '<div style="display:flex;justify-content:space-between;margin-top:8px;color:' + mut + ';font-size:10px"><span>Referral bonus</span><b style="color:' + ok + '">+₹250.00</b></div>' +
+                    '<div style="display:flex;justify-content:space-between;margin-top:4px;color:' + mut + ';font-size:10px"><span>Withdrawal</span><b style="color:' + err + '">-₹1,200.00</b></div>' +
+                  '</div>' +
+                '</div>';
+        }
+        function epTsCard(p, view) {
+            const c = p.colors || {};
+            const active = String(view.preset || '') === p.id;
+            const inCompare = window.__epStudio.compare.indexOf(p.id) !== -1;
+            return `
+            <div class="glass-card rounded-2xl p-4 border border-amber-500/20 ${active ? 'ring-2 ring-emerald-500/70' : ''}">
+                <div class="flex items-start justify-between gap-2">
+                    <div>
+                        <div class="text-white font-black text-lg leading-tight">${epTsEsc(p.name)}</div>
+                        <div class="text-[11px] text-gray-400 leading-snug mt-0.5">${epTsEsc(p.description || '')}</div>
+                    </div>
+                    ${active ? '<span class="px-2 py-1 rounded-md bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-[10px] font-black uppercase shrink-0">Active</span>' : ''}
+                </div>
+                <div class="mt-3">${epTsMiniPreview(c)}</div>
+                <div class="mt-3">${epTsSwatches(c)}</div>
+                <label class="flex items-center gap-2 mt-3 text-[11px] text-gray-400 cursor-pointer"><input type="checkbox" ${inCompare ? 'checked' : ''} onchange="epStudioToggleCompare('${p.id}', this.checked)"> Compare</label>
+                <div class="flex gap-2 mt-3">
+                    <button type="button" onclick="epStudioPreview('${p.id}')" class="flex-1 px-3 py-2 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 rounded-xl text-xs font-bold">Preview</button>
+                    <button type="button" onclick="epStudioApply('${p.id}')" class="flex-1 px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold">${active ? 'Re-apply' : 'Apply Theme'}</button>
+                </div>
+            </div>`;
+        }
+        function epTsModal(id) {
+            let m = document.getElementById(id);
+            if (!m) {
+                m = document.createElement('div');
+                m.id = id;
+                m.className = 'fixed inset-0 bg-black/85 z-50 hidden backdrop-blur-md p-3 sm:p-5 overflow-y-auto';
+                m.innerHTML = '<div class="glass-card mx-auto mt-6 rounded-2xl border border-amber-500/25 p-5" style="max-width:1000px">' +
+                    '<div class="flex items-center justify-between gap-3 border-b border-gray-800 pb-3">' +
+                    '<h3 class="text-lg sm:text-xl font-bold text-white" data-ts-title></h3>' +
+                    '<button type="button" class="text-gray-400 hover:text-white text-2xl leading-none" data-ts-close>&times;</button></div>' +
+                    '<div class="mt-4" data-ts-body></div></div>';
+                document.body.appendChild(m);
+                m.querySelector('[data-ts-close]').onclick = () => m.classList.add('hidden');
+                m.addEventListener('click', e => { if (e.target === m) m.classList.add('hidden'); });
+            }
+            return m;
+        }
+        window.epStudioPreview = function (id) {
+            const t = window.__epStudio.view || {};
+            const p = (t.presets || []).find(x => x.id === String(id));
+            if (!p) { alert('Theme preset not found.'); return; }
+            const m = epTsModal('ts-preview-modal');
+            m.querySelector('[data-ts-title]').textContent = 'Preview — ' + p.name + ' (live website is UNCHANGED until you Apply)';
+            m.querySelector('[data-ts-body]').innerHTML = `
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                    <div>${epTsMiniPreview(p.colors)}</div>
+                    <div class="space-y-3 text-xs text-gray-400">
+                        <div class="text-white font-black text-base">${epTsEsc(p.name)}</div>
+                        <p class="text-gray-400">${epTsEsc(p.description || '')}</p>
+                        <div>${epTsSwatches(p.colors)}</div>
+                        <div class="p-3 rounded-xl bg-black/40 border border-amber-500/20 leading-relaxed">
+                            ⚠️ Sirf preview — live website par sirf <b class="text-white">Apply Theme</b> click karne par apply hoga (confirm step ke saath).
+                        </div>
+                        <div class="flex gap-2">
+                            <button type="button" onclick="epStudioApply('${p.id}')" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold">Apply this theme</button>
+                            <button type="button" onclick="document.getElementById('ts-preview-modal').classList.add('hidden')" class="px-4 py-2 bg-gray-800 hover:bg-gray-700 text-gray-200 rounded-xl text-xs font-bold">Close</button>
+                        </div>
+                    </div>
+                </div>`;
+            m.classList.remove('hidden');
+        };
+        window.epStudioToggleCompare = function (id, on) {
+            const list = window.__epStudio.compare;
+            const i = list.indexOf(String(id));
+            if (on) {
+                if (i === -1) {
+                    if (list.length >= 3) {
+                        alert('Compare me sirf 3 themes tak support karta hai — pehle ek checkbox hatao.');
+                        if (typeof window.epLoadThemeStudio === 'function') window.epLoadThemeStudio();
+                        return;
+                    }
+                    list.push(String(id));
+                }
+            } else if (i !== -1) list.splice(i, 1);
+            const cnt = document.getElementById('ts-compare-count');
+            if (cnt) cnt.textContent = 'Compare: ' + list.length + '/3';
+            const btn = document.getElementById('ts-compare-btn');
+            if (btn) btn.disabled = list.length < 2;
+        };
+        window.epStudioCompareOpen = function () {
+            const t = window.__epStudio.view || {};
+            const list = window.__epStudio.compare.map(id => (t.presets || []).find(p => p.id === id)).filter(Boolean);
+            if (list.length < 2) { alert('Compare ke liye kam se kam 2 themes select karo (cards par checkbox).'); return; }
+            const m = epTsModal('ts-compare-modal');
+            m.querySelector('[data-ts-title]').textContent = 'Compare Themes — side by side (' + list.length + ')';
+            m.querySelector('[data-ts-body]').innerHTML = '<div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">' + list.map(p => `
+                <div class="p-3 rounded-xl border border-amber-500/20" style="background:rgba(0,0,0,.4)">
+                    <div class="flex items-center justify-between gap-2 mb-2">
+                        <b class="text-white text-sm">${epTsEsc(p.name)}</b>
+                        ${String(t.preset) === p.id ? '<span class="text-[9px] font-black uppercase text-emerald-300">Active</span>' : ''}
+                    </div>
+                    ${epTsMiniPreview(p.colors)}
+                    <div class="mt-2">${epTsSwatches(p.colors)}</div>
+                    <div class="flex gap-2 mt-3">
+                        <button type="button" onclick="epStudioApply('${p.id}')" class="flex-1 px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[11px] font-bold">Apply this theme</button>
+                        <button type="button" onclick="epStudioPreview('${p.id}')" class="px-3 py-2 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 rounded-lg text-[11px] font-bold">Preview</button>
+                    </div>
+                </div>`).join('') + '</div>';
+            m.classList.remove('hidden');
+        };
+        window.epStudioApply = async function (id) {
+            if (!window.epIsMainAdmin()) { alert('Yeh action sirf Main Admin ke li hai. (Main Admin only.)'); return; }
+            const t = window.__epStudio.view || {};
+            const name = epTsName(id, t.presets);
+            if (!confirm('Apply "' + name + '" theme to the LIVE website + Admin Panel?\n\nYeh database me save hoga aur refresh/login/server-restart ke baad bhi rahega.')) return;
+            const st = document.getElementById('ts-status');
+            if (st) st.textContent = 'Applying ' + name + '…';
+            try {
+                const d = await epFetch('/api/admin/brand-theme/save', { method: 'POST', body: JSON.stringify({ preset: id }) });
+                window.epApplyBrandTheme((d && d.data) || {});
+                await window.epLoadThemeStudio();
+                const st2 = document.getElementById('ts-status');
+                if (st2) st2.textContent = '✓ "' + name + '" applied + saved to database.';
+                const cmp = epTsModal('ts-compare-modal'); cmp.classList.add('hidden');
+                const prv = epTsModal('ts-preview-modal'); prv.classList.add('hidden');
+                alert('Theme "' + name + '" applied to the live website and saved.');
+            } catch (e) {
+                if (st) st.textContent = 'Apply failed: ' + ((e && e.message) || e);
+                alert('Apply failed: ' + ((e && e.message) || e));
+            }
+        };
+        window.epStudioReset = async function () {
+            if (!window.epIsMainAdmin()) { alert('Yeh action sirf Main Admin ke li hai. (Main Admin only.)'); return; }
+            if (!confirm('Reset theme to the OFFICIAL EarningPay palette (default)?\n\nSaved preset/custom colors + animation settings official defaults par aa jayenge.')) return;
+            const st = document.getElementById('ts-status');
+            if (st) st.textContent = 'Resetting…';
+            try {
+                const d = await epFetch('/api/admin/brand-theme/reset', { method: 'POST' });
+                const view = (d && d.data) || {};
+                window.epApplyBrandTheme(view);
+                window.__epStudio.view = view;
+                window.__epStudio.compare = [];
+                await window.epLoadThemeStudio();
+                window.epLoadBrandTheme();
+                const st2 = document.getElementById('ts-status');
+                if (st2) st2.textContent = '✓ Reset to official EarningPay palette.';
+                alert('Theme reset to the official EarningPay palette.');
+            } catch (e) {
+                if (st) st.textContent = 'Reset failed: ' + ((e && e.message) || e);
+                alert('Reset failed: ' + ((e && e.message) || e));
+            }
+        };
+        window.epStudioSaveCustom = async function () {
+            if (!window.epIsMainAdmin()) { alert('Yeh action sirf Main Admin ke li hai. (Main Admin only.)'); return; }
+            const colors = {};
+            for (const k of EP_TS_COLOR_KEYS) {
+                const el = document.getElementById('ts-color-' + k);
+                const v = el ? String(el.value || '') : '';
+                if (EP_HEX.test(v)) colors[k] = v.toLowerCase();
+            }
+            if (!Object.keys(colors).length) { alert('Koi valid #RRGGBB color selected nahi hai.'); return; }
+            if (!confirm('Save this custom palette (' + Object.keys(colors).length + ' colors) to the LIVE website?')) return;
+            const s = document.getElementById('ts-custom-status');
+            if (s) s.textContent = 'Saving…';
+            try {
+                const d = await epFetch('/api/admin/brand-theme/save', { method: 'POST', body: JSON.stringify({ colors }) });
+                window.epApplyBrandTheme((d && d.data) || {});
+                await window.epLoadThemeStudio();
+                const s2 = document.getElementById('ts-custom-status');
+                if (s2) s2.textContent = '✓ Custom palette saved + applied.';
+                alert('Custom palette saved and applied.');
+            } catch (e) {
+                if (s) s.textContent = 'Save failed: ' + ((e && e.message) || e);
+                alert('Save failed: ' + ((e && e.message) || e));
+            }
+        };
+        function epTsAnimFromForm() {
+            const a = {};
+            const bools = ['enabled', 'cardHover', 'buttonHover', 'pageTransitions', 'glow', 'navTransitions'];
+            for (const k of bools) { const el = document.getElementById('ts-anim-' + k); a[k] = el ? !!el.checked : true; }
+            const inten = document.getElementById('ts-anim-intensity');
+            const speed = document.getElementById('ts-anim-speed');
+            a.intensity = inten && ['subtle', 'balanced', 'dynamic'].indexOf(inten.value) !== -1 ? inten.value : 'balanced';
+            a.speed = speed && ['slow', 'normal', 'fast'].indexOf(speed.value) !== -1 ? speed.value : 'normal';
+            return a;
+        }
+        window.epStudioPreviewAnimations = function () {
+            const a = epTsAnimFromForm();
+            const el = document.getElementById('ep-anim-override');
+            if (!el) return;
+            el.textContent = window.epAnimCss(a);
+            const s = document.getElementById('ts-anim-status');
+            if (s) s.textContent = '⏳ Preview active on THIS panel only — Save karne par website + panel par apply hoga.';
+        };
+        window.epStudioCancelAnimPreview = function () {
+            const t = window.__epStudio.view || {};
+            const el = document.getElementById('ep-anim-override');
+            if (el) el.textContent = window.epAnimCss(t.animations || {});
+            const s = document.getElementById('ts-anim-status');
+            if (s) s.textContent = 'Preview cancelled — saved settings restored.';
+        };
+        window.epStudioSaveAnimations = async function () {
+            if (!window.epIsMainAdmin()) { alert('Yeh action sirf Main Admin ke li hai. (Main Admin only.)'); return; }
+            const a = epTsAnimFromForm();
+            if (!confirm('Save animation settings? Website + Admin Panel dono par apply honge (reduced-motion users ke liye OS preference hamesha respect hoti rahegi).')) return;
+            const s = document.getElementById('ts-anim-status');
+            if (s) s.textContent = 'Saving…';
+            try {
+                const d = await epFetch('/api/admin/brand-theme/save', { method: 'POST', body: JSON.stringify({ animations: a }) });
+                const view = (d && d.data) || {};
+                window.epApplyBrandTheme(view);
+                window.__epStudio.view = view;
+                const s2 = document.getElementById('ts-anim-status');
+                if (s2) s2.textContent = '✓ Animation settings saved + applied.';
+                alert('Animation settings saved and applied.');
+            } catch (e) {
+                if (s) s.textContent = 'Save failed: ' + ((e && e.message) || e);
+                alert('Save failed: ' + ((e && e.message) || e));
+            }
+        };
+        function epTsFillCustom(t) {
+            const grid = document.getElementById('ts-custom-grid');
+            if (!grid) return;
+            grid.innerHTML = EP_TS_COLOR_KEYS.map(k => {
+                const v = EP_HEX.test(String(t[k] || '')) ? String(t[k]) : '#000000';
+                return '<div><label class="block text-gray-300 text-[10px] font-semibold uppercase tracking-wider mb-1.5" for="ts-color-' + k + '">' + epTsEsc(EP_TS_COLOR_LABELS[k] || k) + '</label>' +
+                    '<input id="ts-color-' + k + '" type="color" value="' + v + '" class="w-full h-9 bg-gray-900 border border-gray-800 rounded-lg cursor-pointer"></div>';
+            }).join('');
+        }
+        function epTsFillAnim(a) {
+            a = a || {};
+            const set = (id, on) => { const el = document.getElementById(id); if (el) el.checked = on !== false; };
+            set('ts-anim-enabled', a.enabled); set('ts-anim-cardHover', a.cardHover); set('ts-anim-buttonHover', a.buttonHover);
+            set('ts-anim-pageTransitions', a.pageTransitions); set('ts-anim-glow', a.glow); set('ts-anim-navTransitions', a.navTransitions);
+            const inten = document.getElementById('ts-anim-intensity');
+            if (inten) inten.value = ['subtle', 'balanced', 'dynamic'].indexOf(String(a.intensity)) !== -1 ? a.intensity : 'balanced';
+            const speed = document.getElementById('ts-anim-speed');
+            if (speed) speed.value = ['slow', 'normal', 'fast'].indexOf(String(a.speed)) !== -1 ? a.speed : 'normal';
+        }
+        window.epLoadThemeStudio = async function () {
+            const st = document.getElementById('ts-status');
+            if (st) st.textContent = 'Loading theme gallery…';
+            try {
+                const d = await epFetch('/api/brand-theme', { cache: 'no-store' });
+                const t = (d && d.data) || {};
+                window.__epStudio.view = t;
+                window.__epStudio.compare = (window.__epStudio.compare || []).filter(id => (t.presets || []).some(p => p.id === id));
+                const name = epTsName(t.preset, t.presets);
+                const an = document.getElementById('ts-active-name');
+                if (an) an.textContent = name;
+                const badge = document.getElementById('ts-active-badge');
+                if (badge) badge.textContent = t.preset === 'official' ? 'Default' : (String(t.preset || '').indexOf('official') === 0 ? 'Official' : 'Live');
+                const g = document.getElementById('ts-gallery');
+                if (g) g.innerHTML = (t.presets || []).map(p => epTsCard(p, t)).join('');
+                epTsFillCustom(t);
+                epTsFillAnim(t.animations || {});
+                const cnt = document.getElementById('ts-compare-count');
+                if (cnt) cnt.textContent = 'Compare: ' + window.__epStudio.compare.length + '/3';
+                const btn = document.getElementById('ts-compare-btn');
+                if (btn) btn.disabled = window.__epStudio.compare.length < 2;
+                if (st) st.textContent = '✓ ' + ((t.presets || []).length) + ' complete themes loaded' + (t.updatedAt ? ' · last saved ' + new Date(t.updatedAt).toLocaleString() : ' · official defaults active') + '.';
+            } catch (e) {
+                if (st) st.textContent = 'Theme Studio load failed: ' + ((e && e.message) || e);
+            }
+        };
+        // Animation settings → CSS (identical generator is inlined in every
+        // website page's /api/brand-theme loader). Reduced-motion is always
+        // respected; tweaks are limited to transform/shadow/color/opacity so
+        // no layout animation can happen.
+        window.epAnimCss = function (a) {
+            a = a || {};
+            const RM = '@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:.001s!important;animation-delay:0s!important;transition-duration:.001s!important;transition-delay:0s!important}}';
+            if (a.enabled === false) {
+                return '*,*::before,*::after{animation-duration:.001s!important;animation-delay:0s!important;transition-duration:.001s!important;transition-delay:0s!important}' + RM;
+            }
+            const dur = a.speed === 'slow' ? '.55s' : a.speed === 'fast' ? '.15s' : '.3s';
+            const lift = a.intensity === 'subtle' ? '2px' : a.intensity === 'dynamic' ? '7px' : '4px';
+            const sh = a.intensity === 'subtle' ? '.12' : a.intensity === 'dynamic' ? '.34' : '.2';
+            let css = ':root{--ep-anim-dur:' + dur + ';--ep-lift:' + lift + ';--ep-shadow-a:' + sh + ';}';
+            css += 'button,a,.btn,.nav-item,input,select,textarea,summary,[class*="card"],[class*="btn"],#ts-anim-sample{transition-property:transform,box-shadow,background-color,border-color,color,opacity!important;transition-duration:var(--ep-anim-dur,.3s)!important;transition-timing-function:ease!important}';
+            if (a.cardHover === false) css += '[class*="card"]:hover,#ts-anim-sample:hover{transform:none!important}';
+            else css += '[class*="card"]:hover,#ts-anim-sample:hover{transform:translateY(calc(-1 * var(--ep-lift,4px)))!important}';
+            if (a.buttonHover === false) css += 'button:hover,.btn:hover,button:active,.btn:active{transform:none!important}';
+            else css += 'button:hover,.btn:hover{transform:translateY(calc(-1 * var(--ep-lift,4px)))}button:active,.btn:active{transform:scale(.97)!important}';
+            if (a.glow === false) css += '*::before,*::after,*{box-shadow:none!important;text-shadow:none!important}';
+            if (a.navTransitions === false) css += '.nav-item,nav a,#admin-nav-scroll a{transition:none!important}';
+            if (a.pageTransitions === false) css += '[class*="section"],.section-title,main>*,.animate-in{animation:none!important}';
+            return css + RM;
+        };
+
         // RuPayX gateway credentials: the token is WRITE-ONLY — the server
         // never returns it, and it is enforced server-side on every call.
         window.epLoadRupayxSettings = async function() {
@@ -2902,11 +3610,24 @@
                 const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
                 set('rx-base-url', d.baseUrl || 'https://rupayex.net/api');
                 const live = document.getElementById('rx-live');
-                if (live) live.checked = !!d.liveEnabled;
+                if (live) { live.checked = !!d.liveEnabled; live.dataset.wasLive = d.liveEnabled ? '1' : ''; }
                 const tok = document.getElementById('rx-token');
                 if (tok) tok.value = '';
                 const st = document.getElementById('sc-rupayx-state');
                 if (st) st.textContent = (d.apiTokenSet ? 'Token: SAVED (hidden)' : 'Token: NOT SET') + ' · ' + (d.liveEnabled ? 'LIVE ON' : 'LIVE OFF') + (d.mock ? ' · mock endpoint' : '');
+                // Explicit Demo/Live mode badge — the mode is ENFORCED on the
+                // server (live calls are refused unless live mode is ON and a
+                // token is saved), this badge only displays the real state.
+                const badge = document.getElementById('rx-mode-badge');
+                if (badge) {
+                    if (d.liveEnabled && d.apiTokenSet) {
+                        badge.textContent = 'MODE: LIVE — real money may move';
+                        badge.className = 'px-3 py-1.5 rounded-lg text-[11px] font-black uppercase tracking-wider bg-emerald-500/15 text-emerald-300 border border-emerald-500/40';
+                    } else {
+                        badge.textContent = 'MODE: DEMO — no live gateway calls';
+                        badge.className = 'px-3 py-1.5 rounded-lg text-[11px] font-black uppercase tracking-wider bg-amber-500/15 text-amber-300 border border-amber-500/40';
+                    }
+                }
             } catch (e) {
                 /* Never leave a permanent spinner: surface the failure. */
                 const st = document.getElementById('sc-rupayx-state');
@@ -2921,7 +3642,11 @@
                 liveEnabled: !!document.getElementById('rx-live')?.checked
             };
             if (token) body.apiToken = token;
-            if (!confirm('Save RuPayX gateway settings? The API token is stored server-side only.')) return;
+            // Deliberate, explicit confirmation before leaving Demo mode:
+            // switching to LIVE means real customer money can move.
+            if (body.liveEnabled && !document.getElementById('rx-live')?.dataset.wasLive) {
+                if (!confirm('⚠️ Switch RuPayX gateway to LIVE mode?\n\nIn LIVE mode deposits and payouts go to the REAL RuPayX merchant account and REAL money can move. Continue?')) return;
+            } else if (!confirm('Save RuPayX gateway settings? The API token is stored server-side only.')) return;
             try {
                 await epFetch('/api/admin/rupayx/settings', { method: 'POST', body: JSON.stringify(body) });
                 const tok = document.getElementById('rx-token');
@@ -2930,6 +3655,23 @@
                 alert('RuPayX settings saved.');
             } catch (e) {
                 alert('Save failed: ' + ((e && e.message) || e));
+            }
+        };
+
+        // Read-only connectivity check: calls the owner-supplied
+        // wallet-balance endpoint through the backend (no order, no payout,
+        // no money movement). The token stays on the server — only the
+        // result or the provider error is shown here.
+        window.epTestRupayx = async function() {
+            if (!window.epIsMainAdmin()) { alert('Yeh action sirf Main Admin ke li hai. (Main Admin only.)'); return; }
+            const out = document.getElementById('rx-test-result');
+            if (out) out.textContent = 'Testing…';
+            try {
+                const payload = await epFetch('/api/admin/rupayx/wallet-balance', { cache: 'no-store' });
+                const d = (payload && payload.data) || payload || {};
+                if (out) out.textContent = '✅ Connected — balance: ' + (d.currency === 'USDT' ? '$' : '₹') + Number(d.balance || 0).toFixed(2) + ' ' + (d.currency || 'INR');
+            } catch (e) {
+                if (out) out.textContent = '❌ ' + ((e && e.message) || e);
             }
         };
 
@@ -3587,7 +4329,45 @@
          * ============================================================
          * WITHDRAWALS
          * ============================================================
-         */
+         */        // ---------------------------------------------------------------------------
+        // WITHDRAWALS LIST — pending by default, decided rows move out of it.
+        // The section is titled "Pending user payout requests awaiting
+        // verification", so the DEFAULT view and the dashboard stat count
+        // pending rows only. Approved / rejected / failed requests keep their
+        // own status view instead of lingering as "Pending" (the reported
+        // "approved withdrawal still shows as pending" defect).
+        // ---------------------------------------------------------------------------
+        let globalWithdrawalFilter = 'pending';
+        const WITHDRAWAL_COMPLETED = ['approved','completed','complete','processed','paid','success','successful','sent','done'];
+        const WITHDRAWAL_REJECTED = ['rejected','failed','cancelled','canceled'];
+        function withdrawalIsPending(req) {
+            const st = String(req.status || 'pending').toLowerCase();
+            return st === 'pending' || st === 'processing';
+        }
+        function withdrawalMatchesFilter(req) {
+            const st = String(req.status || 'pending').toLowerCase();
+            if (globalWithdrawalFilter === 'all') return true;
+            if (globalWithdrawalFilter === 'approved') return WITHDRAWAL_COMPLETED.includes(st);
+            if (globalWithdrawalFilter === 'rejected') return WITHDRAWAL_REJECTED.includes(st);
+            return withdrawalIsPending(req);
+        }
+        function withdrawalStatusBadge(st) {
+            const s = String(st || 'pending').toLowerCase() || 'pending';
+            if (WITHDRAWAL_COMPLETED.includes(s)) return '<span class="px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">' + s + '</span>';
+            if (WITHDRAWAL_REJECTED.includes(s)) return '<span class="px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider bg-rose-500/15 text-rose-300 border border-rose-500/30">' + s + '</span>';
+            if (s === 'processing') return '<span class="px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">' + s + '</span>';
+            return '<span class="px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider bg-amber-500/15 text-amber-300 border border-amber-500/30">' + s + '</span>';
+        }
+        window.setWithdrawalFilter = function(f) {
+            globalWithdrawalFilter = ['pending','approved','rejected','all'].includes(f) ? f : 'pending';
+            document.querySelectorAll('#withdrawal-filters button').forEach(btn => {
+                const on = btn.getAttribute('data-wfilter') === globalWithdrawalFilter;
+                btn.className = on
+                    ? 'px-4 py-2 rounded-xl text-xs font-black transition bg-amber-500 text-gray-950 shadow-md'
+                    : 'px-4 py-2 rounded-xl text-xs font-bold transition bg-gray-900/60 text-gray-300 border border-gray-800 hover:border-amber-500/40';
+            });
+            renderWithdrawals(globalWithdrawalsCache || []);
+        };
 
         function renderWithdrawals(withdrawalsData) {
 
@@ -3601,23 +4381,27 @@
                     'stat-withdrawals'
                 );
 
+            // "Pending Withdrawals" counts PENDING requests only — approving,
+            // rejecting, failing or cancelling a request must lower this
+            // number immediately, without a reload.
+            const pendingCount = (withdrawalsData || [])
+                .filter(withdrawalIsPending).length;
+            statWithdrawals.innerText = pendingCount;
+
+            const visibleRows = (withdrawalsData || []).filter(withdrawalMatchesFilter);
 
             withdrawalsTableBody.innerHTML = '';
 
 
             if (
-                withdrawalsData &&
-                withdrawalsData.length > 0
+                visibleRows.length > 0
             ) {
-
-                statWithdrawals.innerText =
-                    withdrawalsData.length;
 
 
                 // See the users table above: collect rows first and assign
                 // innerHTML once instead of re-parsing the table per row (O(n²)).
                 const withdrawalRowsHtml = [];
-                withdrawalsData.forEach(req => {
+                visibleRows.forEach(req => {
 
                     withdrawalRowsHtml.push(`
 
@@ -3640,6 +4424,10 @@
                             </td>
 
                             <td class="p-4">
+                                ${withdrawalStatusBadge(req.status)}
+                            </td>
+
+                            <td class="p-4">
 
                                 <button
                                     onclick='viewWithdrawalDetails(${JSON.stringify(req).replace(/'/g, "&#39;")})'
@@ -3659,12 +4447,10 @@
 
             } else {
 
-                statWithdrawals.innerText = '0';
-
                 withdrawalsTableBody.innerHTML = `
                     <tr>
-                        <td colspan="5" class="p-8 text-center text-gray-500 font-medium">
-                            No withdrawal requests found.
+                        <td colspan="6" class="p-8 text-center text-gray-500 font-medium">
+                            No ${globalWithdrawalFilter === 'all' ? '' : globalWithdrawalFilter + ' '}withdrawal requests found.
                         </td>
                     </tr>
                 `;
@@ -4036,6 +4822,7 @@
             if (modeSel) modeSel.addEventListener('change', () => {
                 document.getElementById('unlock-amount-row').style.display = modeSel.value === 'full' ? 'none' : '';
             });
+            window.epLoadBrandTheme && window.epLoadBrandTheme();
         });
 
         window.submitPrincipalUnlock = async function() {
@@ -4297,6 +5084,24 @@
                 document.getElementById('sp-locked').checked = !!st.locked;
                 document.getElementById('sp-limit').value = String(Number(st.dailyLimit) || 1);
                 window.__sgCache = segs;
+                // Planned 5-spin sequence: fill each step's dropdown from the
+                // ACTIVE slots and show how many planned steps remain.
+                const plan = Array.isArray(st.plannedSequence) ? st.plannedSequence : [];
+                for (let i = 0; i < 5; i++) {
+                    const sel = document.getElementById('sp-plan-' + i);
+                    if (!sel) continue;
+                    const cur = i < plan.length ? plan[i] : null;
+                    sel.innerHTML = '<option value="">— Random —</option>' + segs.filter(s => Number(s.active)).map(s =>
+                        '<option value="' + Number(s.id) + '">' + escapeHtmlValue(String(s.label || 'Slot ' + s.id)) + ' (₹' + Number(s.prize_inr || 0).toFixed(2) + ')</option>').join('');
+                    sel.value = (cur === null || cur === undefined) ? '' : String(cur);
+                }
+                const used = Number(st.plannedUsed) || 0;
+                const stateEl = document.getElementById('sp-plan-state');
+                if (stateEl) stateEl.textContent = plan.length
+                    ? ('Plan: ' + plan.length + ' step(s) · consumed ' + Math.min(used, plan.length) + ' · remaining ' + Math.max(0, plan.length - used))
+                    : 'No planned sequence — every spin uses the weighted wheel.';
+                // Recent spins show their provenance (planned vs random).
+                window.__shRecent = recent;
                 document.getElementById('sg-table-body').innerHTML = segs.length ? segs.map(s =>
                     '<tr class="border-t border-gray-800">' +
                     '<td class="p-3 text-gray-500">' + Number(s.id) + '</td>' +
@@ -4316,9 +5121,12 @@
                     '<td class="p-3">' + escapeHtmlValue(String(h.label || '-')) + '</td>' +
                     '<td class="p-3">₹' + Number(h.prize_inr || 0).toFixed(2) + '</td>' +
                     '<td class="p-3">₹' + Number(h.balance_after || 0).toFixed(2) + '</td>' +
+                    '<td class="p-3">' + (String(h.source || 'random') === 'planned'
+                        ? '<span class="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[10px] font-black uppercase">planned</span>'
+                        : '<span class="text-gray-500 text-[10px] uppercase">random</span>') + '</td>' +
                     '<td class="p-3 text-gray-500">' + epGrowWhen(h.created_at) + '</td>' +
                     '</tr>').join('')
-                    : '<tr><td colspan="6" class="p-6 text-center text-gray-500">No spins recorded yet.</td></tr>';
+                    : '<tr><td colspan="7" class="p-6 text-center text-gray-500">No spins recorded yet.</td></tr>';
             } catch (e) { epGrowErr('sg-table-body', e); }
         };
         window.saveSpinSettings = async function () {
@@ -4330,6 +5138,27 @@
                 alert('Spin settings saved.');
                 await window.loadSpinTab();
             } catch (e) { alert('Save failed: ' + (e.message || e)); }
+        };
+        // Owner-planned 5-spin sequence — validated server-side (slot must
+        // exist and be ACTIVE); saving resets the consumed counter.
+        window.saveSpinPlan = async function () {
+            try {
+                const plan = [];
+                for (let i = 0; i < 5; i++) {
+                    const v = String(document.getElementById('sp-plan-' + i)?.value || '').trim();
+                    plan.push(v === '' ? null : Number(v));
+                }
+                await epFetch('/api/admin/spin/settings', { method: 'POST', body: JSON.stringify({ plannedSequence: plan }) });
+                alert('Planned spin sequence saved.');
+                await window.loadSpinTab();
+            } catch (e) { alert('Save failed: ' + (e.message || e)); }
+        };
+        window.clearSpinPlan = async function () {
+            try {
+                await epFetch('/api/admin/spin/settings', { method: 'POST', body: JSON.stringify({ plannedSequence: null }) });
+                alert('Planned sequence cleared — every spin uses the weighted wheel.');
+                await window.loadSpinTab();
+            } catch (e) { alert('Clear failed: ' + (e.message || e)); }
         };
         window.editSpinSegment = function (id) {
             const s = (window.__sgCache || []).find(x => Number(x.id) === Number(id));
@@ -4640,6 +5469,7 @@
                 if (typeof window.applyAdminRoleUI === 'function') window.applyAdminRoleUI();
                 if (typeof window.loadSupportSettings === 'function') window.loadSupportSettings();
                 if (typeof window.loadNotificationHistory === 'function') window.loadNotificationHistory();
+                if (typeof window.loadDashboardPrefs === 'function') window.loadDashboardPrefs();
             } catch (error) {
                 console.error('Admin API login error:', error);
                 alert('Admin panel API connection failed: ' + (error?.message || error));
@@ -4717,12 +5547,14 @@
                 'settlements',
                 'audit',
                 'system-controls',
+                'theme-studio',
                 'health-alerts',
                 'profit-loss',
                 'backups',
-                'premium',
                 'offers',
-                'spin'
+                'spin',
+                'founders',
+                'legal'
             ].forEach(t => {
 
                 document
@@ -4816,6 +5648,15 @@
             if (tabName === 'support' && typeof window.loadSupportSettings === 'function') {
                 window.loadSupportSettings();
             }
+            if (tabName === 'support' && typeof window.loadSupportTickets === 'function') {
+                window.loadSupportTickets();
+            }
+            if (tabName === 'founders' && typeof window.loadFoundersTab === 'function') {
+                window.loadFoundersTab();
+            }
+            if (tabName === 'legal' && typeof window.loadLegalTab === 'function') {
+                window.loadLegalTab();
+            }
             if (tabName === 'settlements' && typeof window.renderSettlements === 'function') {
                 window.renderSettlements();
             }
@@ -4828,8 +5669,8 @@
             if (tabName === 'system-controls' && typeof window.loadSystemControls === 'function') {
                 window.loadSystemControls();
             }
-            if (tabName === 'premium' && typeof window.loadPremiumTab === 'function') {
-                window.loadPremiumTab();
+            if (tabName === 'theme-studio' && typeof window.epLoadThemeStudio === 'function') {
+                window.epLoadThemeStudio();
             }
             if (tabName === 'offers' && typeof window.loadOffersTab === 'function') {
                 window.loadOffersTab();
@@ -5194,6 +6035,54 @@
         /* ============================================================
          * SUPPORT SETTINGS — four existing frontend links
          * ============================================================ */
+        // ---------------------------------------------------------------------
+        // RuPayX PAYOUT — real pay-out for an APPROVED withdrawal, created
+        // server-side via /api/admin/rupayx/payout (which enforces saved
+        // credentials + LIVE mode) and then re-checked through the provider's
+        // documented payout-status API. Never fakes a success: a missing token,
+        // inactive merchant or non-live mode returns a clear error here.
+        window.epRupayxPayoutForCurrent = async function () {
+            if (!window.epIsMainAdmin()) { alert('Yeh action sirf Main Admin ke li hai. (Main Admin only.)'); return; }
+            if (!currentSelectedWithdrawalId) return;
+            const req = (globalWithdrawalsCache || []).find(r => String(r.id) === String(currentSelectedWithdrawalId));
+            if (!req) { alert('Withdrawal request not found.'); return; }
+            const st = String(req.status || 'pending').toLowerCase();
+            if (st !== 'approved') { alert('RuPayX payout sirf APPROVED withdrawals ke liye chalta hai — pehle request Approve karo.'); return; }
+            let details = {}; try { details = req.details_json ? JSON.parse(req.details_json) : {}; } catch (e) { details = {}; }
+            const holder = String(req.account_holder || details.account_holder || details.holder || details.name || '').trim();
+            const m = String(req.method || details.method || '').toLowerCase();
+            let body;
+            if (m.indexOf('upi') !== -1) {
+                body = { method: 'upi', upiId: String(req.upi_id || details.upi_id || ''), accountHolder: holder };
+            } else if (m.indexOf('usdt') !== -1 || m.indexOf('crypto') !== -1 || m.indexOf('trc') !== -1) {
+                body = { method: 'crypto', cryptoAddress: String(req.usdt_address || details.address || details.crypto_address || ''), cryptoNetwork: String(details.network || details.crypto_network || 'TRC20') };
+            } else {
+                body = { method: 'bank', accountNumber: String(req.account_number || details.account_number || ''), ifsc: String(req.ifsc || details.ifsc || ''), bankName: String(req.bank_name || details.bank_name || ''), accountHolder: holder };
+            }
+            body.amount = Number(req.amount);
+            body.withdrawalId = String(req.id);
+            if (!confirm('⚠️ RuPayX par REAL payout bhejo?\n\nWithdrawal: ' + String(req.id) + '\nAmount: ₹' + Number(req.amount) + '\nMethod: ' + body.method.toUpperCase() + '\n\nGateway LIVE mode ON hone par asli paisa transfer hoga. Continue?')) return;
+            try {
+                const d = await epFetch('/api/admin/rupayx/payout', { method: 'POST', body: JSON.stringify(body) });
+                const gw = (d && d.data) || {};
+                const pid = String(gw.payout_id || gw.payoutId || '');
+                let line = 'Payout created — gateway payout_id: ' + (pid || '(none)') + ', status: ' + String(gw.status || 'unknown');
+                if (pid) {
+                    try {
+                        const s = await epFetch('/api/admin/rupayx/payout-status?payout_id=' + encodeURIComponent(pid), { cache: 'no-store' });
+                        const sd = (s && s.data) || {};
+                        line += ' | payout-status: ' + String(sd.status || JSON.stringify(sd).slice(0, 140));
+                    } catch (e2) { line += ' | payout-status check failed: ' + ((e2 && e2.message) || e2); }
+                }
+                const box = document.getElementById('withdrawal-details-content');
+                if (box) box.insertAdjacentHTML('beforeend', '<p class="mt-2 p-2 rounded-lg bg-cyan-500/10 border border-cyan-500/30 text-cyan-200 break-all">' + escapeHtmlValue(line) + '</p>');
+                alert(line);
+                await fetchAllData();
+            } catch (e) {
+                alert('RuPayX payout failed: ' + ((e && e.message) || e));
+            }
+        };
+
         function splitWhatsAppValue(value){const raw=String(value||'').trim().replace(/\s+/g,'').replace(/^https?:\/\/wa\.me\//,'').replace(/^\+/,'');const known=['975','977','971','852','91','81'];const code=known.find(c=>raw.startsWith(c))||'91';return {code:'+'+code,number:raw.startsWith(code)?raw.slice(code.length):raw};}
         // (Legacy Firebase support loader removed — the MySQL-backed
         // loadSupportSettings/saveSupportSettings below are the active ones.)
@@ -5572,7 +6461,11 @@
             const customUidOf = u => txt(u?.custom_uid || u?.customUID || u?.user_id || u?.userid);
             const authUidOf = u => txt(u?.auth_id || u?.authUid || u?.id);
             const codeOf = u => txt(u?.referral_code || u?.referralCode || u?.ref_code || u?.refCode || u?.invite_code || u?.inviteCode);
-            const inrDep = u => num(u?.total_deposit ?? u?.totaldeposit ?? u?.totalDeposit ?? u?.deposit ?? u?.inr_deposit);
+            // Canonical-first: `totaldeposit` is the authoritative column; the
+            // snake mirrors (total_deposit/total_usdt_deposit) are derived and
+            // kept in sync server-side. Reading a stale mirror first is what
+            // made a reset-to-zero user still show deposits (and USDT: $1).
+            const inrDep = u => num(u?.totaldeposit ?? u?.total_deposit ?? u?.totalDeposit ?? u?.deposit ?? u?.inr_deposit);
             const usdtDep = u => num(u?.total_usdt_deposit ?? u?.totalUsdtDeposit ?? u?.usdt_deposit ?? u?.usdtDeposit);
             const activationCurrency = u => txt(u?.activation_currency || u?.activationCurrency || u?.package_currency || u?.packageCurrency || u?.currency).toUpperCase();
             const activationValue = u => num(
@@ -5690,6 +6583,239 @@
                 alert('Support settings saved successfully.');
             } catch (error) {
                 alert('Support settings save failed: ' + (error?.message || error));
+            }
+        };
+
+        /*
+         * ============================================================
+         * SUPPORT TICKETS (U046) — ticket queue in the Support tab
+         * ============================================================ */
+        function escHtml(v) {
+            return String(v === undefined || v === null ? '' : v)
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        }
+        const TICKET_STATUS_COLORS = {
+            open: 'text-amber-300 bg-amber-500/10 border-amber-500/30',
+            pending: 'text-cyan-300 bg-cyan-500/10 border-cyan-500/30',
+            resolved: 'text-emerald-300 bg-emerald-500/10 border-emerald-500/30',
+            closed: 'text-gray-300 bg-gray-500/10 border-gray-500/30'
+        };
+        window.loadSupportTickets = async function() {
+            const body = document.getElementById('support-tickets-body');
+            if (!body) return;
+            try {
+                const status = document.getElementById('support-ticket-filter')?.value || '';
+                const qs = status ? ('?status=' + encodeURIComponent(status)) : '';
+                const payload = await epFetch('/api/admin/support/tickets' + qs, { cache: 'no-store' });
+                const rows = Array.isArray(payload && payload.data) ? payload.data : [];
+                if (!rows.length) {
+                    body.innerHTML = '<tr><td colspan="6" class="text-center py-8 text-gray-500 italic">No support tickets found.</td></tr>';
+                    return;
+                }
+                body.innerHTML = rows.map(t => {
+                    const badge = TICKET_STATUS_COLORS[t.status] || TICKET_STATUS_COLORS.open;
+                    const when = t.created_at ? new Date(Number(t.created_at)).toLocaleString() : '—';
+                    return '<tr class="border-t border-gray-800/70 align-top">' +
+                        '<td class="py-3 px-3"><b class="font-mono text-xs text-gold">' + escHtml(t.ticket_id) + '</b><div class="text-[10px] text-gray-500 mt-1">' + escHtml(when) + '</div></td>' +
+                        '<td class="py-3 px-3"><b>' + escHtml(t.name || 'User') + '</b><div class="text-[10px] text-gray-500 font-mono">' + escHtml(t.uid) + '</div><div class="text-[10px] text-gray-500">' + escHtml(t.email || '') + '</div></td>' +
+                        '<td class="py-3 px-3 text-xs uppercase tracking-wider text-gray-300">' + escHtml(t.category) + '</td>' +
+                        '<td class="py-3 px-3 max-w-md"><b class="block">' + escHtml(t.subject) + '</b><p class="text-xs text-gray-400 mt-1 whitespace-pre-wrap">' + escHtml(t.message) + '</p>' +
+                            (t.admin_reply ? '<div class="mt-2 p-2 rounded-lg bg-emerald-500/5 border border-emerald-500/20 text-xs text-emerald-200 whitespace-pre-wrap"><b>Your reply:</b> ' + escHtml(t.admin_reply) + '</div>' : '') + '</td>' +
+                        '<td class="py-3 px-3"><span class="ep-status-badge ' + badge + '">' + escHtml(t.status) + '</span></td>' +
+                        '<td class="py-3 px-3"><div class="flex flex-col gap-2 min-w-[220px]">' +
+                            '<textarea id="st-reply-' + t.id + '" rows="2" class="px-3 py-2 bg-gray-900 border border-gray-800 rounded-lg text-white text-xs" placeholder="Type your reply…"></textarea>' +
+                            '<select id="st-status-' + t.id + '" class="px-3 py-2 bg-gray-900 border border-gray-800 rounded-lg text-white text-xs">' +
+                                ['open', 'pending', 'resolved', 'closed'].map(s => '<option value="' + s + '"' + (s === 'resolved' ? ' selected' : '') + '>' + s.charAt(0).toUpperCase() + s.slice(1) + '</option>').join('') +
+                            '</select>' +
+                            '<button type="button" onclick="replySupportTicket(' + t.id + ')" class="bg-gold text-gray-950 px-3 py-2 rounded-lg font-extrabold text-xs">Send Reply</button>' +
+                        '</div></td></tr>';
+                }).join('');
+            } catch (error) {
+                body.innerHTML = '<tr><td colspan="6" class="text-center py-8 text-rose-400">Could not load tickets: ' + escHtml(error?.message || error) + '</td></tr>';
+            }
+        };
+        window.replySupportTicket = async function(id) {
+            try {
+                const reply = String(document.getElementById('st-reply-' + id)?.value || '').trim();
+                const status = document.getElementById('st-status-' + id)?.value || 'resolved';
+                if (!reply) { alert('Please type a reply first.'); return; }
+                await epFetch('/api/admin/support/tickets/reply', {
+                    method: 'POST',
+                    body: JSON.stringify({ id, reply, status })
+                });
+                alert('Reply sent — ticket marked ' + status + '.');
+                window.loadSupportTickets();
+            } catch (error) {
+                alert('Reply failed: ' + (error?.message || error));
+            }
+        };
+        const stFilter = document.getElementById('support-ticket-filter');
+        if (stFilter) stFilter.addEventListener('change', () => window.loadSupportTickets());
+
+        /*
+         * ============================================================
+         * FOUNDERS (U044) — the six Team-page founders, DB-managed
+         * ============================================================ */
+        let foundersCache = [];
+        window.loadFoundersTab = async function() {
+            const body = document.getElementById('founders-table-body');
+            if (!body) return;
+            try {
+                const payload = await epFetch('/api/admin/founders', { cache: 'no-store' });
+                foundersCache = Array.isArray(payload && payload.data) ? payload.data : [];
+                if (!foundersCache.length) {
+                    body.innerHTML = '<tr><td colspan="7" class="text-center py-8 text-gray-500 italic">No founders yet.</td></tr>';
+                    return;
+                }
+                body.innerHTML = foundersCache.map(f =>
+                    '<tr class="border-t border-gray-800/70">' +
+                    '<td class="py-3 px-3 text-gray-500">' + escHtml(f.sort_order) + '</td>' +
+                    '<td class="py-3 px-3"><b>' + escHtml(f.flag) + ' ' + escHtml(f.name) + '</b></td>' +
+                    '<td class="py-3 px-3 text-gray-300">' + escHtml(f.local_name) + '</td>' +
+                    '<td class="py-3 px-3 text-gray-300">' + escHtml(f.role_title) + '</td>' +
+                    '<td class="py-3 px-3 text-gray-300">' + escHtml(f.country) + '</td>' +
+                    '<td class="py-3 px-3">' + (Number(f.active) ? '<span class="ep-status-badge text-emerald-300 bg-emerald-500/10 border-emerald-500/30">visible</span>' : '<span class="ep-status-badge text-gray-300 bg-gray-500/10 border-gray-500/30">hidden</span>') + '</td>' +
+                    '<td class="py-3 px-3"><div class="flex gap-2">' +
+                        '<button type="button" onclick="editFounder(' + f.id + ')" class="px-3 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-200 rounded-lg text-xs font-bold">Edit</button>' +
+                        '<button type="button" onclick="deleteFounder(' + f.id + ')" class="px-3 py-1.5 bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white rounded-lg text-xs font-bold">Delete</button>' +
+                    '</div></td></tr>'
+                ).join('');
+            } catch (error) {
+                body.innerHTML = '<tr><td colspan="7" class="text-center py-8 text-rose-400">Could not load founders: ' + escHtml(error?.message || error) + '</td></tr>';
+            }
+        };
+        window.editFounder = function(id) {
+            const f = foundersCache.find(x => Number(x.id) === Number(id));
+            if (!f) return;
+            document.getElementById('founder-edit-id').value = f.id;
+            document.getElementById('founder-name').value = f.name || '';
+            document.getElementById('founder-local').value = f.local_name || '';
+            document.getElementById('founder-role').value = f.role_title || '';
+            document.getElementById('founder-country').value = f.country || '';
+            document.getElementById('founder-flag').value = f.flag || '';
+            document.getElementById('founder-sort').value = f.sort_order ?? 0;
+            document.getElementById('founder-active').checked = !!Number(f.active);
+        };
+        window.resetFounderForm = function() {
+            document.getElementById('founder-edit-id').value = '';
+            document.getElementById('founder-name').value = '';
+            document.getElementById('founder-local').value = '';
+            document.getElementById('founder-role').value = '';
+            document.getElementById('founder-country').value = '';
+            document.getElementById('founder-flag').value = '';
+            document.getElementById('founder-sort').value = '';
+            document.getElementById('founder-active').checked = true;
+        };
+        window.saveFounder = async function() {
+            try {
+                const id = Number(document.getElementById('founder-edit-id').value) || 0;
+                const payload = {
+                    id,
+                    name: String(document.getElementById('founder-name').value || '').trim(),
+                    localName: String(document.getElementById('founder-local').value || '').trim(),
+                    role: String(document.getElementById('founder-role').value || '').trim(),
+                    country: String(document.getElementById('founder-country').value || '').trim(),
+                    flag: String(document.getElementById('founder-flag').value || '').trim(),
+                    sortOrder: Number(document.getElementById('founder-sort').value) || 0,
+                    active: document.getElementById('founder-active').checked
+                };
+                if (!payload.name) { alert('Founder name is required.'); return; }
+                await epFetch('/api/admin/founders/save', { method: 'POST', body: JSON.stringify(payload) });
+                window.resetFounderForm();
+                window.loadFoundersTab();
+            } catch (error) {
+                alert('Founder save failed: ' + (error?.message || error));
+            }
+        };
+        window.deleteFounder = async function(id) {
+            if (!confirm('Remove this founder from the list?')) return;
+            try {
+                await epFetch('/api/admin/founders/delete', { method: 'POST', body: JSON.stringify({ id }) });
+                window.loadFoundersTab();
+            } catch (error) {
+                alert('Delete failed: ' + (error?.message || error));
+            }
+        };
+
+        /*
+         * ============================================================
+         * LEGAL & POLICIES (U055)
+         * ============================================================ */
+        let legalCache = {};
+        window.loadLegalTab = async function() {
+            const status = document.getElementById('legal-doc-status');
+            try {
+                const payload = await epFetch('/api/admin/legal', { cache: 'no-store' });
+                const rows = Array.isArray(payload && payload.data) ? payload.data : [];
+                legalCache = {};
+                rows.forEach(d => { legalCache[d.slug] = d; });
+                window.selectLegalDoc(document.getElementById('legal-doc-select')?.value || 'terms');
+                if (status) status.textContent = 'Documents loaded from MySQL';
+            } catch (error) {
+                if (status) status.textContent = 'Could not load documents: ' + (error?.message || error);
+            }
+        };
+        window.selectLegalDoc = function(slug) {
+            const d = legalCache[slug];
+            const sel = document.getElementById('legal-doc-select');
+            if (sel) sel.value = slug;
+            document.getElementById('legal-doc-title').textContent = d ? d.title : (sel && sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : slug);
+            document.getElementById('legal-doc-heading').value = d ? (d.title || '') : '';
+            document.getElementById('legal-doc-body').value = d ? (d.body || '') : '';
+        };
+        window.saveLegalDoc = async function() {
+            const status = document.getElementById('legal-doc-status');
+            try {
+                const slug = document.getElementById('legal-doc-select')?.value || 'terms';
+                const payload = {
+                    slug,
+                    title: String(document.getElementById('legal-doc-heading').value || '').trim(),
+                    body: String(document.getElementById('legal-doc-body').value || '')
+                };
+                if (!payload.title) { alert('Document title is required.'); return; }
+                await epFetch('/api/admin/legal/save', { method: 'POST', body: JSON.stringify(payload) });
+                if (status) status.textContent = '✓ Document saved';
+                window.loadLegalTab();
+            } catch (error) {
+                if (status) status.textContent = 'Save failed: ' + (error?.message || error);
+                alert('Legal document save failed: ' + (error?.message || error));
+            }
+        };
+
+        /*
+         * ============================================================
+         * DASHBOARD CUSTOMIZATION (U073)
+         * ============================================================ */
+        window.applyDashboardPrefs = function(prefs) {
+            const hidden = (prefs && Array.isArray(prefs.hidden)) ? prefs.hidden : [];
+            document.querySelectorAll('[data-dash-widget]').forEach(el => {
+                el.classList.toggle('hidden', hidden.includes(el.getAttribute('data-dash-widget')));
+            });
+            document.querySelectorAll('[data-dash-toggle]').forEach(cb => {
+                cb.checked = !hidden.includes(cb.getAttribute('data-dash-toggle'));
+            });
+        };
+        window.loadDashboardPrefs = async function() {
+            try {
+                const payload = await epFetch('/api/admin/dashboard/prefs', { cache: 'no-store' });
+                window.applyDashboardPrefs(payload && payload.data);
+            } catch (e) { /* panel stays fully visible if prefs cannot load */ }
+        };
+        window.saveDashboardPrefs = async function() {
+            try {
+                const hidden = [];
+                document.querySelectorAll('[data-dash-toggle]').forEach(cb => {
+                    if (!cb.checked) hidden.push(cb.getAttribute('data-dash-toggle'));
+                });
+                const payload = await epFetch('/api/admin/dashboard/prefs', {
+                    method: 'POST',
+                    body: JSON.stringify({ hidden })
+                });
+                window.applyDashboardPrefs(payload && payload.data);
+                alert('Dashboard layout saved.');
+            } catch (error) {
+                alert('Dashboard layout save failed: ' + (error?.message || error));
             }
         };
 

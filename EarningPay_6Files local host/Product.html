@@ -607,24 +607,29 @@
             return null; // null = unknown (offline) -> keep the legacy checkout behaviour
         };
 
-        const chooseCheckoutMethod = function(amountLabel) {
+        // Dynamic method chooser: options are built from what the admin has
+        // actually enabled (real RuPayX gateway, demo sandbox, manual USDT).
+        const chooseCheckoutMethod = function(amountLabel, options) {
             return new Promise(resolve => {
+                const list = Array.isArray(options) && options.length ? options : [];
                 const overlay = document.createElement("div");
                 overlay.style.cssText = "position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:20px;";
                 const box = document.createElement("div");
                 box.style.cssText = "width:min(390px,100%);background:#fff;border-radius:14px;padding:24px;box-shadow:0 18px 50px rgba(0,0,0,.35);font-family:Arial,sans-serif;color:#111;";
-                box.innerHTML =
+                let html =
                     '<div style="font-size:20px;font-weight:700;margin-bottom:6px;color:#003087;">Choose Payment Method</div>' +
-                    '<div style="font-size:13px;color:#555;margin-bottom:16px;">' + amountLabel + '</div>' +
-                    '<button id="chooseDemo" style="width:100%;border:0;border-radius:24px;padding:12px;background:#ffc439;color:#111;font-weight:700;font-size:15px;cursor:pointer;margin-bottom:10px;">Instant Checkout (Demo)</button>' +
-                    '<button id="chooseUsdt" style="width:100%;border:0;border-radius:24px;padding:12px;background:#26a17b;color:#fff;font-weight:700;font-size:15px;cursor:pointer;margin-bottom:6px;">USDT Transfer (TRC20)</button>' +
-                    '<button id="chooseCancel" style="width:100%;border:0;background:transparent;padding:10px;color:#003087;font-weight:600;cursor:pointer;">Cancel</button>';
+                    '<div style="font-size:13px;color:#555;margin-bottom:16px;">' + amountLabel + '</div>';
+                list.forEach(function(opt, idx) {
+                    html += '<button data-choice="' + opt.id + '" style="width:100%;border:0;border-radius:24px;padding:12px;background:' + opt.color + ';color:' + opt.text + ';font-weight:700;font-size:15px;cursor:pointer;margin-bottom:' + (idx === list.length - 1 ? '10px' : '10px') + ';">' + opt.label + '</button>';
+                });
+                html += '<button data-choice="cancel" style="width:100%;border:0;background:transparent;padding:10px;color:#003087;font-weight:600;cursor:pointer;">Cancel</button>';
+                box.innerHTML = html;
                 overlay.appendChild(box);
                 document.body.appendChild(overlay);
                 const done = v => { overlay.remove(); resolve(v); };
-                box.querySelector("#chooseDemo").onclick = () => done("demo");
-                box.querySelector("#chooseUsdt").onclick = () => done("usdt");
-                box.querySelector("#chooseCancel").onclick = () => done("cancel");
+                box.querySelectorAll("button[data-choice]").forEach(function(btn) {
+                    btn.onclick = () => done(btn.getAttribute("data-choice"));
+                });
             });
         };
 
@@ -707,6 +712,120 @@
             };
         };
 
+        // ---------------------------------------------------------------------------
+        // RuPayX REAL gateway checkout (INR packages).
+        // The order is created SERVER-SIDE against https://rupayex.net/api and the
+        // browser is redirected to the provider's hosted checkout. The wallet is
+        // credited ONLY after the server re-verifies the order through RuPayX's
+        // order-status API with the secret merchant token — never from this
+        // page's URL, a redirect query or any client-side "success" message.
+        // ---------------------------------------------------------------------------
+        const RUPAYX_ORDER_KEY = "ep_rupayx_last_order";
+        window.openRuPayXCheckout = async function(packageName, amount, type) {
+            const apiBase = (window.EP_API_BASE || "http://localhost:3000").replace(/\/+$/, "");
+            const storedAuth = getStoredAuthForSettlement();
+            const token = storedAuth && storedAuth.token ? String(storedAuth.token).trim() : "";
+            if (!token) {
+                sessionStorage.setItem("earningpay_pending_buy", JSON.stringify({ packageName, amount: Number(amount), type }));
+                window.location.href = "Login.html?return=Product.html";
+                return;
+            }
+            try {
+                const response = await fetch(apiBase + "/api/rupayx/create-order", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+                    body: JSON.stringify({
+                        amount: Number(amount),
+                        packageName,
+                        redirectUrl: location.origin + "/Product.html"
+                    })
+                });
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok || !result.success) {
+                    throw new Error(result.error || ("HTTP " + response.status));
+                }
+                const payUrl = String((result.data && result.data.paymentUrl) || "");
+                const orderId = String((result.data && result.data.orderId) || "");
+                if (!payUrl || !orderId) throw new Error("RuPayX did not return a payment URL.");
+                try { localStorage.setItem(RUPAYX_ORDER_KEY, JSON.stringify({ orderId: orderId, at: Date.now() })); } catch (e) {}
+                window.location.href = payUrl; // hosted checkout on the gateway domain
+            } catch (error) {
+                console.error("RuPayX checkout error:", error);
+                alert("RuPayX payment could not start: " + String((error && error.message) || "unknown error") + "\n\nNo money has been deducted. Please try again or contact support.");
+            }
+        };
+
+        // Return/redirect handler: ask OUR server (which polls RuPayX with the
+        // secret token) for the authoritative order status. Multiple attempts
+        // because the gateway may still be processing right after redirect.
+        async function verifyRuPayXOrder(orderId) {
+            const apiBase = (window.EP_API_BASE || "http://localhost:3000").replace(/\/+$/, "");
+            const storedAuth = getStoredAuthForSettlement();
+            const token = storedAuth && storedAuth.token ? String(storedAuth.token).trim() : "";
+            if (!token || !orderId) return null;
+            let last = null;
+            for (let attempt = 0; attempt < 8; attempt++) {
+                try {
+                    const response = await fetch(apiBase + "/api/rupayx/order-status?order_id=" + encodeURIComponent(orderId), {
+                        headers: { "Authorization": "Bearer " + token },
+                        cache: "no-store"
+                    });
+                    const result = await response.json().catch(() => ({}));
+                    if (!response.ok) {
+                        if (response.status === 404 || response.status === 403) break; // unknown/foreign order — do not loop
+                        last = { error: result.error || ("HTTP " + response.status) };
+                    } else if (result && result.data) {
+                        last = result.data;
+                        const st = String(last.gatewayStatus || "").toUpperCase();
+                        if (last.settled || ["FAILED", "EXPIRED", "CANCELLED", "CANCELED", "DECLINED"].includes(st)) break;
+                    }
+                } catch (e) {
+                    last = { error: String((e && e.message) || e) };
+                }
+                await new Promise(r => setTimeout(r, 2500));
+            }
+            return last;
+        }
+
+        // Runs on every Product.html load: if we came back from a RuPayX
+        // checkout (query param or the order remembered before redirect), verify
+        // through the server and show the honest outcome. The redirect itself
+        // proves nothing — only the server's gateway-verified status does.
+        (function handleRuPayXReturn() {
+            try {
+                const params = new URLSearchParams(location.search);
+                let orderId = String(params.get("order_id") || params.get("payment_id") || params.get("ep_order") || "").trim().slice(0, 80);
+                let stored = null;
+                try { stored = JSON.parse(localStorage.getItem(RUPAYX_ORDER_KEY) || "null"); } catch (e) {}
+                if (!orderId && stored && stored.orderId && (Date.now() - (stored.at || 0)) < 30 * 60 * 1000) {
+                    orderId = String(stored.orderId).slice(0, 80);
+                }
+                if (!orderId) return;
+                try { history.replaceState(null, "", location.pathname); } catch (e) {}
+                authReady.then(async () => {
+                    const status = await verifyRuPayXOrder(orderId);
+                    const clear = () => { try { localStorage.removeItem(RUPAYX_ORDER_KEY); } catch (e) {} };
+                    if (status && status.settled) {
+                        clear();
+                        alert("Payment verified by RuPayX ✓\n\nOrder: " + orderId + (status.utr ? "\nUTR: " + status.utr : "") + "\nYour wallet has been credited. Opening dashboard...");
+                        window.location.href = "Home.html";
+                        return;
+                    }
+                    const st = status ? String(status.gatewayStatus || "UNKNOWN").toUpperCase() : "UNKNOWN";
+                    if (["FAILED", "EXPIRED", "CANCELLED", "CANCELED", "DECLINED"].includes(st)) {
+                        clear();
+                        alert("Payment " + st.toLowerCase() + " for order " + orderId + ".\n\nNo money was credited.");
+                        return;
+                    }
+                    if (status && status.error) {
+                        alert("Could not verify the payment: " + status.error + "\n\nNothing is credited without verification. Please try again later or contact support with order ID " + orderId + ".");
+                        return;
+                    }
+                    alert("Payment is still pending verification (status: " + st + ").\n\nOrder " + orderId + " will be credited automatically once RuPayX confirms it. Reopen this page later to re-check.");
+                });
+            } catch (e) { console.warn("RuPayX return handler:", e); }
+        })();
+
         window.buyPackage = async function(packageName, amount, type) {
             const storedAuth = getStoredAuthForSettlement();
             const token = storedAuth && storedAuth.token ? String(storedAuth.token).trim() : "";
@@ -730,13 +849,49 @@
             if (payOptions) {
                 const demoOpt = payOptions.find(o => o && o.method === "demo_checkout");
                 const usdtOpt = payOptions.find(o => o && o.method === "usdt_trc20");
-                const demoOn = !demoOpt || demoOpt.enabled !== false;
+                const rxOpt = payOptions.find(o => o && o.method === "rupayx_inr");
+                // The server computes these: demo_checkout.enabled is forced OFF
+                // in production, rupayx_inr.enabled is true only when the merchant
+                // token + live mode + admin switch are all on.
+                const demoOn = !!(demoOpt && demoOpt.enabled !== false);
                 const usdtOn = !!(usdtOpt && usdtOpt.enabled);
+                const rxOn = !!(rxOpt && rxOpt.enabled);
+
+                if (type !== "USDT") {
+                    // INR packages: the REAL RuPayX gateway is offered first;
+                    // the demo sandbox only appears when it is actually enabled
+                    // (development/testing) — never in production.
+                    const choices = [];
+                    if (rxOn) choices.push({ id: "rupayx", label: "Pay with RuPayX — UPI / Netbanking / Cards", color: "#111827", text: "#ffffff" });
+                    if (demoOn) choices.push({ id: "demo", label: "Instant Checkout (Demo)", color: "#ffc439", text: "#111111" });
+                    if (!choices.length) {
+                        if (usdtOn) {
+                            alert("INR online checkout is currently unavailable. Please buy the USDT package instead, or contact support.");
+                        } else {
+                            alert("Payments are temporarily unavailable. Please try again later or contact support.");
+                        }
+                        return;
+                    }
+                    if (choices.length > 1) {
+                        const choice = await chooseCheckoutMethod("₹" + amount, choices);
+                        if (choice === "cancel") return;
+                        if (choice === "rupayx") { await openRuPayXCheckout(packageName, amount, type); return; }
+                        // "demo" falls through to the instant checkout below.
+                    } else if (choices[0].id === "rupayx") {
+                        await openRuPayXCheckout(packageName, amount, type);
+                        return;
+                    }
+                    await openPayPalDemoCheckout(packageName, amount, type);
+                    return;
+                }
 
                 if (type === "USDT" && usdtOn) {
                     if (demoOn) {
                         // Both enabled (independent switches) — let the user pick.
-                        const choice = await chooseCheckoutMethod(amount + " USDT");
+                        const choice = await chooseCheckoutMethod(amount + " USDT", [
+                            { id: "demo", label: "Instant Checkout (Demo)", color: "#ffc439", text: "#111111" },
+                            { id: "usdt", label: "USDT Transfer (TRC20)", color: "#26a17b", text: "#ffffff" }
+                        ]);
                         if (choice === "cancel") return;
                         if (choice === "usdt") {
                             await openUsdtManualCheckout(packageName, amount, type);
@@ -848,8 +1003,8 @@
             position: absolute;
             background: radial-gradient(
                 circle,
-                rgba(212, 175, 55, 0.15) 0%,
-                rgba(212, 175, 55, 0) 70%
+                rgba(var(--ep-primary-rgb, 212, 175, 55), 0.15) 0%,
+                rgba(var(--ep-primary-rgb, 212, 175, 55), 0) 70%
             );
             border-radius: 50%;
             z-index: 0;
@@ -896,7 +1051,7 @@
             font-family: 'Cinzel', serif;
             font-size: 26px;
             font-weight: 700;
-            background: linear-gradient(45deg, #D4AF37, #F3E5AB, #D4AF37);
+            background: linear-gradient(45deg, var(--ep-primary, #D4AF37), var(--ep-secondary, #F3E5AB), var(--ep-primary, #D4AF37));
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
             letter-spacing: 2px;
@@ -917,17 +1072,17 @@
             transition: color 0.3s;
         }
 
-        .header-icons .icon:hover { color: #D4AF37; }
+        .header-icons .icon:hover { color: var(--ep-primary, #D4AF37); }
 
         .section-title {
             font-family: 'Cinzel', serif;
             font-size: 18px;
-            color: #D4AF37;
+            color: var(--ep-primary, #D4AF37);
             margin-top: 28px;
             margin-bottom: 24px;
             text-transform: uppercase;
             letter-spacing: 2px;
-            border-left: 2px solid #D4AF37;
+            border-left: 2px solid var(--ep-primary, #D4AF37);
             padding-left: 12px;
         }
 
@@ -940,7 +1095,7 @@
         .package-card {
             background: rgba(20, 20, 20, 0.7);
             backdrop-filter: blur(20px);
-            border: 1px solid rgba(212, 175, 55, 0.3);
+            border: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.3);
             border-radius: 18px;
             padding: 24px;
             display: flex;
@@ -952,7 +1107,7 @@
 
         .package-card:hover {
             transform: translateY(-4px);
-            border-color: #D4AF37;
+            border-color: var(--ep-primary, #D4AF37);
         }
 
         .package-info { display: flex; align-items: center; }
@@ -966,13 +1121,13 @@
             justify-content: center;
             align-items: center;
             margin-right: 20px;
-            border: 1px solid rgba(212, 175, 55, 0.4);
+            border: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.4);
             box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.5);
         }
 
-        .package-icon-box i { font-size: 28px; color: #D4AF37; }
+        .package-icon-box i { font-size: 28px; color: var(--ep-primary, #D4AF37); }
         .package-details .name { font-family: 'Cinzel', serif; font-size: 16px; font-weight: 700; color: #E2E8F0; margin-bottom: 6px; }
-        .package-details .price { font-size: 20px; font-weight: 700; color: #D4AF37; }
+        .package-details .price { font-size: 20px; font-weight: 700; color: var(--ep-primary, #D4AF37); }
 
         .package-action-wrapper {
             display: flex;
@@ -984,17 +1139,17 @@
         .commission-badge {
             font-size: 10px;
             font-weight: 600;
-            color: #D4AF37;
-            background: rgba(212, 175, 55, 0.1);
+            color: var(--ep-primary, #D4AF37);
+            background: rgba(var(--ep-primary-rgb, 212, 175, 55), 0.1);
             padding: 2px 6px;
             border-radius: 4px;
-            border: 1px solid rgba(212, 175, 55, 0.2);
+            border: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.2);
             text-transform: uppercase;
             letter-spacing: 0.5px;
         }
 
         .btn-buy {
-            background: linear-gradient(45deg, #D4AF37, #F3E5AB, #D4AF37);
+            background: linear-gradient(45deg, var(--ep-primary, #D4AF37), var(--ep-secondary, #F3E5AB), var(--ep-primary, #D4AF37));
             color: #1A1A1A;
             border: none;
             padding: 12px 20px;
@@ -1008,7 +1163,7 @@
 
         .btn-buy:hover {
             transform: translateY(-2px);
-            box-shadow: 0 8px 15px rgba(212, 175, 55, 0.4);
+            box-shadow: 0 8px 15px rgba(var(--ep-primary-rgb, 212, 175, 55), 0.4);
         }
 
         nav {
@@ -1025,7 +1180,7 @@
             display: flex;
             justify-content: space-around;
             align-items: center;
-            border: 1px solid rgba(212, 175, 55, 0.2);
+            border: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.2);
             box-shadow: 0 12px 26px rgba(0, 0, 0, 0.5);
             z-index: 10;
         }
@@ -1038,7 +1193,7 @@
             text-decoration: none;
         }
 
-        .nav-item.active, .nav-item:hover { color: #D4AF37; }
+        .nav-item.active, .nav-item:hover { color: var(--ep-primary, #D4AF37); }
         .nav-item i { font-size: 20px; margin-bottom: 6px; display: block; }
         .nav-label { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 1px; }
 
@@ -1055,19 +1210,19 @@
 
         .modal-card {
             background: rgba(20, 20, 20, 0.95);
-            border: 1px solid #D4AF37;
+            border: 1px solid var(--ep-primary, #D4AF37);
             border-radius: 20px;
             padding: 24px;
             width: 90%;
             max-width: 380px;
             text-align: center;
-            box-shadow: 0 10px 30px rgba(212, 175, 55, 0.2);
+            box-shadow: 0 10px 30px rgba(var(--ep-primary-rgb, 212, 175, 55), 0.2);
             position: relative;
         }
 
         .modal-card h3 {
             font-family: 'Cinzel', serif;
-            color: #D4AF37;
+            color: var(--ep-primary, #D4AF37);
             margin-bottom: 20px;
             letter-spacing: 2px;
             text-transform: uppercase;
@@ -1081,7 +1236,7 @@
             justify-content: flex-start;
             padding: 12px 16px;
             background: #0A0A0A;
-            border: 1px solid rgba(212, 175, 55, 0.3);
+            border: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.3);
             border-radius: 12px;
             color: #E2E8F0;
             text-decoration: none;
@@ -1090,11 +1245,11 @@
             transition: all 0.3s;
         }
 
-        .support-link-btn:hover { border-color: #D4AF37; transform: translateY(-2px); }
-        .support-link-btn i { font-size: 18px; margin-right: 12px; color: #D4AF37; width: 24px; text-align: center; }
+        .support-link-btn:hover { border-color: var(--ep-primary, #D4AF37); transform: translateY(-2px); }
+        .support-link-btn i { font-size: 18px; margin-right: 12px; color: var(--ep-primary, #D4AF37); width: 24px; text-align: center; }
 
         .close-btn { position: absolute; top: 15px; right: 18px; color: #8C8C8C; font-size: 20px; cursor: pointer; }
-        .close-btn:hover { color: #D4AF37; }
+        .close-btn:hover { color: var(--ep-primary, #D4AF37); }
 
         .notification-drawer {
             position: fixed;
@@ -1102,7 +1257,7 @@
             width: 100%; max-width: 380px; height: 100%;
             background: rgba(15, 15, 15, 0.95);
             backdrop-filter: blur(15px);
-            border-left: 1px solid #D4AF37;
+            border-left: 1px solid var(--ep-primary, #D4AF37);
             z-index: 101;
             transition: right 0.4s ease;
             padding: 24px;
@@ -1116,11 +1271,11 @@
             justify-content: space-between;
             align-items: center;
             margin-bottom: 20px;
-            border-bottom: 1px solid rgba(212, 175, 55, 0.3);
+            border-bottom: 1px solid rgba(var(--ep-primary-rgb, 212, 175, 55), 0.3);
             padding-bottom: 12px;
         }
 
-        .drawer-header h3 { font-family: 'Cinzel', serif; color: #D4AF37; font-size: 18px; }
+        .drawer-header h3 { font-family: 'Cinzel', serif; color: var(--ep-primary, #D4AF37); font-size: 18px; }
 
         @media (max-width: 480px) {
             .container { width: 100%; max-width: 100%; padding: 20px 14px 90px 14px; }
@@ -1131,7 +1286,7 @@
         }
     </style>
 
-    <script>window.EP_API_BASE=window.EP_API_BASE||(function(){try{var s=localStorage.getItem("ep_api_base");if(s&&/^https?:\/\//.test(s))return s.replace(/\/+$/,"");}catch(e){}if(!/^https?:$/.test(location.protocol))return "http://localhost:3000";var h=location.hostname;if(h==="localhost"||h==="127.0.0.1"||/^\d{1,3}(\.\d{1,3}){3}$/.test(h))return location.origin;return "https://3000-igwkj7pc1u9wwjdrajyjm.e2b.app";})();</script>
+    <script>window.EP_API_BASE=window.EP_API_BASE||(function(){try{var s=localStorage.getItem("ep_api_base");if(s&&/^https?:\/\//.test(s))return s.replace(/\/+$/,"");}catch(e){}if(!/^https?:$/.test(location.protocol))return "http://localhost:3000";var h=location.hostname;if(h==="localhost"||h==="127.0.0.1"||/^\d{1,3}(\.\d{1,3}){3}$/.test(h))return location.origin;return location.origin;})();</script><script>(function(){try{fetch((window.EP_API_BASE||location.origin)+'/api/brand-theme',{cache:'no-store'}).then(function(r){return r&&r.ok?r.json():null;}).then(function(d){var t=d&&d.data;if(!t)return;var H=/^#[0-9a-f]{6}$/i,R=/^\d{1,3},\s*\d{1,3},\s*\d{1,3}$/;var c=':root{';if(H.test(t.primary||'')){c+='--ep-primary:'+t.primary+';';if(R.test(t.primaryRgb||''))c+='--ep-primary-rgb:'+t.primaryRgb+';';}if(H.test(t.secondary||''))c+='--ep-secondary:'+t.secondary+';';if(H.test(t.tertiary||''))c+='--ep-tertiary:'+t.tertiary+';';var K=['bg','surface','card','text','textMuted','textSoft','border','success','warning','error','gradientFrom','gradientTo','glow','panelAccent','panelHighlight'];for(var ii=0;ii<K.length;ii++){var vv=t[K[ii]];if(H.test(String(vv||'')))c+='--ep-'+K[ii]+':'+vv+';';}c+='}';if(c===':root{}')return;function epThemeAnimCss(a){a=a||{};var RM='@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:.001s!important;animation-delay:0s!important;transition-duration:.001s!important;transition-delay:0s!important}}';if(a.enabled===false){return '*,*::before,*::after{animation-duration:.001s!important;animation-delay:0s!important;transition-duration:.001s!important;transition-delay:0s!important}'+RM;}var dur=a.speed==='slow'?'.55s':a.speed==='fast'?'.15s':'.3s';var lift=a.intensity==='subtle'?'2px':a.intensity==='dynamic'?'7px':'4px';var sh=a.intensity==='subtle'?'.12':a.intensity==='dynamic'?'.34':'.2';var x=':root{--ep-anim-dur:'+dur+';--ep-lift:'+lift+';--ep-shadow-a:'+sh+';}';x+='button,a,.btn,.nav-item,input,select,textarea,summary,[class*="card"],[class*="btn"]{transition-property:transform,box-shadow,background-color,border-color,color,opacity!important;transition-duration:var(--ep-anim-dur,.3s)!important;transition-timing-function:ease!important}';x+=a.cardHover===false?'[class*="card"]:hover{transform:none!important}':'[class*="card"]:hover{transform:translateY(calc(-1 * var(--ep-lift,4px)))!important}';x+=a.buttonHover===false?'button:hover,.btn:hover,button:active,.btn:active{transform:none!important}':'button:hover,.btn:hover{transform:translateY(calc(-1 * var(--ep-lift,4px)))}button:active,.btn:active{transform:scale(.97)!important}';if(a.glow===false)x+='*::before,*::after,*{box-shadow:none!important;text-shadow:none!important}';if(a.navTransitions===false)x+='.nav-item,nav a{transition:none!important}';if(a.pageTransitions===false)x+='[class*="section"],.section-title,main>*,.animate-in{animation:none!important}';return x+RM;}var css=c;if(t.preset&&t.preset!=='official'){if(H.test(String(t.bg||'')))css+='body{background-color:'+t.bg+' !important;}';if(H.test(String(t.text||'')))css+='body{color:'+t.text+' !important;}';if(H.test(String(t.border||'')))css+='header,[class*="-card"],.glass-card{border-color:'+t.border+' !important;}';if(H.test(String(t.surface||'')))css+='header{background-color:'+t.surface+' !important;}';}css+=epThemeAnimCss(t.animations);var s=document.createElement('style');s.id='ep-user-theme';s.textContent=css;document.head.appendChild(s);}).catch(function(){});}catch(e){}})();</script>
     <script>
     (function(){
       const API=(window.EP_API_BASE||'http://localhost:3000')+'/api/local';
@@ -1575,7 +1730,7 @@
         }
         box.innerHTML = items.map(function(n){
           return '<div style="padding:14px 0;border-bottom:1px solid rgba(140,140,140,.15);">' +
-            '<div style="color:#D4AF37;font-weight:700;font-size:13px;margin-bottom:5px;">' + esc(n.title || n.subject || 'Notification') + '</div>' +
+            '<div style="color:var(--ep-primary, #D4AF37);font-weight:700;font-size:13px;margin-bottom:5px;">' + esc(n.title || n.subject || 'Notification') + '</div>' +
             '<div style="color:#8C8C8C;font-size:12px;line-height:1.5;">' + esc(n.message || n.body || '') + '</div>' +
             '</div>';
         }).join('');

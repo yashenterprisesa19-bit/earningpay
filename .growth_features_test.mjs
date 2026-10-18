@@ -293,7 +293,7 @@ check(r.status === 403, 'user: spin after disable -> 403', r.status);
 // ===========================================================================
 // ADMIN PANEL UI — Growth & Engagement nav + tabs render and work for real
 // ===========================================================================
-console.log('--- admin_2.html Growth tabs (premium / offers / spin) ---');
+console.log('--- admin_2.html Growth tabs (premium removed by owner / offers / spin) ---');
 const waitMs = ms => new Promise(r => setTimeout(r, ms));
 const p = await loadPage('admin_2.html', { token: TOK, user: { uid: 'UM0001M' }, waitMs: 4500 });
 const w = p.window, doc = w.document;
@@ -306,30 +306,27 @@ await waitMs(3000);
 check(!!w.localStorage.getItem('earningpay_admin_token'), 'UI login stored token');
 try { await w.fetchAllData(); } catch (e) { console.log('fetchAllData threw', e.message); }
 
-// nav entries exist and open their tabs
-for (const tab of ['premium', 'offers', 'spin']) {
+// nav entries exist and open their tabs (Premium & VIP entry points were
+// REMOVED from the Admin Panel at the owner's explicit request, 2026-10;
+// the retained legacy backend under U036 must keep working via API.)
+for (const tab of ['offers', 'spin']) {
   const nav = doc.getElementById('nav-' + tab);
   check(!!nav, 'nav item rendered: nav-' + tab, !!nav);
 }
-try { w.switchTab('premium'); } catch (e) { console.log('switchTab premium threw', e.message); }
-await waitMs(900);
-check(!doc.getElementById('tab-premium').classList.contains('hidden'), 'premium tab opens');
-check(doc.getElementById('tab-users').classList.contains('hidden'), 'switching hides the previous tab');
-const ppBody = doc.getElementById('pp-table-body').innerHTML;
-check(ppBody.includes('Gold VIP'), 'plans table renders from API data (Gold VIP)', ppBody.slice(0, 120));
+check(!doc.getElementById('nav-premium') && !doc.getElementById('tab-premium'),
+  'premium nav + tab removed from the Admin Panel (owner request)',
+  { nav: !!doc.getElementById('nav-premium'), tab: !!doc.getElementById('tab-premium') });
+check(!doc.getElementById('pp-table-body') && !doc.getElementById('pm-table-body') && !doc.getElementById('pg-plan'),
+  'premium plan/membership forms removed from the panel DOM',
+  { pp: !!doc.getElementById('pp-table-body'), pm: !!doc.getElementById('pm-table-body'), pg: !!doc.getElementById('pg-plan') });
 
-// UI grant flow: real form + confirm() + real POST
-const grantBtnRows = doc.getElementById('pg-plan').options.length;
-check(grantBtnRows >= 1, 'grant form has an active plan option', grantBtnRows);
-doc.getElementById('pg-uid').value = U1.uid;
-doc.getElementById('pg-plan').value = String(PLAN_ID);
-doc.getElementById('pg-reason').value = 'UI grant test';
-try { await w.grantPremium(); } catch (e) { console.log('grantPremium threw', e.message); }
-await waitMs(900);
+// grant must still work through the retained API so the Profile phase below
+// sees an active membership (same endpoint the UI used)
+r = await j('POST', '/api/admin/premium/grant',
+  { uid: U1.uid, planId: PLAN_ID, reason: 'grant after panel UI removal', reference: 'g-ui-' + Date.now() }, TOK);
+check(r.status === 200, 'premium grant still works via retained API (U036)', r.status);
 r = await j('GET', '/api/premium/status', null, U1.token);
-check(r.status === 200 && r.d.data.isPremium === true, 'UI grant actually activated premium for the user', r.d.data);
-const pmBody = doc.getElementById('pm-table-body').innerHTML;
-check(pmBody.includes(U1.uid) && pmBody.includes('ACTIVE'), 'memberships table shows the new ACTIVE row', pmBody.slice(0, 160));
+check(r.status === 200 && r.d.data.isPremium === true, 'premium active for the Profile phase', r.d.data);
 
 // Offers tab: create an offer through the real form
 try { w.switchTab('offers'); } catch (e) { console.log('switchTab offers threw', e.message); }
