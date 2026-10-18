@@ -4172,6 +4172,10 @@ function sanitizeSocialLinks(input) {
     }
     const url = String((raw && raw.url) || '').trim();
     if (!url || url.length > 300 || !/^https:\/\//i.test(url)) return { ok: false, error: platform + ' URL must be an https:// link under 300 characters.' };
+    // Reject markup/control characters outright (they are never legitimate in
+    // a profile/page/channel URL). URL serialization percent-encodes many of
+    // them anyway, but refusing at the source keeps stored links provably inert.
+    if (/[\s<>"'`\\\u0000-\u001f\u007f]/.test(url)) return { ok: false, error: platform + ' URL must not contain spaces, quotes, angle brackets, backslashes or control characters.' };
     let u;
     try { u = new URL(url); } catch (e) { return { ok: false, error: 'Invalid URL for ' + platform + '.' }; }
     if (u.username || u.password) return { ok: false, error: platform + ' URL must not embed credentials.' };
