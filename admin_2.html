@@ -1197,27 +1197,10 @@
                     <h2 class="text-3xl font-black tracking-tight text-white">System <span class="text-gold">Controls</span></h2>
                     <p class="text-gray-400 text-xs mt-1">Main Admin only — owner-level switches enforced on the server. Sab toggles default OFF.</p>
                 </div>
-                <div class="glass-card rounded-2xl border border-amber-500/20 p-5 shadow-2xl" id="brand-theme-card">
-                    <h3 class="text-lg font-black text-white mb-2">Theme &amp; Appearance</h3>
-                    <p class="text-xs text-gray-400">Brand colors — database me save hote hain aur Admin Panel + website pages par live apply hote hain. Sirf #RRGGBB hex values accept hote hain; invalid values save nahi hote. Reset ke baad official EarningPay palette wapas aa jata hai.</p>
-                    <div class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-4 mt-4">
-                        <div><label class="block text-gray-300 text-xs font-semibold uppercase tracking-wider mb-1.5" for="bt-primary">Website Primary</label>
-                            <input id="bt-primary" type="color" value="#D4AF37" class="w-full h-11 bg-gray-900 border border-gray-800 rounded-xl cursor-pointer"></div>
-                        <div><label class="block text-gray-300 text-xs font-semibold uppercase tracking-wider mb-1.5" for="bt-secondary">Website Secondary</label>
-                            <input id="bt-secondary" type="color" value="#F3E5AB" class="w-full h-11 bg-gray-900 border border-gray-800 rounded-xl cursor-pointer"></div>
-                        <div><label class="block text-gray-300 text-xs font-semibold uppercase tracking-wider mb-1.5" for="bt-tertiary">Website Accent</label>
-                            <input id="bt-tertiary" type="color" value="#996515" class="w-full h-11 bg-gray-900 border border-gray-800 rounded-xl cursor-pointer"></div>
-                        <div><label class="block text-gray-300 text-xs font-semibold uppercase tracking-wider mb-1.5" for="bt-panelAccent">Panel Accent</label>
-                            <input id="bt-panelAccent" type="color" value="#2196FF" class="w-full h-11 bg-gray-900 border border-gray-800 rounded-xl cursor-pointer"></div>
-                        <div><label class="block text-gray-300 text-xs font-semibold uppercase tracking-wider mb-1.5" for="bt-panelHighlight">Panel Highlight</label>
-                            <input id="bt-panelHighlight" type="color" value="#A855F7" class="w-full h-11 bg-gray-900 border border-gray-800 rounded-xl cursor-pointer"></div>
-                    </div>
-                    <div class="flex flex-wrap items-center gap-3 mt-4">
-                        <button type="button" onclick="epSaveBrandTheme()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold">Save Theme</button>
-                        <button type="button" onclick="epResetBrandTheme()" class="px-4 py-2 bg-gray-800 hover:bg-gray-700 text-gray-200 rounded-xl text-xs font-bold">Reset to Brand Defaults</button>
-                        <span id="bt-status" class="text-[11px] text-gray-500">Loading theme…</span>
-                    </div>
-                </div>
+                <!-- Theme & Appearance MOVED to Theme Studio (single home for
+                     presets, palettes, preview/compare/apply/reset and all
+                     animation controls). System Controls below keep their own
+                     unrelated settings (toggles, RuPayX gateway, backups). -->
                 <div class="glass-card rounded-2xl border border-amber-500/20 p-5 shadow-2xl">
                     <div id="sc-toggles" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
                 </div>
@@ -1271,7 +1254,12 @@
                 </div>
                 <div id="ts-status" class="text-[11px] text-gray-500"></div>
 
+                <div class="flex flex-col md:flex-row items-stretch md:items-center gap-3">
+                    <input id="ts-search" type="search" placeholder="Search 100+ themes by name or style…" oninput="epTsFilter()" class="flex-1 px-4 py-2.5 bg-gray-900 border border-gray-800 rounded-xl text-white text-xs focus:outline-none focus:border-amber-500">
+                    <div id="ts-chips" class="flex flex-wrap gap-2"></div>
+                </div>
                 <div id="ts-gallery" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5"></div>
+                <div id="ts-empty" class="text-xs text-gray-500 hidden">No themes match your search/filter.</div>
 
                 <div class="glass-card rounded-2xl border border-amber-500/20 p-5 shadow-2xl" id="ts-custom-card">
                     <h3 class="text-lg font-black text-white mb-1">Custom Palette</h3>
@@ -1310,6 +1298,29 @@
                         <button type="button" onclick="epStudioPreviewAnimations()" class="px-4 py-2 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 rounded-xl text-xs font-bold">Preview on Panel</button>
                         <button type="button" onclick="epStudioCancelAnimPreview()" class="px-4 py-2 bg-gray-800 hover:bg-gray-700 text-gray-200 rounded-xl text-xs font-bold">Cancel Preview</button>
                         <span id="ts-anim-status" class="text-[11px] text-gray-500"></span>
+                    </div>
+                </div>
+
+                <div class="glass-card rounded-2xl border border-amber-500/20 p-5 shadow-2xl" id="ts-fx-card">
+                    <h3 class="text-lg font-black text-white mb-1">Animation Library <span class="text-[11px] font-bold text-gray-500" id="ts-fx-count"></span></h3>
+                    <p class="text-xs text-gray-400 mb-4">100+ real, distinct effects — searchable &amp; categorized. Har effect ka apna live Preview hai jo sirf is sample stage par apply hota hai; tick karke <b class="text-white">Save Animation Settings</b> karne par website + panel par lagte hain. Restore Defaults sab wapas default par le aata hai. OS reduced-motion preference hamesha respect hoti hai.</p>
+                    <div class="flex flex-col md:flex-row items-stretch md:items-center gap-3 mb-3">
+                        <input id="ts-fx-search" type="search" placeholder="Search effects… (lift, spin, shake, shimmer, pulse…)" oninput="epTsFxRender()" class="flex-1 px-4 py-2.5 bg-gray-900 border border-gray-800 rounded-xl text-white text-xs focus:outline-none focus:border-amber-500">
+                        <div id="ts-fx-chips" class="flex flex-wrap gap-2"></div>
+                    </div>
+                    <div id="ts-fx-stage" class="p-4 rounded-xl bg-gray-950/80 border border-amber-500/20 mb-3 flex flex-wrap items-center gap-3 overflow-hidden" style="min-height:112px">
+                        <div class="balance-card p-3 rounded-xl border border-gray-700 bg-gray-900"><div class="text-[10px] text-gray-400">Total Balance</div><div class="text-white font-black">₹12,450.00</div></div>
+                        <button type="button" class="btn bg-gold text-gray-950 px-4 py-2 rounded-xl text-xs font-bold">Sample Button</button>
+                        <span class="nav-item px-3 py-1 rounded-lg bg-gray-800 text-xs text-gray-300">Home</span>
+                        <div class="section-title text-white text-sm font-bold">Section Title</div>
+                        <div class="ep-spin-mini w-9 h-9 rounded-full border-2 border-gray-600 border-t-white"></div>
+                        <span class="badge-soft px-2 py-1 rounded-md bg-emerald-500/15 text-emerald-300 text-[10px]">Success</span>
+                        <div class="modal-card p-3 rounded-xl bg-gray-900 border border-gray-700 text-xs text-gray-300">Dialog sample</div>
+                    </div>
+                    <div id="ts-fx-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-[420px] overflow-y-auto pr-1"></div>
+                    <div class="flex flex-wrap items-center gap-3 mt-4">
+                        <button type="button" onclick="epStudioRestoreAnimDefaults()" class="px-4 py-2 bg-rose-600/10 hover:bg-rose-600/20 text-rose-300 border border-rose-500/30 rounded-xl text-xs font-bold">↺ Restore Defaults</button>
+                        <span id="ts-fx-status" class="text-[11px] text-gray-500"></span>
                     </div>
                 </div>
             </div>
@@ -1749,6 +1760,28 @@
                                 <label class="block text-gray-400 text-xs uppercase tracking-wider font-semibold mb-2">Telegram Channel</label>
                                 <input id="support-tg-channel" type="url" class="w-full px-4 py-3 bg-gray-900/90 border border-gray-800 rounded-xl text-white text-sm" placeholder="Existing Telegram channel">
                             </div>
+                        </div>
+
+                        <div class="mt-6 pt-5 border-t border-gray-800/80">
+                            <h4 class="text-sm font-black text-white mb-1">Social Links</h4>
+                            <p class="text-[11px] text-gray-400 mb-3">Sirf Instagram, Facebook aur YouTube Channel. Save karne par yeh links chaaron pages (Home, Product, Profile, Team) par ek saath badalte hain — alag se HTML edit nahi karni padti. URL https + official domain par honi chahiye; WhatsApp / Telegram links upar se hi manage hote hain.</p>
+                            <div class="flex flex-wrap items-end gap-2 mb-3">
+                                <div>
+                                    <label class="block text-gray-400 text-[10px] uppercase tracking-wider mb-1">Platform</label>
+                                    <select id="ss-social-platform" class="px-3 py-2.5 bg-gray-900/90 border border-gray-800 rounded-xl text-white text-sm">
+                                        <option value="instagram">Instagram</option>
+                                        <option value="facebook">Facebook</option>
+                                        <option value="youtube">YouTube Channel</option>
+                                    </select>
+                                </div>
+                                <div class="flex-1 min-w-[220px]">
+                                    <label class="block text-gray-400 text-[10px] uppercase tracking-wider mb-1">Profile / Page / Channel URL</label>
+                                    <input id="ss-social-url" type="url" placeholder="https://www.instagram.com/yourname" class="w-full px-3 py-2.5 bg-gray-900/90 border border-gray-800 rounded-xl text-white text-sm">
+                                </div>
+                                <button type="button" onclick="epSocialAdd()" class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-extrabold">+ Add</button>
+                            </div>
+                            <div id="ss-social-list" class="space-y-2"></div>
+                            <div id="ss-social-empty" class="text-[11px] text-gray-500">No social links yet — added entries yahan dikhein gi aur Save ke baad chaaron pages par lag jayen gi.</div>
                         </div>
 
                         <div class="flex items-center justify-between gap-3 flex-wrap mt-5">
@@ -3208,6 +3241,11 @@
             var as = document.getElementById('ep-anim-override');
             if (!as) { as = document.createElement('style'); as.id = 'ep-anim-override'; document.head.appendChild(as); }
             as.textContent = window.epAnimCss ? window.epAnimCss(t.animations || {}) : '';
+            // Active Animation-Studio effects — server-assembled from the
+            // id-validated catalog, so saved settings can never smuggle in CSS.
+            var fx = document.getElementById('ep-fx-override');
+            if (!fx) { fx = document.createElement('style'); fx.id = 'ep-fx-override'; document.head.appendChild(fx); }
+            fx.textContent = String(t.effectsCss || '');
         };
         window.epLoadBrandTheme = async function () {
             var st = document.getElementById('bt-status');
@@ -3324,7 +3362,7 @@
             const active = String(view.preset || '') === p.id;
             const inCompare = window.__epStudio.compare.indexOf(p.id) !== -1;
             return `
-            <div class="glass-card rounded-2xl p-4 border border-amber-500/20 ${active ? 'ring-2 ring-emerald-500/70' : ''}">
+            <div class="glass-card rounded-2xl p-4 border border-amber-500/20 ${active ? 'ring-2 ring-emerald-500/70' : ''}" data-ts-name="${epTsEsc(String(p.name).toLowerCase())}" data-ts-cat="${epTsEsc(String(p.category || 'modern'))}">
                 <div class="flex items-start justify-between gap-2">
                     <div>
                         <div class="text-white font-black text-lg leading-tight">${epTsEsc(p.name)}</div>
@@ -3507,6 +3545,8 @@
         };
         window.epStudioCancelAnimPreview = function () {
             const t = window.__epStudio.view || {};
+            const fxp = document.getElementById('ep-fx-preview');
+            if (fxp) fxp.textContent = '';
             const el = document.getElementById('ep-anim-override');
             if (el) el.textContent = window.epAnimCss(t.animations || {});
             const s = document.getElementById('ts-anim-status');
@@ -3515,6 +3555,7 @@
         window.epStudioSaveAnimations = async function () {
             if (!window.epIsMainAdmin()) { alert('Yeh action sirf Main Admin ke li hai. (Main Admin only.)'); return; }
             const a = epTsAnimFromForm();
+            a.effects = (window.__epStudio && Array.isArray(window.__epStudio.fxSel)) ? window.__epStudio.fxSel.slice() : [];
             if (!confirm('Save animation settings? Website + Admin Panel dono par apply honge (reduced-motion users ke liye OS preference hamesha respect hoti rahegi).')) return;
             const s = document.getElementById('ts-anim-status');
             if (s) s.textContent = 'Saving…';
@@ -3567,6 +3608,9 @@
                 if (g) g.innerHTML = (t.presets || []).map(p => epTsCard(p, t)).join('');
                 epTsFillCustom(t);
                 epTsFillAnim(t.animations || {});
+                window.epTsRenderThemeChips();
+                window.epTsFilter();
+                window.epTsInitFx(t);
                 const cnt = document.getElementById('ts-compare-count');
                 if (cnt) cnt.textContent = 'Compare: ' + window.__epStudio.compare.length + '/3';
                 const btn = document.getElementById('ts-compare-btn');
@@ -3574,6 +3618,112 @@
                 if (st) st.textContent = '✓ ' + ((t.presets || []).length) + ' complete themes loaded' + (t.updatedAt ? ' · last saved ' + new Date(t.updatedAt).toLocaleString() : ' · official defaults active') + '.';
             } catch (e) {
                 if (st) st.textContent = 'Theme Studio load failed: ' + ((e && e.message) || e);
+            }
+        };
+        // ---- Theme search + category filter (100+ gallery) ----------------
+        window.epTsRenderThemeChips = function () {
+            const box = document.getElementById('ts-chips');
+            if (!box) return;
+            const t = window.__epStudio.view || {};
+            if (window.__epStudio.themeCat === undefined) window.__epStudio.themeCat = 'all';
+            const cats = ['all', 'dark', 'light', 'luxury', 'business', 'modern'];
+            box.innerHTML = cats.map(c => `<button type="button" onclick="epTsSetCat('${c}')" class="px-3 py-1.5 rounded-lg text-[11px] font-bold border transition ${window.__epStudio.themeCat === c ? 'bg-gold text-gray-950 border-transparent' : 'bg-gray-800 text-gray-300 border-gray-700 hover:bg-gray-700'}">${c === 'all' ? 'All (' + (t.presets || []).length + ')' : c.charAt(0).toUpperCase() + c.slice(1)}</button>`).join('');
+        };
+        window.epTsSetCat = function (c) { window.__epStudio.themeCat = c; window.epTsRenderThemeChips(); window.epTsFilter(); };
+        window.epTsFilter = function () {
+            const q = String((document.getElementById('ts-search') || {}).value || '').trim().toLowerCase();
+            const cat = window.__epStudio.themeCat || 'all';
+            let shown = 0;
+            document.querySelectorAll('#ts-gallery > div').forEach(el => {
+                const name = String(el.getAttribute('data-ts-name') || '');
+                const c = String(el.getAttribute('data-ts-cat') || '');
+                const ok = (cat === 'all' || c === cat) && (!q || name.indexOf(q) !== -1);
+                el.classList.toggle('hidden', !ok);
+                if (ok) shown++;
+            });
+            const e = document.getElementById('ts-empty');
+            if (e) e.classList.toggle('hidden', shown > 0);
+        };
+        // ---- Animation Library (100+ effects: search, filter, preview) ----
+        window.epTsInitFx = function (t) {
+            window.__epStudio.fxSel = (t.animations && Array.isArray(t.animations.effects)) ? t.animations.effects.slice() : [];
+            window.__epStudio.fxCat = 'all';
+            const cats = ['all'];
+            (t.animationPresets || []).forEach(p => { if (cats.indexOf(p.category) === -1) cats.push(p.category); });
+            window.__epStudio.fxCatList = cats;
+            window.epTsFxRenderChips();
+            window.epTsFxRender();
+        };
+        window.epTsFxRenderChips = function () {
+            const box = document.getElementById('ts-fx-chips');
+            if (!box) return;
+            box.innerHTML = (window.__epStudio.fxCatList || ['all']).map(c => `<button type="button" onclick="epTsFxSetCat('${c}')" class="px-3 py-1.5 rounded-lg text-[11px] font-bold border transition ${window.__epStudio.fxCat === c ? 'bg-gold text-gray-950 border-transparent' : 'bg-gray-800 text-gray-300 border-gray-700 hover:bg-gray-700'}">${c === 'all' ? 'All' : c.charAt(0).toUpperCase() + c.slice(1)}</button>`).join('');
+        };
+        window.epTsFxSetCat = function (c) { window.__epStudio.fxCat = c; window.epTsFxRenderChips(); window.epTsFxRender(); };
+        window.epTsFxRender = function () {
+            const t = window.__epStudio.view || {};
+            const presets = t.animationPresets || [];
+            const cnt = document.getElementById('ts-fx-count');
+            if (cnt) cnt.textContent = '(' + presets.length + ' effects · ' + ((window.__epStudio.fxSel || []).length) + ' active)';
+            const list = document.getElementById('ts-fx-list');
+            if (!list) return;
+            const q = String((document.getElementById('ts-fx-search') || {}).value || '').trim().toLowerCase();
+            const cat = window.__epStudio.fxCat || 'all';
+            const rows = presets.filter(p => (cat === 'all' || p.category === cat) &&
+                (!q || String(p.name).toLowerCase().indexOf(q) !== -1 || String(p.id).toLowerCase().indexOf(q) !== -1 || String(p.category).indexOf(q) !== -1 || String(p.target).indexOf(q) !== -1));
+            list.innerHTML = rows.map(p => {
+                const on = (window.__epStudio.fxSel || []).indexOf(p.id) !== -1;
+                return `<label class="flex items-center gap-2 p-2.5 rounded-lg bg-gray-900/60 border border-gray-800 text-[11px] text-gray-300 cursor-pointer">
+                    <input type="checkbox" ${on ? 'checked' : ''} onchange="epTsFxToggle('${p.id}', this.checked)" class="w-3.5 h-3.5 shrink-0">
+                    <span class="flex-1 min-w-0"><b class="text-white text-[11px] block truncate">${epTsEsc(p.name)}</b><span class="block text-[9px] text-gray-500 uppercase tracking-wider">${epTsEsc(p.category)} · ${epTsEsc(p.target)}</span></span>
+                    <button type="button" onclick="event.preventDefault();event.stopPropagation();epStudioPreviewFx('${p.id}')" class="px-2 py-1 rounded-md bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 text-[10px] font-bold shrink-0">Preview</button>
+                </label>`;
+            }).join('') || '<div class="text-[11px] text-gray-500">No effects match your search.</div>';
+        };
+        window.epTsFxToggle = function (id, on) {
+            const sel = window.__epStudio.fxSel = window.__epStudio.fxSel || [];
+            const i = sel.indexOf(id);
+            if (on) { if (i === -1) sel.push(id); } else if (i !== -1) sel.splice(i, 1);
+            const cnt = document.getElementById('ts-fx-count');
+            const t = window.__epStudio.view || {};
+            if (cnt) cnt.textContent = '(' + ((t.animationPresets || []).length) + ' effects · ' + sel.length + ' active)';
+        };
+        // Preview injects the effect SCOPED to #ts-fx-stage only (selector parts
+        // get the stage prefix) — the live website is never touched.
+        window.epStudioPreviewFx = function (id) {
+            const t = window.__epStudio.view || {};
+            const p = (t.animationPresets || []).find(x => x.id === id);
+            if (!p) return;
+            let css = String(p.css || '');
+            String(p.sel || '').split(',').filter(Boolean).forEach(part => {
+                css = css.split(part).join('#ts-fx-stage ' + part);
+            });
+            let st = document.getElementById('ep-fx-preview');
+            if (!st) { st = document.createElement('style'); st.id = 'ep-fx-preview'; document.head.appendChild(st); }
+            st.textContent = css;
+            const s = document.getElementById('ts-fx-status');
+            if (s) s.textContent = '⏳ Previewing "' + p.name + '" on the sample stage only — tick it + Save Animation Settings to apply live.';
+        };
+        window.epStudioRestoreAnimDefaults = async function () {
+            if (!window.epIsMainAdmin()) { alert('Yeh action sirf Main Admin ke li hai. (Main Admin only.)'); return; }
+            const t = window.__epStudio.view || {};
+            const defaults = Object.assign({}, t.animDefaults || {});
+            defaults.effects = [];
+            if (!confirm('Restore DEFAULT animation settings?\n\nAll saved effects cleared + intensity/speed wapas defaults — yeh database me save hoga.')) return;
+            try {
+                const d = await epFetch('/api/admin/brand-theme/save', { method: 'POST', body: JSON.stringify({ animations: defaults }) });
+                const view = (d && d.data) || {};
+                window.epApplyBrandTheme(view);
+                window.__epStudio.view = view;
+                window.epTsFillAnim(view.animations || {});
+                window.epTsInitFx(view);
+                const fxp = document.getElementById('ep-fx-preview');
+                if (fxp) fxp.textContent = '';
+                const s = document.getElementById('ts-fx-status');
+                if (s) s.textContent = '✓ Animation defaults restored and saved.';
+                alert('Animation defaults restored and saved.');
+            } catch (e) {
+                alert('Restore failed: ' + ((e && e.message) || e));
             }
         };
         // Animation settings → CSS (identical generator is inlined in every
@@ -3589,7 +3739,8 @@
             const dur = a.speed === 'slow' ? '.55s' : a.speed === 'fast' ? '.15s' : '.3s';
             const lift = a.intensity === 'subtle' ? '2px' : a.intensity === 'dynamic' ? '7px' : '4px';
             const sh = a.intensity === 'subtle' ? '.12' : a.intensity === 'dynamic' ? '.34' : '.2';
-            let css = ':root{--ep-anim-dur:' + dur + ';--ep-lift:' + lift + ';--ep-shadow-a:' + sh + ';}';
+            const fxm = (a.speed === 'slow' ? 1.4 : a.speed === 'fast' ? 0.65 : 1) * (a.intensity === 'subtle' ? 0.8 : a.intensity === 'dynamic' ? 1.25 : 1);
+            let css = ':root{--ep-anim-dur:' + dur + ';--ep-lift:' + lift + ';--ep-shadow-a:' + sh + ';--ep-fx-mult:' + fxm.toFixed(2) + ';}';
             css += 'button,a,.btn,.nav-item,input,select,textarea,summary,[class*="card"],[class*="btn"],#ts-anim-sample{transition-property:transform,box-shadow,background-color,border-color,color,opacity!important;transition-duration:var(--ep-anim-dur,.3s)!important;transition-timing-function:ease!important}';
             if (a.cardHover === false) css += '[class*="card"]:hover,#ts-anim-sample:hover{transform:none!important}';
             else css += '[class*="card"]:hover,#ts-anim-sample:hover{transform:translateY(calc(-1 * var(--ep-lift,4px)))!important}';
@@ -6543,6 +6694,57 @@
          * SUPPORT SETTINGS — Node.js + MySQL backend
          * (loaded on admin login; reads/writes the real support_settings row)
          * ============================================================ */
+        // ---- SOCIAL LINKS MANAGER (Instagram / Facebook / YouTube) ---------
+        // Working list lives in memory; NOTHING is written until the existing
+        // "Save Support Settings" button PUTs the full config (server re-validates
+        // every URL: https-only + per-platform host allowlist).
+        window.__epSocial = window.__epSocial || [];
+        const EP_SOCIAL_ICONS = { instagram: 'fab fa-instagram', facebook: 'fab fa-facebook-f', youtube: 'fa fa-youtube' };
+        const EP_SOCIAL_LABELS = { instagram: 'Instagram', facebook: 'Facebook', youtube: 'YouTube Channel' };
+        function epSocialRender() {
+            const box = document.getElementById('ss-social-list');
+            const empty = document.getElementById('ss-social-empty');
+            const list = Array.isArray(window.__epSocial) ? window.__epSocial : [];
+            if (empty) empty.classList.toggle('hidden', list.length > 0);
+            if (!box) return;
+            box.innerHTML = list.map((e, i) => `
+                <div class="flex flex-wrap items-center gap-2 p-2.5 rounded-xl bg-gray-900/60 border border-gray-800">
+                    <i class="${EP_SOCIAL_ICONS[e.platform] || 'fa fa-link'} text-gray-300 w-5 text-center"></i>
+                    <span class="text-[11px] font-bold text-white w-24">${escHtml(EP_SOCIAL_LABELS[e.platform] || e.platform)}</span>
+                    <input type="url" value="${escHtml(String(e.url || ''))}" onchange="epSocialEdit(${i}, this.value)" class="flex-1 min-w-[180px] px-3 py-1.5 bg-gray-950 border border-gray-700 rounded-lg text-white text-[11px]">
+                    <label class="flex items-center gap-1 text-[10px] text-gray-400 cursor-pointer"><input type="checkbox" ${e.enabled !== false ? 'checked' : ''} onchange="epSocialToggle(${i}, this.checked)"> Enabled</label>
+                    <button type="button" onclick="epSocialDelete(${i})" class="px-2.5 py-1.5 bg-rose-600/15 hover:bg-rose-600/25 border border-rose-500/30 text-rose-300 rounded-lg text-[10px] font-bold">Delete</button>
+                </div>`).join('');
+        }
+        window.epSocialAdd = function () {
+            const platform = String((document.getElementById('ss-social-platform') || {}).value || 'instagram');
+            const url = String((document.getElementById('ss-social-url') || {}).value || '').trim();
+            if (!/^https:\/\//i.test(url)) { alert('URL https:// se start honi chahiye.'); return; }
+            let host = '';
+            try { host = new URL(url).hostname.toLowerCase(); } catch (e) { alert('Invalid URL.'); return; }
+            const allowed = { instagram: ['instagram.com', 'www.instagram.com'], facebook: ['facebook.com', 'www.facebook.com', 'm.facebook.com', 'web.facebook.com', 'fb.com'], youtube: ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be'] };
+            if (!allowed[platform] || allowed[platform].indexOf(host) === -1) { alert('URL must be on the official ' + (EP_SOCIAL_LABELS[platform] || platform) + ' domain.'); return; }
+            window.__epSocial = window.__epSocial || [];
+            if (window.__epSocial.length >= 12) { alert('Maximum 12 social links.'); return; }
+            window.__epSocial.push({ id: platform + '-' + Date.now().toString(36), platform, url, enabled: true });
+            const u = document.getElementById('ss-social-url'); if (u) u.value = '';
+            epSocialRender();
+            const s = document.getElementById('support-settings-status');
+            if (s) s.textContent = 'Social link added — "Save Support Settings" dabao permanent karne ke liye.';
+        };
+        window.epSocialEdit = function (i, url) {
+            if (!window.__epSocial[i]) return;
+            window.__epSocial[i].url = String(url || '').trim();
+        };
+        window.epSocialToggle = function (i, on) { if (window.__epSocial[i]) window.__epSocial[i].enabled = !!on; };
+        window.epSocialDelete = function (i) {
+            const e = window.__epSocial[i];
+            if (!e) return;
+            if (!confirm('Delete this ' + (EP_SOCIAL_LABELS[e.platform] || 'social') + ' link?\n\n' + e.url + '\n\n"Save Support Settings" dabne tak DB me delete nahi hoga.')) return;
+            window.__epSocial.splice(i, 1);
+            epSocialRender();
+        };
+
         window.loadSupportSettings = async function() {
             const st = document.getElementById('support-settings-status');
             try {
@@ -6557,6 +6759,8 @@
                 set('support-wa-channel', v.whatsappChannel || 'https://whatsapp.com/channel/0029Vb83jtg42Dch8OMtEi2z');
                 set('support-tg-support', v.telegramSupport || 'https://t.me/EarningPayService1');
                 set('support-tg-channel', v.telegramChannel || 'https://t.me/EarningPay20');
+                window.__epSocial = Array.isArray(v.social) ? v.social.map(e => ({ id: e.id, platform: e.platform, url: e.url, enabled: e.enabled !== false })) : [];
+                epSocialRender();
                 if (st) st.textContent = 'Saved settings loaded from MySQL';
             } catch (error) {
                 if (st) st.textContent = 'Could not read support settings: ' + (error?.message || error);
@@ -6577,7 +6781,7 @@
                 const full = code.replace(/^\+/, '') + number;
                 await epFetch('/api/admin/support-settings', {
                     method: 'PUT',
-                    body: JSON.stringify({ whatsapp: full, telegram: tgSupport, whatsappChannel: waChannel, telegramChannel: tgChannel })
+                    body: JSON.stringify({ whatsapp: full, telegram: tgSupport, whatsappChannel: waChannel, telegramChannel: tgChannel, social: Array.isArray(window.__epSocial) ? window.__epSocial : [] })
                 });
                 if (st) st.textContent = '✓ Support settings saved';
                 alert('Support settings saved successfully.');

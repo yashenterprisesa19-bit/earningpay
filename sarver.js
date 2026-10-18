@@ -3934,10 +3934,21 @@ app.post('/api/spin/spin', requireAuth, async (req, res) => {
     if (prize > 0) {
       balanceAfter = Number((effectiveBalanceInr(fresh) + prize).toFixed(4));
       const ucols = await columns('users');
-      const bcols = ['balance', 'totalbalance', 'totalBalance'].filter(c => ucols.has(c));
+      // Spin prize credit must move EVERY money mirror together — writing only
+      // `balance`/`totalbalance` left the Admin Panel reading a stale
+      // balance_inr=0 (and balance_usdt) after every winning spin (caught by
+      // the post-suite mirror consistency check).
+      const bcols = ['balance', 'balance_inr', 'totalbalance', 'totalBalance', 'balance_usdt'].filter(c => ucols.has(c));
       if (bcols.length) {
+        const bvals = {
+          balance: balanceAfter,
+          balance_inr: balanceAfter,
+          totalbalance: balanceAfter,
+          totalBalance: balanceAfter,
+          balance_usdt: Number((balanceAfter / USDT_TO_INR).toFixed(4))
+        };
         await conn.query(`UPDATE users SET ${bcols.map(c => `\`${c}\`=?`).join(',')} WHERE \`uid\`=?`,
-          [...bcols.map(() => balanceAfter), uid]);
+          [...bcols.map(c => bvals[c]), uid]);
       }
     }
     await conn.query(
@@ -4139,6 +4150,44 @@ const SUPPORT_DEFAULTS = {
   telegramChannel: 'https://t.me/EarningPay20'
 };
 
+// Social contact links (Instagram / Facebook / YouTube Channel only) live in
+// the SAME support_settings row as JSON inside support_message — no schema
+// change, same row the four website pages already read. Strict validation:
+// https-only, host allowlist per platform, no credentials in the URL.
+const SOCIAL_PLATFORM_HOSTS = {
+  instagram: ['instagram.com', 'www.instagram.com'],
+  facebook: ['facebook.com', 'www.facebook.com', 'm.facebook.com', 'web.facebook.com', 'fb.com', 'www.fb.com'],
+  youtube: ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be']
+};
+const SOCIAL_PLATFORM_LABELS = { instagram: 'Instagram', facebook: 'Facebook', youtube: 'YouTube Channel' };
+function sanitizeSocialLinks(input) {
+  if (!Array.isArray(input)) return { ok: false, error: 'Social links must be an array.' };
+  if (input.length > 12) return { ok: false, error: 'Too many social links (max 12).' };
+  const out = [];
+  const seen = new Set();
+  for (const raw of input) {
+    const platform = String((raw && raw.platform) || '').toLowerCase().trim();
+    if (!SOCIAL_PLATFORM_HOSTS[platform]) {
+      return { ok: false, error: 'Unsupported platform "' + String((raw && raw.platform) || '').slice(0, 24) + '" — allowed: instagram, facebook, youtube.' };
+    }
+    const url = String((raw && raw.url) || '').trim();
+    if (!url || url.length > 300 || !/^https:\/\//i.test(url)) return { ok: false, error: platform + ' URL must be an https:// link under 300 characters.' };
+    let u;
+    try { u = new URL(url); } catch (e) { return { ok: false, error: 'Invalid URL for ' + platform + '.' }; }
+    if (u.username || u.password) return { ok: false, error: platform + ' URL must not embed credentials.' };
+    if (!SOCIAL_PLATFORM_HOSTS[platform].includes(u.hostname.toLowerCase())) {
+      return { ok: false, error: 'URL must belong to ' + platform + ' (got host "' + u.hostname.slice(0, 40) + '").' };
+    }
+    let id = String((raw && raw.id) || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24);
+    if (!id) id = platform + '-' + (out.length + 1) + '-' + Math.random().toString(36).slice(2, 6);
+    while (seen.has(id)) id = id + '-' + Math.random().toString(36).slice(2, 4);
+    seen.add(id);
+    const en = raw && raw.enabled;
+    out.push({ id, platform, url: u.toString().slice(0, 300), enabled: !(en === false || en === 0 || en === 'false') });
+  }
+  return { ok: true, value: out };
+}
+
 app.get("/api/admin/support-settings", requireAdmin, async (req, res) => {
   try {
     const [rows] = await pool.query('SELECT * FROM support_settings ORDER BY id LIMIT 1');
@@ -4152,7 +4201,8 @@ app.get("/api/admin/support-settings", requireAdmin, async (req, res) => {
         whatsappNumber: (row && row.whatsapp) || SUPPORT_DEFAULTS.whatsappNumber,
         whatsappChannel: channels.whatsappChannel || SUPPORT_DEFAULTS.whatsappChannel,
         telegramSupport: (row && row.telegram) || SUPPORT_DEFAULTS.telegramSupport,
-        telegramChannel: channels.telegramChannel || SUPPORT_DEFAULTS.telegramChannel
+        telegramChannel: channels.telegramChannel || SUPPORT_DEFAULTS.telegramChannel,
+        social: Array.isArray(channels.social) ? channels.social : []
       }
     });
   } catch (e) { res.status(500).json({ error: e.message }); }
@@ -4174,7 +4224,20 @@ app.put("/api/admin/support-settings", requireAdmin, async (req, res) => {
     if (!/^https:\/\/\S{5,300}$/.test(whatsappChannel)) return res.status(400).json({ error: 'WhatsApp channel must be an https:// link.' });
     if (!/^https:\/\/\S{5,300}$/.test(telegram)) return res.status(400).json({ error: 'Telegram support must be an https:// link.' });
     if (!/^https:\/\/\S{5,300}$/.test(telegramChannel)) return res.status(400).json({ error: 'Telegram channel must be an https:// link.' });
-    const channels = JSON.stringify({ whatsappChannel, telegramChannel });
+    // Social links: keep the previously saved list unless the admin sends a
+    // new one (the panel always sends the full edited list on Save).
+    let social = [];
+    try {
+      const [er] = await pool.query('SELECT support_message FROM support_settings ORDER BY id LIMIT 1');
+      const prev = er[0] && er[0].support_message ? (JSON.parse(er[0].support_message) || {}) : {};
+      if (Array.isArray(prev.social)) social = prev.social;
+    } catch (e) { social = []; }
+    if (req.body?.social !== undefined) {
+      const sv = sanitizeSocialLinks(req.body.social);
+      if (!sv.ok) return res.status(400).json({ error: sv.error });
+      social = sv.value;
+    }
+    const channels = JSON.stringify({ whatsappChannel, telegramChannel, social });
     const [rows] = await pool.query('SELECT id FROM support_settings ORDER BY id LIMIT 1');
     if (rows.length) {
       await pool.query('UPDATE support_settings SET `whatsapp`=?, `telegram`=?, `support_message`=? WHERE id=?', [whatsapp, telegram, channels, rows[0].id]);
@@ -4208,7 +4271,8 @@ app.get("/api/support-settings", async (req, res) => {
         whatsappNumber: (row && row.whatsapp) || SUPPORT_DEFAULTS.whatsappNumber,
         whatsappChannel: channels.whatsappChannel || SUPPORT_DEFAULTS.whatsappChannel,
         telegramSupport: (row && row.telegram) || SUPPORT_DEFAULTS.telegramSupport,
-        telegramChannel: channels.telegramChannel || SUPPORT_DEFAULTS.telegramChannel
+        telegramChannel: channels.telegramChannel || SUPPORT_DEFAULTS.telegramChannel,
+        social: Array.isArray(channels.social) ? channels.social : []
       }
     });
   } catch (e) { res.status(500).json({ error: e.message }); }
@@ -4926,11 +4990,16 @@ app.post("/api/rupayx/create-order", requireAuth, async (req, res) => {
     // Official docs (rupayex.net/documentation): required body = user_token,
     // amount, order_id, redirect_url; optional = customer_mobile, remark1.
     // user_token is the merchant API token (docs: "Your API token").
-    const gw = await rupayxCall(cfg, 'POST', '/create-order', {
+    // Docs list customer_mobile as OPTIONAL — include it only when the buyer
+    // profile actually has a phone number; never invent a value.
+    const buyerPhone = String(buyer.phone || buyer.mobile || '').replace(/\D/g, '').slice(0, 15);
+    const orderBody = {
       user_token: cfg.apiToken,
       amount, order_id: orderId, redirect_url: redirectUrl,
       remark1: 'EarningPay'
-    });
+    };
+    if (buyerPhone) orderBody.customer_mobile = buyerPhone;
+    const gw = await rupayxCall(cfg, 'POST', '/create-order', orderBody);
     const d = gw.data || {};
     const paymentUrl = String(d.payment_url || d.paymentUrl || '');
     if (!paymentUrl) {
@@ -6175,12 +6244,13 @@ const BRAND_THEME_OFFICIAL = {
   gradientFrom: '#D4AF37', gradientTo: '#996515', glow: '#D4AF37',
   panelAccent: '#2196FF', panelHighlight: '#A855F7'
 };
-const BRAND_ANIM_DEFAULTS = { enabled: true, intensity: 'balanced', speed: 'normal', cardHover: true, buttonHover: true, pageTransitions: true, glow: true, navTransitions: true };
+const BRAND_ANIM_DEFAULTS = { enabled: true, intensity: 'balanced', speed: 'normal', cardHover: true, buttonHover: true, pageTransitions: true, glow: true, navTransitions: true, effects: [] };
 const BRAND_ANIM_BOOL_KEYS = ['enabled', 'cardHover', 'buttonHover', 'pageTransitions', 'glow', 'navTransitions'];
 const BRAND_ANIM_INTENSITIES = ['subtle', 'balanced', 'dynamic'];
 const BRAND_ANIM_SPEEDS = ['slow', 'normal', 'fast'];
 
-const BRAND_THEME_PRESETS = [
+// The original six EarningPay themes are kept verbatim as curated specs.
+const CURATED_THEME_PRESETS = [
   {
     id: 'midnight-navy', name: 'Midnight Navy',
     description: 'Deep navy canvas with electric-blue actions and soft-white type — clean fintech energy.',
@@ -6212,7 +6282,309 @@ const BRAND_THEME_PRESETS = [
     colors: { primary: '#9B2C3B', secondary: '#E8C98A', tertiary: '#6B1F2A', bg: '#190B10', surface: '#23111A', card: '#2B1622', text: '#F6ECE2', textMuted: '#B79A93', textSoft: '#E3CFC2', border: '#3B212C', success: '#34D399', warning: '#FBBF24', error: '#F87171', gradientFrom: '#9B2C3B', gradientTo: '#E8C98A', glow: '#9B2C3B', panelAccent: '#E8C98A', panelHighlight: '#9B2C3B' }
   }
 ];
+const CURATED_THEME_CATEGORIES = { 'midnight-navy': 'business', 'luxury-gold': 'luxury', 'royal-purple': 'dark', 'emerald-elite': 'modern', 'graphite-silver': 'modern', 'burgundy-luxe': 'luxury' };
+for (const p of CURATED_THEME_PRESETS) p.category = CURATED_THEME_CATEGORIES[p.id] || 'modern';
+
+// --- Generated library: 100+ DISTINCT, coordinated palettes ----------------
+// MAINTAINABLE configuration system: each theme is a compact spec (hue +
+// mode + accent pair) expanded into the full 18-color palette by ONE
+// derivation function, so every preset is coordinated by construction —
+// no hand-copied near-identical cards. 24 colour families x 4 styles + the
+// 6 curated themes = 102 complete design systems.
+function hslHex(h, s, l) {
+  h = ((Math.round(h) % 360) + 360) % 360;
+  s = Math.max(0, Math.min(100, s)) / 100;
+  l = Math.max(0, Math.min(100, l)) / 100;
+  const k = n => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  const to = x => Math.round(255 * x).toString(16).padStart(2, '0');
+  return ('#' + to(f(0)) + to(f(8)) + to(f(4))).toUpperCase();
+}
+const THEME_HUES = [
+  [350, 'Crimson'], [15, 'Vermilion'], [30, 'Coral'], [45, 'Amber'], [55, 'Gold'], [60, 'Olive'],
+  [75, 'Lime'], [95, 'Forest'], [130, 'Emerald'], [150, 'Jade'], [165, 'Aquamarine'], [185, 'Teal'],
+  [200, 'Cerulean'], [215, 'Azure'], [230, 'Cobalt'], [255, 'Sapphire'], [245, 'Indigo'], [268, 'Violet'],
+  [282, 'Amethyst'], [297, 'Orchid'],  [315, 'Magenta'], [333, 'Fuchsia'], [342, 'Raspberry'], [38, 'Tangerine']
+];
+// [styleId, namePrefix, category, dark?, background L, card L, accent L, saturation multiplier]
+const THEME_STYLES = [
+  ['abyss', 'Abyss', 'dark', true, 5, 10, 70, 0.55],
+  ['slate', 'Slate', 'business', true, 9, 15, 66, 0.35],
+  ['porcelain', 'Porcelain', 'light', false, 95, 99, 40, 0.75],
+  ['ivory', 'Ivory', 'light', false, 97, 99.5, 44, 0.55]
+];
+const THEME_STYLE_BLURB = {
+  abyss: 'ultra-deep background with luminous accents — immersive night mode',
+  slate: 'soft charcoal surfaces and calm accents — professional and understated',
+  porcelain: 'clean cool-white canvas with crisp accents — bright and airy',
+  ivory: 'warm off-white surfaces with gentle accents — soft and welcoming'
+};
+function deriveThemeColors(dark, hue, bgL, cardL, accentL, satMul, accent2Hue) {
+  const sat = Math.max(30, Math.min(92, 62 * satMul));
+  if (dark) {
+    return {
+      primary: hslHex(hue, sat, accentL),
+      secondary: hslHex(accent2Hue, sat, 74),
+      tertiary: hslHex(hue, sat, Math.max(24, accentL - 30)),
+      bg: hslHex(hue, sat * 0.6, bgL),
+      surface: hslHex(hue, sat * 0.55, bgL + 3),
+      card: hslHex(hue, sat * 0.5, cardL),
+      text: hslHex(hue, 22, 93),
+      textMuted: hslHex(hue, 18, 66),
+      textSoft: hslHex(hue, 24, 80),
+      border: hslHex(hue, sat * 0.45, 21),
+      success: '#22C55E', warning: '#F59E0B', error: '#EF4444',
+      gradientFrom: hslHex(hue, sat, accentL),
+      gradientTo: hslHex(accent2Hue, sat, 58),
+      glow: hslHex(hue, sat, accentL),
+      panelAccent: hslHex(hue, sat, accentL),
+      panelHighlight: hslHex(accent2Hue, sat, 62)
+    };
+  }
+  return {
+    primary: hslHex(hue, sat, accentL),
+    secondary: hslHex(accent2Hue, sat, 46),
+    tertiary: hslHex(hue, sat, 27),
+    bg: hslHex(hue, 26, bgL),
+    surface: hslHex(hue, 34, 99),
+    card: hslHex(hue, 40, 99.5),
+    text: hslHex(hue, 46, 14),
+    textMuted: hslHex(hue, 16, 41),
+    textSoft: hslHex(hue, 24, 31),
+    border: hslHex(hue, 28, 85),
+    success: '#15803D', warning: '#B45309', error: '#DC2626',
+    gradientFrom: hslHex(hue, sat, accentL),
+    gradientTo: hslHex(accent2Hue, sat, 34),
+    glow: hslHex(hue, sat, accentL),
+    panelAccent: hslHex(hue, sat, 42),
+    panelHighlight: hslHex(accent2Hue, sat, 48)
+  };
+}
+const GENERATED_THEME_PRESETS = [];
+for (const [hue, hueName] of THEME_HUES) {
+  for (const [styleId, prefix, category, dark, bgL, cardL, accentL, satMul] of THEME_STYLES) {
+    const accent2Hue = (hue + 35) % 360;
+    GENERATED_THEME_PRESETS.push({
+      id: styleId + '-' + hueName.toLowerCase(),
+      name: prefix + ' ' + hueName,
+      description: hueName + ' ' + (dark ? 'dark' : 'light') + ' design system — ' + THEME_STYLE_BLURB[styleId] + '.',
+      category: hueName === 'Gold' ? 'luxury' : category,
+      colors: deriveThemeColors(dark, hue, bgL, cardL, accentL, satMul, accent2Hue)
+    });
+  }
+}
+const BRAND_THEME_PRESETS = CURATED_THEME_PRESETS.concat(GENERATED_THEME_PRESETS);
 function brandPresetById(id) { return BRAND_THEME_PRESETS.find(p => p.id === String(id || '')) || null; }
+
+// ---------------------------------------------------------------------------
+// ANIMATION STUDIO — 100+ genuinely distinct effect presets. Every entry is
+// REAL CSS (named @keyframes + a scoped rule, or an explicit transition
+// spec) aimed at one UI target, so a preset always produces the effect it
+// claims. The catalog is the single source of truth: saved effect ids are
+// validated against it server-side (arbitrary CSS can never be smuggled in)
+// and only the ACTIVE presets' CSS is assembled for the website + panel.
+// Durations scale with --ep-fx-mult (speed x intensity) and reduced-motion
+// users are killed by the global media guard every page already carries.
+// ---------------------------------------------------------------------------
+const ANIM_TARGETS = {
+  card: '[class*="card"]',
+  button: 'button,.btn',
+  nav: '.nav-item,nav a,[id*="nav"] a',
+  page: 'main>*,.section-title,[class*="section"]',
+  dialog: '[class*="modal"],[role="dialog"]',
+  loader: '[class*="spin"],[class*="loader"],[class*="loading"]',
+  badge: '[class*="badge"],[class*="toast"],[class*="alert"]',
+  text: 'h1,h2,h3,.section-title'
+};
+const ANIM_PRESETS = [];
+const ANIM_PRESET_BY_ID = {};
+function fxPush(id, name, category, target, css, extraSel) {
+  const e = { id, name, category, target, css: css + (extraSel || '') };
+  ANIM_PRESETS.push(e);
+  ANIM_PRESET_BY_ID[id] = e;
+}
+function fxSel(targetKey, suffix) {
+  return ANIM_TARGETS[targetKey].split(',').map(p => p + (suffix || '')).join(',');
+}
+// Named keyframes + rule on the target (suffix like ':hover' / ':active' is
+// applied to EVERY selector part). extra = additional declarations.
+function fxKf(id, name, cat, tgt, frames, dur, iter, ease, suffix, extra) {
+  const key = 'epFx_' + id.replace(/-/g, '_');
+  const base = fxSel(tgt, suffix);
+  fxPush(id, name, cat, tgt,
+    '@keyframes ' + key + '{' + frames + '}' +
+    base + '{animation:' + key + ' calc(' + dur + ' * var(--ep-fx-mult,1)) ' + (ease || 'cubic-bezier(.22,.61,.36,1)') + ' ' + (iter || '1') + ' both}',
+    extra ? base + '{' + extra + '}' : '');
+}
+// Transition-based (hover/active) effect: explicit transition spec + state.
+function fxTr(id, name, cat, tgt, dur, stateDecl, suffix) {
+  const base = ANIM_TARGETS[tgt];
+  const state = fxSel(tgt, suffix || ':hover');
+  fxPush(id, name, cat, tgt,
+    base + '{transition:transform calc(' + dur + ' * var(--ep-fx-mult,1)) ease,box-shadow calc(' + dur + ' * var(--ep-fx-mult,1)) ease,opacity calc(' + dur + ' * var(--ep-fx-mult,1)) ease,background-color calc(' + dur + ' * var(--ep-fx-mult,1)) ease,letter-spacing calc(' + dur + ' * var(--ep-fx-mult,1)) ease,border-color calc(' + dur + ' * var(--ep-fx-mult,1)) ease}' +
+    state + '{' + stateDecl + '}');
+}
+// --- 1) Entrance -----------------------------------------------------------
+fxKf('fade-in', 'Fade In', 'entrance', 'page', '0%{opacity:0}100%{opacity:1}', '0.6s');
+fxKf('fade-in-up', 'Fade In Up', 'entrance', 'page', '0%{opacity:0;transform:translateY(24px)}100%{opacity:1;transform:none}', '0.65s');
+fxKf('fade-in-down', 'Fade In Down', 'entrance', 'page', '0%{opacity:0;transform:translateY(-24px)}100%{opacity:1;transform:none}', '0.65s');
+fxKf('fade-in-left', 'Fade In Left', 'entrance', 'page', '0%{opacity:0;transform:translateX(-28px)}100%{opacity:1;transform:none}', '0.6s');
+fxKf('fade-in-right', 'Fade In Right', 'entrance', 'page', '0%{opacity:0;transform:translateX(28px)}100%{opacity:1;transform:none}', '0.6s');
+fxKf('rise-soft', 'Soft Rise', 'entrance', 'page', '0%{opacity:0;transform:translateY(12px)}100%{opacity:1;transform:none}', '0.5s', '1', 'ease-out');
+fxKf('rise-strong', 'Strong Rise', 'entrance', 'page', '0%{opacity:0;transform:translateY(56px)}100%{opacity:1;transform:none}', '0.8s');
+fxKf('drop-in', 'Drop In', 'entrance', 'page', '0%{opacity:0;transform:translateY(-16px) scale(1.06)}100%{opacity:1;transform:none}', '0.55s');
+fxKf('zoom-in', 'Zoom In', 'entrance', 'page', '0%{opacity:0;transform:scale(0.86)}100%{opacity:1;transform:none}', '0.6s');
+fxKf('zoom-settle', 'Zoom Settle', 'entrance', 'page', '0%{opacity:0;transform:scale(1.14)}100%{opacity:1;transform:none}', '0.7s');
+fxKf('slide-in-up', 'Slide In Up', 'entrance', 'page', '0%{transform:translateY(72px)}100%{transform:none}', '0.7s');
+fxKf('slide-in-left', 'Slide In Left', 'entrance', 'page', '0%{transform:translateX(-72px)}100%{transform:none}', '0.7s');
+fxKf('slide-in-right', 'Slide In Right', 'entrance', 'page', '0%{transform:translateX(72px)}100%{transform:none}', '0.7s');
+fxKf('blur-in', 'Blur In', 'entrance', 'page', '0%{opacity:0;filter:blur(8px)}100%{opacity:1;filter:none}', '0.7s');
+fxKf('focus-in', 'Focus In', 'entrance', 'page', '0%{opacity:0;filter:blur(14px);transform:scale(1.05)}100%{opacity:1;filter:none;transform:none}', '0.8s');
+fxKf('rotate-in', 'Rotate In Left', 'entrance', 'page', '0%{opacity:0;transform:rotate(-7deg) scale(0.92)}100%{opacity:1;transform:none}', '0.7s');
+fxKf('rotate-in-cw', 'Rotate In Right', 'entrance', 'page', '0%{opacity:0;transform:rotate(9deg) scale(0.9)}100%{opacity:1;transform:none}', '0.65s');
+fxKf('flip-in-x', 'Flip In X', 'entrance', 'page', '0%{opacity:0;transform:perspective(700px) rotateX(68deg)}100%{opacity:1;transform:none}', '0.75s');
+fxKf('flip-in-y', 'Flip In Y', 'entrance', 'page', '0%{opacity:0;transform:perspective(700px) rotateY(-64deg)}100%{opacity:1;transform:none}', '0.75s');
+fxKf('sway-in', 'Sway In', 'entrance', 'page', '0%{opacity:0;transform:translateX(-10px) rotate(-3deg)}100%{opacity:1;transform:none}', '0.7s');
+fxKf('stretch-in', 'Stretch Wide', 'entrance', 'page', '0%{opacity:0;transform:scaleX(0.55)}100%{opacity:1;transform:none}', '0.6s');
+fxKf('stretch-y-in', 'Stretch Tall', 'entrance', 'page', '0%{opacity:0;transform:scaleY(0.7)}100%{opacity:1;transform:none}', '0.6s');
+fxKf('dreamy-rise', 'Dreamy Rise', 'entrance', 'page', '0%{opacity:0;transform:translateY(20px);filter:blur(5px)}100%{opacity:1;transform:none;filter:none}', '0.9s');
+fxKf('halo-in', 'Halo In', 'entrance', 'page', '0%{opacity:0;box-shadow:0 0 0 rgba(255,255,255,0)}100%{opacity:1;box-shadow:0 0 26px rgba(255,255,255,0.2)}', '0.8s');
+// --- 2) Page transitions ---------------------------------------------------
+fxKf('page-dim', 'Page Dim Reveal', 'page', 'page', '0%{opacity:0.35;transform:scale(0.985)}100%{opacity:1;transform:none}', '0.45s', '1', 'ease-out');
+fxKf('page-arrive', 'Page Arrive', 'page', 'page', '0%{opacity:0;transform:translateY(34px)}100%{opacity:1;transform:none}', '0.55s');
+fxKf('page-haze', 'Page Haze', 'page', 'page', '0%{opacity:0;filter:blur(6px)}100%{opacity:1;filter:none}', '0.5s');
+fxKf('page-settle', 'Page Settle', 'page', 'page', '0%{opacity:0;transform:scale(1.03)}100%{opacity:1;transform:none}', '0.5s');
+fxKf('page-glide', 'Page Glide Right', 'page', 'page', '0%{opacity:0;transform:translateX(36px)}100%{opacity:1;transform:none}', '0.5s');
+fxKf('page-lift', 'Page Lift', 'page', 'page', '0%{opacity:0;transform:translateY(-14px)}100%{opacity:1;transform:none}', '0.5s');
+// --- 3) Card effects -------------------------------------------------------
+fxKf('card-bounce-in', 'Card Bounce In', 'card', 'card', '0%{opacity:0;transform:scale(0.82)}70%{opacity:1;transform:scale(1.04)}100%{transform:scale(1)}', '0.7s', '1', 'cubic-bezier(.34,1.56,.64,1)');
+fxKf('card-tilt-in', 'Card Tilt In', 'card', 'card', '0%{opacity:0;transform:translateY(26px) rotate(-4deg)}100%{opacity:1;transform:none}', '0.75s');
+fxKf('card-levitate', 'Card Levitate', 'card', 'card', '0%,100%{transform:none}50%{transform:translateY(-6px)}', '3.2s', 'infinite', 'ease-in-out');
+fxKf('card-breathe', 'Card Breathe', 'card', 'card', '0%,100%{transform:none}50%{transform:scale(1.022)}', '3.6s', 'infinite', 'ease-in-out');
+fxKf('card-glow-breathe', 'Card Shadow Breathe', 'card', 'card', '0%,100%{box-shadow:none}50%{box-shadow:0 0 22px rgba(0,0,0,0.38)}', '3.4s', 'infinite', 'ease-in-out');
+fxKf('card-rise-up', 'Card Rise Up', 'card', 'card', '0%{opacity:0;transform:translateY(38px)}100%{opacity:1;transform:none}', '0.8s');
+fxKf('card-pop-tilt', 'Card Pop Tilt', 'card', 'card', '0%{opacity:0;transform:scale(0.7) rotate(6deg)}100%{opacity:1;transform:none}', '0.65s', '1', 'cubic-bezier(.34,1.56,.64,1)');
+fxKf('card-flip-up', 'Card Flip Up', 'card', 'card', '0%{opacity:0;transform:perspective(800px) rotateX(-58deg)}100%{opacity:1;transform:none}', '0.8s');
+fxKf('card-edge-cycle', 'Card Edge Cycle', 'card', 'card', '0%,100%{border-color:rgba(127,127,127,0.25)}50%{border-color:rgba(127,127,127,0.8)}', '2.6s', 'infinite', 'ease-in-out');
+fxKf('card-deck-settle', 'Card Deck Settle', 'card', 'card', '0%{opacity:0;transform:translateY(10px) scale(0.97)}100%{opacity:1;transform:none}', '0.6s');
+// --- 4) Hover effects ------------------------------------------------------
+fxKf('card-hover-lift', 'Card Hover Lift', 'hover', 'card', '0%{transform:none}100%{transform:translateY(-5px)}', '0.28s', '1', 'ease-out', ':hover');
+fxKf('card-hover-lift-deep', 'Card Hover Lift Deep', 'hover', 'card', '0%{transform:none}100%{transform:translateY(-12px)}', '0.34s', '1', 'ease-out', ':hover');
+fxKf('card-hover-zoom', 'Card Hover Zoom', 'hover', 'card', '0%{transform:none}100%{transform:scale(1.05)}', '0.3s', '1', 'ease-out', ':hover');
+fxKf('card-hover-tilt', 'Card Hover Tilt', 'hover', 'card', '0%{transform:none}100%{transform:rotate(2deg) scale(1.02)}', '0.32s', '1', 'ease-out', ':hover');
+fxKf('card-hover-glow', 'Card Hover Shadow', 'hover', 'card', '0%{box-shadow:none}100%{box-shadow:0 14px 34px rgba(0,0,0,0.42)}', '0.35s', '1', 'ease-out', ':hover');
+fxKf('card-hover-bright', 'Card Hover Brighten', 'hover', 'card', '0%{filter:none}100%{filter:brightness(1.14)}', '0.3s', '1', 'ease-out', ':hover');
+fxKf('card-hover-vivid', 'Card Hover Vivid', 'hover', 'card', '0%{filter:none}100%{filter:saturate(1.45)}', '0.3s', '1', 'ease-out', ':hover');
+fxKf('card-hover-halo', 'Card Hover Halo', 'hover', 'card', '0%{box-shadow:0 0 0 rgba(255,255,255,0)}100%{box-shadow:0 0 20px rgba(255,255,255,0.25)}', '0.4s', '1', 'ease-out', ':hover');
+fxKf('button-hover-bounce', 'Button Hover Bounce', 'hover', 'button', '0%,100%{transform:none}40%{transform:translateY(-5px)}60%{transform:translateY(-2px)}', '0.7s', '1', 'ease-out', ':hover');
+fxKf('button-hover-ring', 'Button Hover Glow Ring', 'hover', 'button', '0%{box-shadow:0 0 0 rgba(255,255,255,0)}100%{box-shadow:0 0 0 6px rgba(255,255,255,0.16)}', '0.55s', '1', 'ease-out', ':hover');
+fxKf('button-hover-zoom', 'Button Hover Zoom', 'hover', 'button', '0%{transform:none}100%{transform:scale(1.06)}', '0.26s', '1', 'ease-out', ':hover');
+fxKf('nav-hover-lift', 'Nav Hover Lift', 'hover', 'nav', '0%{transform:none}100%{transform:translateY(-3px)}', '0.26s', '1', 'ease-out', ':hover');
+fxKf('nav-hover-flare', 'Nav Hover Flare', 'hover', 'nav', '0%,100%{filter:none}50%{filter:brightness(1.5)}', '0.9s', 'infinite', 'ease-in-out', ':hover');
+fxKf('text-hover-sparkle', 'Text Hover Sparkle', 'hover', 'text', '0%{text-shadow:none}100%{text-shadow:0 0 12px currentColor}', '0.4s', '1', 'ease-out', ':hover');
+fxKf('card-hover-shiver', 'Card Hover Shiver', 'hover', 'card', '0%,100%{transform:none}25%{transform:translateX(-3px)}75%{transform:translateX(3px)}', '0.45s', '1', 'ease-in-out', ':hover');
+fxKf('card-hover-wobble', 'Card Hover Wobble', 'hover', 'card', '0%,100%{transform:none}30%{transform:rotate(-2deg)}70%{transform:rotate(2deg)}', '0.6s', '1', 'ease-in-out', ':hover');
+fxPush('button-hover-sheen', 'Button Hover Sheen', 'hover', 'button',
+  '@keyframes epFx_button_hover_sheen{0%{background-position:150% 0}100%{background-position:-50% 0}}' +
+  fxSel('button', ':hover') + '{background-image:linear-gradient(110deg,rgba(255,255,255,0) 30%,rgba(255,255,255,0.35) 50%,rgba(255,255,255,0) 70%);background-size:250% 100%;animation:epFx_button_hover_sheen calc(0.9s * var(--ep-fx-mult,1)) linear 1 both}');
+// Transition-based hover effects (explicit, distinct state declarations)
+fxTr('t-card-lift-soft', 'Soft Card Lift (hover)', 'hover', 'card', '0.25s', 'transform:translateY(-3px);box-shadow:0 8px 20px rgba(0,0,0,0.28)');
+fxTr('t-card-lift-float', 'Floating Card Lift (hover)', 'hover', 'card', '0.35s', 'transform:translateY(-7px);box-shadow:0 16px 40px rgba(0,0,0,0.4)');
+fxTr('t-card-zoom-soft', 'Soft Card Zoom (hover)', 'hover', 'card', '0.28s', 'transform:scale(1.025)');
+fxTr('t-card-zoom-deep', 'Deep Card Zoom (hover)', 'hover', 'card', '0.34s', 'transform:scale(1.07)');
+fxTr('t-card-tilt-left', 'Card Tilt Left (hover)', 'hover', 'card', '0.3s', 'transform:rotate(-2.2deg)');
+fxTr('t-card-tilt-right', 'Card Tilt Right (hover)', 'hover', 'card', '0.3s', 'transform:rotate(2.2deg)');
+fxTr('t-card-squeeze', 'Card Squeeze (hover)', 'hover', 'card', '0.24s', 'transform:scale(0.985)');
+fxTr('t-card-shadow-pop', 'Card Shadow Pop (hover)', 'hover', 'card', '0.3s', 'box-shadow:0 10px 26px rgba(0,0,0,0.35)');
+fxTr('t-button-lift', 'Button Lift (hover)', 'hover', 'button', '0.22s', 'transform:translateY(-2px);box-shadow:0 8px 18px rgba(0,0,0,0.3)');
+fxTr('t-button-slim', 'Button Slim Zoom (hover)', 'hover', 'button', '0.2s', 'transform:scale(1.03)');
+fxTr('t-dialog-lift', 'Dialog Lift (hover)', 'hover', 'dialog', '0.3s', 'transform:translateY(-4px)');
+fxTr('t-nav-track', 'Nav Letter Track (hover)', 'hover', 'nav', '0.3s', 'letter-spacing:0.06em');
+fxTr('t-text-track', 'Text Letter Track (hover)', 'hover', 'text', '0.35s', 'letter-spacing:0.03em');
+// Nav underline: per-part ::after growth (real underline animation)
+(function () {
+  const parts = ANIM_TARGETS.nav.split(',');
+  const base = parts.join(',');
+  const after = parts.map(p => p + '::after').join(',');
+  const hoverAfter = parts.map(p => p + ':hover::after').join(',');
+  fxPush('t-nav-underline', 'Nav Underline Grow', 'nav', 'nav',
+    base + '{position:relative}' +
+    after + "{content:'';position:absolute;left:0;bottom:-5px;height:2px;width:0;background:currentColor;transition:width calc(0.32s * var(--ep-fx-mult,1)) ease}" +
+    hoverAfter + '{width:100%}');
+})();
+fxTr('t-nav-pill', 'Nav Pill Background (hover)', 'nav', 'nav', '0.25s', 'background-color:rgba(127,127,127,0.14);border-radius:10px');
+// --- 5) Button press / active ---------------------------------------------
+fxTr('t-press-scale', 'Button Press Scale', 'button', 'button', '0.15s', 'transform:scale(0.94)', ':active');
+fxTr('t-press-depth', 'Button Press Depth', 'button', 'button', '0.13s', 'transform:translateY(2px) scale(0.97)', ':active');
+fxTr('t-press-tilt', 'Button Press Tilt', 'button', 'button', '0.15s', 'transform:rotate(-2.5deg)', ':active');
+fxKf('tap-bounce', 'Tap Bounce', 'button', 'button', '0%{transform:none}35%{transform:scale(0.92)}70%{transform:scale(1.05)}100%{transform:none}', '0.45s', '1', 'ease-out', ':active');
+fxKf('click-flash', 'Tap Flash', 'button', 'button', '0%{opacity:1}50%{opacity:0.65}100%{opacity:1}', '0.35s', '1', 'ease-out', ':active');
+fxKf('button-breathe', 'Button Idle Breathe', 'button', 'button', '0%,100%{transform:none}50%{transform:scale(1.03)}', '2.6s', 'infinite', 'ease-in-out');
+fxKf('button-float', 'Button Idle Float', 'button', 'button', '0%,100%{transform:none}50%{transform:translateY(-2px)}', '2.2s', 'infinite', 'ease-in-out');
+fxKf('focus-ring-pulse', 'Focus Ring Pulse', 'button', 'button', '0%{box-shadow:0 0 0 0 rgba(127,127,127,0.45)}100%{box-shadow:0 0 0 7px rgba(127,127,127,0)}', '1.8s', 'infinite', 'ease-out');
+// --- 6) Dialogs -----------------------------------------------------------
+fxKf('modal-pop', 'Dialog Pop', 'dialog', 'dialog', '0%{opacity:0;transform:scale(0.9)}70%{opacity:1;transform:scale(1.02)}100%{transform:scale(1)}', '0.5s', '1', 'cubic-bezier(.34,1.56,.64,1)');
+fxKf('modal-drop', 'Dialog Drop In', 'dialog', 'dialog', '0%{opacity:0;transform:translateY(-30px)}100%{opacity:1;transform:none}', '0.55s');
+fxKf('modal-rise', 'Dialog Rise', 'dialog', 'dialog', '0%{opacity:0;transform:translateY(56px)}100%{opacity:1;transform:none}', '0.6s');
+fxKf('modal-slide-left', 'Dialog Slide Left', 'dialog', 'dialog', '0%{opacity:0;transform:translateX(56px)}100%{opacity:1;transform:none}', '0.55s');
+fxKf('modal-dim-scale', 'Dialog Dim Scale', 'dialog', 'dialog', '0%{opacity:0;transform:scale(0.84)}100%{opacity:1;transform:none}', '0.5s');
+fxKf('modal-swing', 'Dialog Swing', 'dialog', 'dialog', '0%{opacity:0;transform:perspective(700px) rotateX(14deg)}100%{opacity:1;transform:none}', '0.65s');
+// --- 7) Loading states ----------------------------------------------------
+fxKf('spin-smooth', 'Spinner Smooth', 'loading', 'loader', '0%{transform:rotate(0)}100%{transform:rotate(360deg)}', '1s', 'infinite', 'linear');
+fxKf('spin-reverse', 'Spinner Reverse', 'loading', 'loader', '0%{transform:rotate(0)}100%{transform:rotate(-360deg)}', '1.3s', 'infinite', 'linear');
+fxKf('spin-bouncy', 'Spinner Bouncy', 'loading', 'loader', '0%{transform:rotate(0) scale(1)}50%{transform:rotate(180deg) scale(1.08)}100%{transform:rotate(360deg) scale(1)}', '1.6s', 'infinite', 'ease-in-out');
+fxKf('spin-steps', 'Spinner Stepped', 'loading', 'loader', '0%{transform:rotate(0)}100%{transform:rotate(360deg)}', '2s', 'infinite', 'steps(10,end)');
+fxKf('pulse-soft', 'Soft Pulse', 'loading', 'loader', '0%,100%{transform:none}50%{transform:scale(1.07)}', '1.4s', 'infinite', 'ease-in-out');
+fxKf('pulse-ring', 'Expanding Ring', 'loading', 'loader', '0%{box-shadow:0 0 0 0 rgba(127,127,127,0.5)}100%{box-shadow:0 0 0 14px rgba(127,127,127,0)}', '1.6s', 'infinite', 'ease-out');
+fxKf('dots-bounce', 'Dots Bounce', 'loading', 'loader', '0%,100%{transform:none}40%{transform:translateY(-34%)}70%{transform:translateY(-12%)}', '1s', 'infinite', 'ease-in-out');
+fxKf('dots-flip', 'Dot Flip', 'loading', 'loader', '0%{transform:rotateY(0)}100%{transform:rotateY(360deg)}', '1.2s', 'infinite', 'linear');
+fxPush('shimmer-sweep', 'Skeleton Shimmer', 'loading', 'loader',
+  '@keyframes epFx_shimmer_sweep{0%{background-position:200% 0}100%{background-position:-200% 0}}' +
+  ANIM_TARGETS.loader + '{background-image:linear-gradient(100deg,rgba(255,255,255,0.08) 30%,rgba(255,255,255,0.35) 50%,rgba(255,255,255,0.08) 70%);background-size:200% 100%;animation:epFx_shimmer_sweep calc(1.6s * var(--ep-fx-mult,1)) linear infinite}');
+fxPush('bar-slide', 'Indeterminate Bar', 'loading', 'loader',
+  '@keyframes epFx_bar_slide{0%{transform:translateX(-130%)}100%{transform:translateX(260%)}}' +
+  ANIM_TARGETS.loader + '{width:45%;animation:epFx_bar_slide calc(1.4s * var(--ep-fx-mult,1)) ease-in-out infinite}');
+fxPush('stripes-march', 'Progress Stripes', 'loading', 'loader',
+  '@keyframes epFx_stripes_march{0%{background-position:0 0}100%{background-position:40px 0}}' +
+  ANIM_TARGETS.loader + "{background-image:repeating-linear-gradient(115deg,rgba(255,255,255,0.22) 0 10px,rgba(255,255,255,0) 10px 20px);animation:epFx_stripes_march calc(1s * var(--ep-fx-mult,1)) linear infinite}");
+fxKf('ripple-expand', 'Ripple Expand', 'loading', 'loader', '0%{transform:scale(0.4);opacity:1}100%{transform:scale(2.3);opacity:0}', '1.8s', 'infinite', 'ease-out');
+fxKf('breathe-fade', 'Breathe Fade', 'loading', 'loader', '0%,100%{opacity:1}50%{opacity:0.35}', '1.8s', 'infinite', 'ease-in-out');
+// --- 8) Feedback / status -------------------------------------------------
+fxKf('success-pop', 'Success Pop', 'feedback', 'badge', '0%{transform:scale(0);opacity:0}65%{transform:scale(1.18);opacity:1}100%{transform:scale(1)}', '0.6s', '1', 'cubic-bezier(.34,1.56,.64,1)');
+fxKf('error-shake', 'Error Shake', 'feedback', 'badge', '0%,100%{transform:none}20%{transform:translateX(-7px)}40%{transform:translateX(7px)}60%{transform:translateX(-5px)}80%{transform:translateX(5px)}', '0.55s', '1', 'ease-in-out');
+fxKf('warn-attention', 'Warning Attention', 'feedback', 'badge', '0%,100%{opacity:1}50%{opacity:0.4}', '1.1s', 'infinite', 'ease-in-out');
+fxKf('toast-rise', 'Toast Rise In', 'feedback', 'badge', '0%{opacity:0;transform:translateY(26px) scale(0.97)}100%{opacity:1;transform:none}', '0.5s');
+fxKf('toast-glide', 'Toast Glide In', 'feedback', 'badge', '0%{opacity:0;transform:translateX(-46px)}100%{opacity:1;transform:none}', '0.55s');
+fxKf('badge-swing', 'Badge Swing', 'feedback', 'badge', '0%,100%{transform:none}25%{transform:rotate(-11deg)}75%{transform:rotate(9deg)}', '1.4s', 'infinite', 'ease-in-out', '', 'transform-origin:top center');
+fxKf('badge-flash', 'Badge Flash', 'feedback', 'badge', '0%,100%{opacity:1}50%{opacity:0}', '0.8s', 'infinite', 'steps(2,end)');
+fxKf('confetti-jump', 'Celebration Jump', 'feedback', 'badge', '0%{transform:none}40%{transform:translateY(-14px) rotate(-8deg)}100%{transform:none}', '0.9s', '1', 'ease-out');
+// --- 9) Gradient & glow ---------------------------------------------------
+fxPush('gradient-pan', 'Gradient Pan', 'gradient', 'card',
+  '@keyframes epFx_gradient_pan{0%{background-position:0% 50%}100%{background-position:220% 50%}}' +
+  ANIM_TARGETS.card + '{background-image:linear-gradient(120deg,rgba(127,127,127,0.12),rgba(255,255,255,0.22),rgba(127,127,127,0.12));background-size:220% 100%;animation:epFx_gradient_pan calc(4s * var(--ep-fx-mult,1)) ease-in-out infinite}');
+fxKf('glow-pulse', 'Glow Pulse', 'gradient', 'card', '0%{box-shadow:0 0 4px rgba(255,255,255,0.08)}100%{box-shadow:0 0 26px rgba(255,255,255,0.3)}', '2.2s', 'infinite', 'ease-in-out');
+fxKf('neon-flicker', 'Neon Flicker', 'gradient', 'card', '0%,100%{opacity:1}12%{opacity:0.55}24%{opacity:1}48%{opacity:0.8}64%{opacity:1}', '0.9s', 'infinite', 'linear');
+fxPush('shine-sweep', 'Shine Sweep', 'gradient', 'card',
+  '@keyframes epFx_shine_sweep{0%{background-position:150% 0}100%{background-position:-50% 0}}' +
+  ANIM_TARGETS.card + '{background-image:linear-gradient(105deg,rgba(255,255,255,0) 35%,rgba(255,255,255,0.3) 50%,rgba(255,255,255,0) 65%);background-size:250% 100%;animation:epFx_shine_sweep calc(2.4s * var(--ep-fx-mult,1)) linear infinite}');
+fxKf('shadow-breathe', 'Elevation Breathe', 'gradient', 'card', '0%,100%{box-shadow:0 4px 12px rgba(0,0,0,0.2)}50%{box-shadow:0 10px 30px rgba(0,0,0,0.45)}', '2.8s', 'infinite', 'ease-in-out');
+fxKf('aura-cycle', 'Aura Cycle', 'gradient', 'card', '0%,100%{box-shadow:0 0 14px rgba(255,255,255,0.14)}50%{box-shadow:0 0 30px rgba(127,127,127,0.3)}', '3s', 'infinite', 'ease-in-out');
+// --- 10) Text -------------------------------------------------------------
+fxKf('text-pop', 'Heading Pop', 'text', 'text', '0%{opacity:0;transform:scale(0.78)}70%{opacity:1;transform:scale(1.07)}100%{transform:scale(1)}', '0.6s', '1', 'cubic-bezier(.34,1.56,.64,1)');
+fxKf('text-arrive', 'Heading Arrive', 'text', 'text', '0%{opacity:0;transform:translateY(16px)}100%{opacity:1;transform:none}', '0.6s');
+fxKf('text-glimmer', 'Heading Glimmer', 'text', 'text', '0%,100%{text-shadow:none}50%{text-shadow:0 0 14px rgba(255,255,255,0.5)}', '2.4s', 'infinite', 'ease-in-out');
+fxKf('text-track-in', 'Heading Letter Reveal', 'text', 'text', '0%{opacity:0;letter-spacing:0.32em}100%{opacity:1;letter-spacing:normal}', '0.8s', '1', 'ease-out');
+fxKf('text-swing', 'Heading Swing', 'text', 'text', '0%,100%{transform:none}25%{transform:rotate(-4deg)}75%{transform:rotate(4deg)}', '1.8s', 'infinite', 'ease-in-out');
+fxKf('text-dim-cycle', 'Heading Dim Cycle', 'text', 'text', '0%,100%{opacity:1}50%{opacity:0.55}', '2.6s', 'infinite', 'ease-in-out');
+
+const ANIM_PRESET_BY_COUNT = ANIM_PRESETS.length;
+function buildEffectsCss(list) {
+  if (!Array.isArray(list)) return '';
+  let out = '';
+  for (const id of list) { const e = ANIM_PRESET_BY_ID[String(id)]; if (e) out += e.css; }
+  return out;
+}
 function sanitizeBrandColors(input) {
   // Returns the validated subset (lowercased) or null when ANY value is invalid.
   if (!input || typeof input !== 'object') return null;
@@ -6243,6 +6615,19 @@ function sanitizeBrandAnimations(input) {
     const v = String(input.speed).toLowerCase();
     if (!BRAND_ANIM_SPEEDS.includes(v)) return { ok: false, error: 'Animation speed must be slow, normal or fast.' };
     values.speed = v;
+  }
+  // Animation Studio effects: validated against the server-side catalog, so
+  // the client can never inject arbitrary CSS through saved settings.
+  if (input.effects !== undefined) {
+    if (!Array.isArray(input.effects)) return { ok: false, error: 'Animation effects must be an array of effect ids.' };
+    if (input.effects.length > 40) return { ok: false, error: 'Too many animation effects (max 40 at once).' };
+    const out = [];
+    for (const raw of input.effects) {
+      const id = String(raw || '');
+      if (!ANIM_PRESET_BY_ID[id]) return { ok: false, error: 'Unknown animation effect "' + id.slice(0, 40) + '".' };
+      if (!out.includes(id)) out.push(id);
+    }
+    values.effects = out;
   }
   return { ok: true, values };
 }
@@ -6298,7 +6683,9 @@ async function loadBrandTheme() {
 function brandThemeView(config, updatedAt) {
   return Object.assign({}, config, {
     primaryRgb: brandHexToRgb(config.primary),
-    presets: BRAND_THEME_PRESETS.map(p => ({ id: p.id, name: p.name, description: p.description, colors: Object.assign({}, p.colors) })),
+    presets: BRAND_THEME_PRESETS.map(p => ({ id: p.id, name: p.name, description: p.description, category: p.category || 'modern', colors: Object.assign({}, p.colors) })),
+    animationPresets: ANIM_PRESETS.map(p => ({ id: p.id, name: p.name, category: p.category, target: p.target, sel: ANIM_TARGETS[p.target], css: p.css })),
+    effectsCss: buildEffectsCss(config.animations && config.animations.effects),
     defaults: Object.assign({}, BRAND_THEME_OFFICIAL),
     animDefaults: Object.assign({}, BRAND_ANIM_DEFAULTS),
     updatedAt

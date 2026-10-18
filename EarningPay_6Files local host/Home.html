@@ -1413,7 +1413,7 @@
         }
 
 </style>
-<script>window.EP_API_BASE=window.EP_API_BASE||(function(){try{var s=localStorage.getItem("ep_api_base");if(s&&/^https?:\/\//.test(s))return s.replace(/\/+$/,"");}catch(e){}if(!/^https?:$/.test(location.protocol))return "http://localhost:3000";var h=location.hostname;if(h==="localhost"||h==="127.0.0.1"||/^\d{1,3}(\.\d{1,3}){3}$/.test(h))return location.origin;return location.origin;})();</script><script>(function(){try{fetch((window.EP_API_BASE||location.origin)+'/api/brand-theme',{cache:'no-store'}).then(function(r){return r&&r.ok?r.json():null;}).then(function(d){var t=d&&d.data;if(!t)return;var H=/^#[0-9a-f]{6}$/i,R=/^\d{1,3},\s*\d{1,3},\s*\d{1,3}$/;var c=':root{';if(H.test(t.primary||'')){c+='--ep-primary:'+t.primary+';';if(R.test(t.primaryRgb||''))c+='--ep-primary-rgb:'+t.primaryRgb+';';}if(H.test(t.secondary||''))c+='--ep-secondary:'+t.secondary+';';if(H.test(t.tertiary||''))c+='--ep-tertiary:'+t.tertiary+';';var K=['bg','surface','card','text','textMuted','textSoft','border','success','warning','error','gradientFrom','gradientTo','glow','panelAccent','panelHighlight'];for(var ii=0;ii<K.length;ii++){var vv=t[K[ii]];if(H.test(String(vv||'')))c+='--ep-'+K[ii]+':'+vv+';';}c+='}';if(c===':root{}')return;function epThemeAnimCss(a){a=a||{};var RM='@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:.001s!important;animation-delay:0s!important;transition-duration:.001s!important;transition-delay:0s!important}}';if(a.enabled===false){return '*,*::before,*::after{animation-duration:.001s!important;animation-delay:0s!important;transition-duration:.001s!important;transition-delay:0s!important}'+RM;}var dur=a.speed==='slow'?'.55s':a.speed==='fast'?'.15s':'.3s';var lift=a.intensity==='subtle'?'2px':a.intensity==='dynamic'?'7px':'4px';var sh=a.intensity==='subtle'?'.12':a.intensity==='dynamic'?'.34':'.2';var x=':root{--ep-anim-dur:'+dur+';--ep-lift:'+lift+';--ep-shadow-a:'+sh+';}';x+='button,a,.btn,.nav-item,input,select,textarea,summary,[class*="card"],[class*="btn"]{transition-property:transform,box-shadow,background-color,border-color,color,opacity!important;transition-duration:var(--ep-anim-dur,.3s)!important;transition-timing-function:ease!important}';x+=a.cardHover===false?'[class*="card"]:hover{transform:none!important}':'[class*="card"]:hover{transform:translateY(calc(-1 * var(--ep-lift,4px)))!important}';x+=a.buttonHover===false?'button:hover,.btn:hover,button:active,.btn:active{transform:none!important}':'button:hover,.btn:hover{transform:translateY(calc(-1 * var(--ep-lift,4px)))}button:active,.btn:active{transform:scale(.97)!important}';if(a.glow===false)x+='*::before,*::after,*{box-shadow:none!important;text-shadow:none!important}';if(a.navTransitions===false)x+='.nav-item,nav a{transition:none!important}';if(a.pageTransitions===false)x+='[class*="section"],.section-title,main>*,.animate-in{animation:none!important}';return x+RM;}var css=c;if(t.preset&&t.preset!=='official'){if(H.test(String(t.bg||'')))css+='body{background-color:'+t.bg+' !important;}';if(H.test(String(t.text||'')))css+='body{color:'+t.text+' !important;}';if(H.test(String(t.border||'')))css+='header,[class*="-card"],.glass-card{border-color:'+t.border+' !important;}';if(H.test(String(t.surface||'')))css+='header{background-color:'+t.surface+' !important;}';}css+=epThemeAnimCss(t.animations);var s=document.createElement('style');s.id='ep-user-theme';s.textContent=css;document.head.appendChild(s);}).catch(function(){});}catch(e){}})();</script><script>(function(){
+<script>window.EP_API_BASE=window.EP_API_BASE||(function(){try{var s=localStorage.getItem("ep_api_base");if(s&&/^https?:\/\//.test(s))return s.replace(/\/+$/,"");}catch(e){}if(!/^https?:$/.test(location.protocol))return "http://localhost:3000";var h=location.hostname;if(h==="localhost"||h==="127.0.0.1"||/^\d{1,3}(\.\d{1,3}){3}$/.test(h))return location.origin;return location.origin;})();</script><script>(function(){try{fetch((window.EP_API_BASE||location.origin)+'/api/brand-theme',{cache:'no-store'}).then(function(r){return r&&r.ok?r.json():null;}).then(function(d){var t=d&&d.data;if(!t)return;var H=/^#[0-9a-f]{6}$/i,R=/^\d{1,3},\s*\d{1,3},\s*\d{1,3}$/;var c=':root{';if(H.test(t.primary||'')){c+='--ep-primary:'+t.primary+';';if(R.test(t.primaryRgb||''))c+='--ep-primary-rgb:'+t.primaryRgb+';';}if(H.test(t.secondary||''))c+='--ep-secondary:'+t.secondary+';';if(H.test(t.tertiary||''))c+='--ep-tertiary:'+t.tertiary+';';var K=['bg','surface','card','text','textMuted','textSoft','border','success','warning','error','gradientFrom','gradientTo','glow','panelAccent','panelHighlight'];for(var ii=0;ii<K.length;ii++){var vv=t[K[ii]];if(H.test(String(vv||'')))c+='--ep-'+K[ii]+':'+vv+';';}if(t.animations){var spm=t.animations.speed==='slow'?1.4:t.animations.speed==='fast'?0.65:1;var it=t.animations.intensity==='subtle'?0.8:t.animations.intensity==='dynamic'?1.25:1;c+='--ep-fx-mult:'+(spm*it).toFixed(2)+';';}c+='}';if(c===':root{}')return;function epThemeAnimCss(a){a=a||{};var RM='@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:.001s!important;animation-delay:0s!important;transition-duration:.001s!important;transition-delay:0s!important}}';if(a.enabled===false){return '*,*::before,*::after{animation-duration:.001s!important;animation-delay:0s!important;transition-duration:.001s!important;transition-delay:0s!important}'+RM;}var dur=a.speed==='slow'?'.55s':a.speed==='fast'?'.15s':'.3s';var lift=a.intensity==='subtle'?'2px':a.intensity==='dynamic'?'7px':'4px';var sh=a.intensity==='subtle'?'.12':a.intensity==='dynamic'?'.34':'.2';var x=':root{--ep-anim-dur:'+dur+';--ep-lift:'+lift+';--ep-shadow-a:'+sh+';}';x+='button,a,.btn,.nav-item,input,select,textarea,summary,[class*="card"],[class*="btn"]{transition-property:transform,box-shadow,background-color,border-color,color,opacity!important;transition-duration:var(--ep-anim-dur,.3s)!important;transition-timing-function:ease!important}';x+=a.cardHover===false?'[class*="card"]:hover{transform:none!important}':'[class*="card"]:hover{transform:translateY(calc(-1 * var(--ep-lift,4px)))!important}';x+=a.buttonHover===false?'button:hover,.btn:hover,button:active,.btn:active{transform:none!important}':'button:hover,.btn:hover{transform:translateY(calc(-1 * var(--ep-lift,4px)))}button:active,.btn:active{transform:scale(.97)!important}';if(a.glow===false)x+='*::before,*::after,*{box-shadow:none!important;text-shadow:none!important}';if(a.navTransitions===false)x+='.nav-item,nav a{transition:none!important}';if(a.pageTransitions===false)x+='[class*="section"],.section-title,main>*,.animate-in{animation:none!important}';return x+RM;}var css=c;if(t.preset&&t.preset!=='official'){if(H.test(String(t.bg||'')))css+='body{background-color:'+t.bg+' !important;}';if(H.test(String(t.text||'')))css+='body{color:'+t.text+' !important;}';if(H.test(String(t.border||'')))css+='header,[class*="-card"],.glass-card{border-color:'+t.border+' !important;}';if(H.test(String(t.surface||'')))css+='header{background-color:'+t.surface+' !important;}';}css+=epThemeAnimCss(t.animations);if(t.effectsCss)css+=t.effectsCss;var s=document.createElement('style');s.id='ep-user-theme';s.textContent=css;document.head.appendChild(s);}).catch(function(){});}catch(e){}})();</script><script>(function(){
 
   const API=(window.EP_API_BASE||'http://localhost:3000')+'/api/local';
   const ROOT_API=(window.EP_API_BASE||'http://localhost:3000')+'/api';
@@ -5686,6 +5686,57 @@
       .then(function(){ busy=false; });
   };
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',refresh); else refresh();
+})();
+</script>
+<script>
+/* SOCIAL CONTACT LINKS (Instagram / Facebook / YouTube Channel) — rendered
+   from the SAME saved support_settings row the Admin Panel edits. Nothing is
+   hardcoded here: empty/error states leave WhatsApp + Telegram untouched. */
+(function(){
+  var ICONS={instagram:'fab fa-instagram',facebook:'fab fa-facebook-f',youtube:'fa fa-youtube'};
+  var LABELS={instagram:'Instagram',facebook:'Facebook',youtube:'YouTube Channel'};
+  function renderSocial(list){
+    var old=document.querySelectorAll('[data-ep-social]');
+    for(var i=0;i<old.length;i++){ if(old[i].parentNode) old[i].parentNode.removeChild(old[i]); }
+    (list||[]).forEach(function(e){
+      if(!e||e.enabled===false) return;
+      if(!/^https:\/\//i.test(String(e.url||''))) return;
+      if(!ICONS[e.platform]) return;
+      var hosts=[];
+      var ch=document.querySelector('.support-chooser'); if(ch) hosts.push([ch,'choice']);
+      var op=document.querySelector('.support-options'); if(op) hosts.push([op,'link']);
+      var sm=document.querySelector('#supportModal .support-list'); if(sm) hosts.push([sm,'item']);
+      var ps=document.querySelector('.promotion-support'); if(ps) hosts.push([ps,'item']);
+      hosts.forEach(function(h){
+        var a=document.createElement('a');
+        a.setAttribute('data-ep-social','1');
+        a.href=String(e.url); a.target='_blank'; a.rel='noopener noreferrer';
+        var ic=document.createElement('i'); ic.className=ICONS[e.platform];
+        var label=LABELS[e.platform]||e.platform;
+        if(h[1]==='choice'){
+          a.className='support-choice'; a.appendChild(ic);
+          var sp=document.createElement('span'); sp.textContent=label; a.appendChild(sp);
+          var close=document.querySelector('.support-chooser .support-chooser-close');
+          if(close) h[0].insertBefore(a,close); else h[0].appendChild(a);
+        } else if(h[1]==='link'){
+          a.className='support-link-btn'; a.appendChild(ic);
+          a.appendChild(document.createTextNode(' '+label)); h[0].appendChild(a);
+        } else {
+          a.className='support-item'; a.appendChild(ic);
+          var box=document.createElement('div'); var b=document.createElement('b'); b.textContent=label;
+          var sub=document.createElement('div'); sub.style.cssText='font-size:10px;color:#888'; sub.textContent='Follow us';
+          box.appendChild(b); box.appendChild(sub); a.appendChild(box); h[0].appendChild(a);
+        }
+      });
+    });
+  }
+  function loadSocial(){
+    fetch((window.EP_API_BASE||location.origin)+'/api/support-settings',{cache:'no-store'})
+      .then(function(r){ return r&&r.ok?r.json():null; })
+      .then(function(d){ renderSocial(d&&d.data&&Array.isArray(d.data.social)?d.data.social:[]); })
+      .catch(function(){});
+  }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',loadSocial); else loadSocial();
 })();
 </script>
 </body></html>
