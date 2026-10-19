@@ -93,8 +93,12 @@ body{background:#050505;color:#fff;min-height:100vh;display:flex;justify-content
   const orderByChild=key=>({__q:{type:'orderByChild',key}});
   const equalTo=value=>({__q:{type:'equalTo',value}});
 
-  async function authRegister(email,password){
-    return jsonFetch(ROOT_API+'/auth/register',{method:'POST',body:JSON.stringify({email,password})});
+  async function authRegister(email,password,extra){
+    // The Join Code (referral attribution), name and phone MUST be part of the
+    // server-side registration: the backend locks referred_by atomically and
+    // refreshes the referrer's team counters. Client-side profile writes can
+    // never set referral attribution (the server strips it from own-row writes).
+    return jsonFetch(ROOT_API+'/auth/register',{method:'POST',body:JSON.stringify(Object.assign({email,password},extra||{}))});
   }
   async function authLogin(email,password){
     return jsonFetch(ROOT_API+'/auth/login',{method:'POST',body:JSON.stringify({email,password})});
@@ -111,8 +115,8 @@ body{background:#050505;color:#fff;min-height:100vh;display:flex;justify-content
     setPersistence(){return Promise.resolve();},
     signOut(){currentUser=null;localStorage.removeItem(AUTH_KEY);notify();return Promise.resolve();}
   };
-  async function createUserWithEmailAndPassword(a,email,password){
-    const d=await authRegister(email,password);currentUser=userFrom(d);
+  async function createUserWithEmailAndPassword(a,email,password,extra){
+    const d=await authRegister(email,password,extra);currentUser=userFrom(d);
     localStorage.setItem(AUTH_KEY,JSON.stringify(currentUser));notify();return {user:currentUser};
   }
   async function signInWithEmailAndPassword(a,email,password){
@@ -423,8 +427,10 @@ const phoneRules=getSelectedPhoneRules();if(!isPhoneLengthAllowed(phone.length,p
 if(!parsedPhone||!parsedPhone.isPossible()||!parsedPhone.isValid()){alert('Please enter a valid mobile number with the correct number of digits for the selected country.');phoneInput.focus();return}if(password.length<6){alert('Password must be at least 6 characters long.');return}if(password!==confirm){alert('Passwords do not match.');return}if(!joinCode){alert('Join Code is required.');return}if(!generatedOtp||otp!==generatedOtp){alert('Invalid or missing OTP. Click Send OTP and enter the generated testing OTP.');return}
 setStatus('registerStatus','Creating secure Firebase account...');$('submitBtn').disabled=true;$('submitBtn').textContent='REGISTERING...';isSubmitting=true;let createdAuthUser=null;try{await authPersistenceReady;
 
-// 1) Create the Firebase Auth account first.
-const cred=await createUserWithEmailAndPassword(auth,email,password);createdAuthUser=cred.user;const authUid=createdAuthUser.uid;if(!authUid)throw new Error('Unable to create Firebase Authentication user.');
+// 1) Create the account on the Node backend WITH the Join Code so the server
+// attributes the referral atomically (referred_by + upline team counters).
+const fullName=`${firstName} ${lastName}`.trim();
+const cred=await createUserWithEmailAndPassword(auth,email,password,{referralCode:joinCode,name:fullName,phone});createdAuthUser=cred.user;const authUid=createdAuthUser.uid;if(!authUid)throw new Error('Unable to create your EarningPay account.');
 
 // 2) Verify and permanently lock the direct referrer.
 setStatus('registerStatus','Verifying Join Code...');const referrer=await findReferrerByCode(joinCode);if(!referrer)throw new Error('Invalid Join Code. Please use a valid referral code.');const refData=referrer.data||{};const referrerAuthUid=String(referrer.userId||'').trim();const referrerCustomUid=String(refData.uid||refData.custom_uid||refData.referrer_uid||'').trim();if(!referrerAuthUid)throw new Error('Join Code is not linked to a valid referrer account.');if(authUid===referrerAuthUid)throw new Error('Self-referral is not allowed.');

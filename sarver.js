@@ -1296,7 +1296,11 @@ app.post("/api/auth/register", async (req, res) => {
     // whole upline, so stored Profile/Home/Admin counts are correct the
     // moment a referred user registers. Writes NO funds and no balances —
     // commission/wallet crediting still happens only at verified settlement.
-    if (referredBy && referredBy !== BIP_JOIN_CODE) {
+    if (referredBy) {
+      // Every attributed join refreshes the upline, INCLUDING the default BIP
+      // code (UM0001) when it resolves to a real user row: buildTeamTree
+      // counts those users in the admin's team, so the stored counters must
+      // agree with the live /api/team computation.
       try {
         const referrerUser = await findUser(referredBy);
         if (referrerUser) await refreshUplineTeamStats(referrerUser);
