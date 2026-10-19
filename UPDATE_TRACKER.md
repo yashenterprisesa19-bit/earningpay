@@ -194,3 +194,34 @@ Reported to owner, **not changed** (owner rules decisions, tracker instruction #
   (`balance÷100`), not separate money — existing documented rule.
 - No refund/reversal flow exists anywhere (no code, no admin UI, no policy) — needs an explicit
   owner decision before implementation.
+
+## Withdrawal Available-Balance Investigation (2026-10-19, owner report)
+
+Owner report: balance ₹700 / total deposit ₹100 / withdrawal limit ₹700, but the website says
+"maximum available withdrawal is ₹600". Investigated end-to-end (code + live data) BEFORE any
+change; **no calculation bug found — the ₹100 is the intentional U006 principal lock**:
+
+- `available = balance − totaldeposit` until 30 active directs or a Main-Admin
+  `unlock-principal` — applied exactly ONCE, identically on the website
+  (`Home.getAvailableWithdrawableInr`) and the server (`requestWithdrawal` pre-check + FOR UPDATE
+  re-check inside the transaction).
+- Owner's account UM0001: balance 700 (100% `adjust-funds` credits + earnings per
+  `admin_action_ledger_v2`; no deposit path — gateway settlement or manual 'deposit' — ever
+  credits the wallet), totaldeposit 100 (its own settled ₹100 package purchase 2026-10-18),
+  0 active directs, never unlocked → 700 − 100 = **600 exactly**.
+- No mixing: pending requests deduct balance up front (`balance_deducted=1`), rejection refunds
+  once (`balance_refunded` guard), no reserved/bonus amounts participate, stale fields absent
+  (frontend reads `totaldeposit` first; camel column does not exist).
+- Frontend and backend show and enforce the **same** figure (proved for locked 600, unlocked 700,
+  and 1500 states).
+- **₹700 is reachable within the existing rules**: Main-Admin full principal unlock →
+  available 700 → the ₹700 request is accepted (proved end-to-end). On live, the owner can use
+  Admin → Unlock Principal (or reach 30 active directs); changing the lock rule itself is an
+  owner rules decision, not made here.
+
+New `.withdraw_available_test.mjs` **35/35** (owner's exact numbers: locked ₹600 refusal with
+the exact message + no row written, min ₹700 / max ₹50,000 preserved, unlock → ₹700 accepted,
+single deduction, reservation blocks reuse, duplicate-pending guard, rejection refund/release,
+FE/BE parity). No production code changed. Regression: `.unlock_salary_test` **78/78**,
+`.financial_lifecycle_test` **69/69**, `.commission_matrix_test` **61/61**,
+`.web_register_repro_test` **10/10**, `.e2e_withdraw_repro` exit 0.
