@@ -151,3 +151,46 @@ Additional recorded evidence: `.e2e_withdraw_repro.mjs` (₹60-class withdrawal 
 - VERIFIED_COMPLETE: **82**
 - IMPLEMENTED_NOT_VERIFIED: **9** (U023, U025, U041, U056, U059, U061, U069, U078, U087)
 - IN_PROGRESS: 0 · NOT_STARTED: 0 · BLOCKED: 0 · EXCLUDED_BY_OWNER: 1 (U015)
+
+## Referral Counters & Financial Lifecycle Effort (2026-10-19)
+
+Root-cause fixes (reproduced before/after against isolated DB `earningpay_test` @3999, never live):
+
+1. **Web registration never sent the Join Code** — `EarningPay_6Files local host/index.html`
+   (`authRegister`, `createUserWithEmailAndPassword`, register submit) now sends
+   `{email,password,referralCode,name,phone}`; the server attributes atomically, so an invalid
+   code fails *before* an account exists. Before: referrer counters 0/0/0/0 in 6/6 repro checks.
+   After: 1/0/1/0 immediately — `.web_register_repro_test.mjs` **10/10** + live-preview smoke 8/8.
+2. **BIP default-code joins skipped the upline refresh** — `sarver.js` register handler refresh
+   guard now refreshes the whole upline for every attributed join (was: excluded `UM0001` codes).
+3. **Home Active Direct always 0** — `Home.html` read the dead column `active_deposited_referrals`
+   (no server writer exists; default 0) *first* in its `??` chain, shadowing the real
+   `activeDepositedReferrals` written by `saveTeamStats`. Chain reordered to the canonical field.
+
+New suites: `.financial_lifecycle_test.mjs` **69/69** (R1→U2→U3→U4 tree, buyer-package rates
+₹100=50% / ₹200=60% / $10=50% / $20=60%, duplicate settlement guard, pending/failed excluded,
+INR/USDT ledger separation, withdrawal lifecycle, refund-flow absence audit),
+`.ui_counters_test.mjs` **12/12** (rendered Profile rank card, Home state, Android `referralCode`
+contract), `.live_smoke.mjs` 8/8 on the real preview.
+
+Regression battery after the fixes: 17 suites **1,210/1,210**, plus this turn:
+`.ui_counters` 12/12, `.e2e_homefeed` 65/65, `.e2e_master` 117/117, `.e2e_pages` 41/41,
+`.e2e_postcleanup` 19/19 — **0 failures**.
+
+`.e2e_homefeed.mjs` anti-leak checks (deposits + withdrawals) now attribute a feed timestamp to
+a settled/eligible twin in the same second before flagging it: DATETIME is second-precision and
+test traffic created settled id 643 and failed id 644 in the same second, so raw ts equality
+falsely flagged a legitimately-shown settled row. The exact row-set-equality checks above them
+are unchanged and passing — leak detection strength is preserved.
+
+Reported to owner, **not changed** (owner rules decisions, tracker instruction #9):
+
+- Transfer tap stays disabled for `active_deposit=0` users even with `directTeam=3` — the
+  duplicate-purchase guard blocks the documented repeat-purchase path.
+- Settlement comment says rates are 50/60; actual table is 30/50/60 (code + tests + U005 agree —
+  comment only).
+- `packageStore.value` null check missing in the payment path (gateway error swallowed).
+- USDT commissions credit the INR wallet at `USDT_TO_INR=100`; `balance_usdt` is a mirror
+  (`balance÷100`), not separate money — existing documented rule.
+- No refund/reversal flow exists anywhere (no code, no admin UI, no policy) — needs an explicit
+  owner decision before implementation.

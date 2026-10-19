@@ -130,10 +130,18 @@ for (const row of (r.d.rows || [])) {
   check(row.ts > 1600000000000 && row.ts <= Date.now() + 60000, 'row timestamp is genuine (recent epoch ms)', row.ts);
 }
 
-// pending/rejected timestamps can never leak into the feed
+// pending/rejected timestamps can never leak into the feed.
+// DATETIME has second precision, so two different withdrawals created in the
+// same second (one eligible, one pending) share a timestamp. A feed row is a
+// leak ONLY when its ts is attributable to nothing but an ineligible row —
+// if an eligible withdrawal holds the same second, the shown row is that one
+// (the exact-equality check above already proves the row set identity).
 const ineligibleTs = (await all(
-  `SELECT created_at AS ts FROM withdrawals
-   WHERE LOWER(COALESCE(status,'')) NOT IN (${statusesIn}) AND created_at IS NOT NULL`))
+  `SELECT COALESCE(UNIX_TIMESTAMP(w.created_at),0)*1000 AS ts FROM withdrawals w
+   WHERE LOWER(COALESCE(w.status,'')) NOT IN (${statusesIn}) AND w.created_at IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM withdrawals e
+                     WHERE LOWER(COALESCE(e.status,'')) IN (${statusesIn})
+                       AND UNIX_TIMESTAMP(e.created_at) = UNIX_TIMESTAMP(w.created_at))`))
   .map(x => Number(x.ts));
 check((r.d.rows || []).every(row => !ineligibleTs.includes(Number(row.ts))),
   'no pending/rejected/cancelled withdrawal appears in the feed',
@@ -148,8 +156,15 @@ check(JSON.stringify(r.d.rows) === JSON.stringify(expDep),
   'deposits feed == exact settled DB rows (amount/currency/mask/ts, no conversion)',
   { got: r.d.rows, want: expDep });
 
+// Same second-precision attribution rule as the withdrawals check above:
+// settled id 643 and failed id 644 were created in the same second by test
+// traffic, so raw ts equality would flag the legitimately-shown settled row.
 const nonSettled = (await all(
-  `SELECT COALESCE(UNIX_TIMESTAMP(created_at),0)*1000 AS ts FROM payments WHERE LOWER(COALESCE(status,'')) <> 'settled'`))
+  `SELECT COALESCE(UNIX_TIMESTAMP(p.created_at),0)*1000 AS ts FROM payments p
+   WHERE LOWER(COALESCE(p.status,'')) <> 'settled'
+     AND NOT EXISTS (SELECT 1 FROM payments s
+                     WHERE LOWER(COALESCE(s.status,'')) = 'settled'
+                       AND UNIX_TIMESTAMP(s.created_at) = UNIX_TIMESTAMP(p.created_at))`))
   .map(x => Number(x.ts));
 check((r.d.rows || []).every(row => !nonSettled.includes(Number(row.ts))),
   'no pending/failed deposit appears in the feed',
