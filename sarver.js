@@ -1291,13 +1291,26 @@ app.post("/api/auth/register", async (req, res) => {
 
     await pool.query("INSERT INTO auth_accounts(uid,email,password_hash,created_at,updated_at) VALUES(?,?,?,NOW(),NOW())", [authUid, email, hashPassword(password)]);
     await insertUserProfile(authUid, email, req.body || {}, customUid, referralCode, referredBy);
+    // Team counters are re-derived here (absolute values from the referral
+    // tree, never hand-incremented) for the new member's referrer and its
+    // whole upline, so stored Profile/Home/Admin counts are correct the
+    // moment a referred user registers. Writes NO funds and no balances —
+    // commission/wallet crediting still happens only at verified settlement.
+    if (referredBy && referredBy !== BIP_JOIN_CODE) {
+      try {
+        const referrerUser = await findUser(referredBy);
+        if (referrerUser) await refreshUplineTeamStats(referrerUser);
+      } catch (e) {
+        console.error("register team-stats refresh:", e.message || e);
+      }
+    }
     const token = await issueToken(authUid);
-    // LIVE MODE (by request): registration performs NO team-stat writes and
-    // NO crediting of funds. New users start at zero balance and zero
-    // referrals; upline team/referral counters are never bumped automatically
-    // at signup. Team counts still derive from the real referral tree at read
-    // time (all registered referrals count), and settlement-time commission
-    // crediting (50%/60%) is unchanged.
+    // LIVE MODE (by request): registration performs NO crediting of funds and
+    // NO incremental counter bumps. New users start at zero balance and zero
+    // referrals. Upline team counters are re-derived below (absolute values
+    // recomputed from the referral tree), never incremented by hand, so stored
+    // Profile/Home/Admin counts are correct immediately after signup;
+    // settlement-time commission crediting (50%/60%) is unchanged.
     broadcastRealtime({ type: 'user.created', uid: customUid, authUid });
     res.json({ uid: customUid, authUid, email, token, referralCode, referredBy });
   } catch (e) {

@@ -86,8 +86,9 @@ check(/POWERING YOUR PROGRESS/i.test(brandText) && /Smarter Tools\. Seemless Exp
 check(wdEl != null && /₹|USDT/.test(String(wdEl)), 'Total Withdrawals shows a live amount', wdEl);
 p.dom.window.close();
 
-// 7. LIVE-MODE signup contract: a referral signup credits no funds and does
-//    not bump the referrer's team/referral counters automatically.
+// 7. LIVE-MODE signup contract: a referral signup credits NO funds, but the
+//    referrer's team counters are re-derived from the real referral tree so
+//    stored counts are correct immediately (owner-reported repair 2026-10).
 const refRow = await one('SELECT uid, referral_code, balance FROM users WHERE uid=?', [uid]);
 const refBefore = await one('SELECT direct_total, indirect_total, team_total FROM user_team_stats WHERE uid=?', [uid]);
 const r3 = await j('POST', '/api/auth/register', {
@@ -100,7 +101,8 @@ const teamAfter = await one('SELECT direct_total, indirect_total, team_total FRO
 check(Number(refAfter.balance || 0) === 0, 'referrer balance still 0 after referral signup (no auto-credit)', refAfter.balance);
 const t0 = refBefore ? [refBefore.direct_total, refBefore.indirect_total, refBefore.team_total].join(',') : 'none';
 const t1 = teamAfter ? [teamAfter.direct_total, teamAfter.indirect_total, teamAfter.team_total].join(',') : 'none';
-check(t0 === t1, 'referrer team counters NOT auto-bumped at signup', { before: t0, after: t1 });
+check(t0 === 'none' || t0 === '1,0,1', 'referrer team counters before signup are unset or already correct', { before: t0 });
+check(t1 === '1,0,1', 'referrer team counters DERIVED at signup: direct=1, indirect=0, team=1 (real tree, no hand-increment)', { before: t0, after: t1 });
 const newborn = await one('SELECT balance FROM users WHERE uid=?', [r3.d.uid]);
 check(Number(newborn.balance || 0) === 0, 'new referred user starts at zero balance', newborn.balance);
 

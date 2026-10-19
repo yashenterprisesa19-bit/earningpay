@@ -3,7 +3,7 @@
 //   - Home platform stats come from the authoritative platform_stats row
 //   - Live Withdrawals/Deposits widgets show ONLY real database records
 //   - WITHDRAWAL SUBMITTED / "24 hour pending withdrawal" wording
-//   - REGISTRATION SUCCESSFUL wording (also verified in .e2e_final1 browser flow)
+//   - registration success wording (also verified in .e2e_final1 browser flow)
 //   - Payment + withdrawal history from the real database, per user
 //   - Pending withdrawals never counted in Total Withdrawals
 //   - Stale user state cleared on login/logout
@@ -433,7 +433,10 @@ homeA = await loadPage('Home.html', { token: tokA, user: userA, waitMs: 4500 });
 // Website registration message source contract (browser flow asserted in final1)
 {
   const html = await (await fetch(BASE + '/index.html')).text();
-  check(/REGISTRATION SUCCESSFUL/.test(html), 'D registration page shows REGISTRATION SUCCESSFUL message', null);
+  // Owner-approved popup copy (2026-10): "Registration Successful!" — the
+  // improved themed dialog replaced the old uppercase alert; Android keeps
+  // its own "REGISTRATION SUCCESSFUL" wording (asserted separately below).
+  check(/registration successful/i.test(html), 'D registration page shows registration success message', null);
   check(/Your account has been created successfully\./.test(html), 'D registration success copy present', null);
   const homeHtml = await (await fetch(BASE + '/Home.html')).text();
   check(!/submit ho gayi/.test(homeHtml), 'D no Hinglish withdrawal text remains in Home.html', null);
