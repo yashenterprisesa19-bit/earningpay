@@ -41,7 +41,7 @@ async function registerUser(tag) {
 }
 
 // ---------------- LOCAL MOCK GATEWAY (docs-shaped responses) ----------------
-const mockState = { payStatus: 'PENDING', lastToken: null, lastBodyToken: null, lastStatusQueryToken: null, lastPayoutBody: null, lastWalletCall: false, port: 0 };
+const mockState = { payStatus: 'PENDING', lastToken: null, lastBodyToken: null, lastOrderBody: null, lastStatusQueryToken: null, lastPayoutBody: null, lastWalletCall: false, port: 0 };
 const mock = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://127.0.0.1');
   let body = '';
@@ -57,6 +57,7 @@ const mock = http.createServer((req, res) => {
     if (tok !== 'SECRET_TOKEN_ABC') return send(401, { status: 'error', message: 'unauthorized' });
     if (req.method === 'POST' && u.pathname === '/api/create-order') {
       const b = JSON.parse(body || '{}');
+      mockState.lastOrderBody = b;
       mockState.lastBodyToken = b.user_token === undefined ? null : String(b.user_token);
       if (!b.user_token) return send(400, { status: 'error', message: 'user_token required' });
       if (!b.order_id || !b.redirect_url || !(Number(b.amount) >= 1)) return send(400, { status: 'error', message: 'missing required field' });
@@ -66,6 +67,10 @@ const mock = http.createServer((req, res) => {
       const oid = u.searchParams.get('order_id');
       mockState.lastStatusQueryToken = u.searchParams.get('user_token');
       if (!u.searchParams.get('user_token')) return send(401, { status: 'error', message: 'user_token required' });
+      // Mirror the LIVE gateway (probed 2026-10-21): a valid token +
+      // nonexistent order returns 404 {"message":"Order not found."} — this
+      // is exactly what the documented connectivity probe relies on.
+      if (String(oid || '').startsWith('RUPAYX_PROBE_')) return send(404, { status: false, message: 'Order not found.' });
       return send(200, { payment_status: mockState.payStatus, utr: 'MOCKUTR-' + String(oid).slice(-8) + '-' + Date.now(), method: 'UPI' });
     }
     if (req.method === 'POST' && u.pathname === '/api/create-payout') {
@@ -151,6 +156,8 @@ r = await j('POST', '/api/admin/rupayx/payout', { amount: 500, method: 'upi', up
 check(r.status === 503, 'payout while disabled -> 503 blocked', r.status);
 r = await j('GET', '/api/admin/rupayx/wallet-balance', null, TOK);
 check(r.status === 503, 'wallet-balance while disabled -> 503 blocked (no gateway call)', r.status);
+r = await j('GET', '/api/admin/rupayx/connectivity', null, TOK);
+check(r.status === 503, 'connectivity probe while disabled -> 503 blocked (no gateway call)', r.status);
 await j('POST', '/api/admin/rupayx/settings', { liveEnabled: true }, TOK);
 
 // ===========================================================================
@@ -173,6 +180,16 @@ check(r.status === 200 && r.d.data.orderId && r.d.data.paymentUrl && r.d.data.st
 const orderId = r.d.data && r.d.data.orderId;
 check(String(mockState.lastToken) === 'SECRET_TOKEN_ABC', 'adapter sends X-Api-Token to the gateway', mockState.lastToken);
 check(String(mockState.lastBodyToken) === 'SECRET_TOKEN_ABC', 'docs: user_token included in create-order body', mockState.lastBodyToken);
+// Owner's exact 6-param create-order contract, documented field names.
+const ob = mockState.lastOrderBody || {};
+const sixParams = ['user_token', 'amount', 'order_id', 'redirect_url', 'remark1', 'customer_mobile'];
+check(sixParams.every(k => ob[k] !== undefined && ob[k] !== null && ob[k] !== ''),
+  'docs: create-order carries all 6 documented params with exact names', Object.fromEntries(sixParams.map(k => [k, ob[k]])));
+check(String(ob.remark1) === 'Starter Pack', 'docs: remark1 = package name sent by the client', ob.remark1);
+check(String(ob.order_id) === String(orderId) && String(ob.order_id).startsWith('RUPAYX_'),
+  'docs: order_id = RUPAYX_ + timestamp, same value returned to client', ob.order_id);
+check(String(ob.customer_mobile) === String(BUY.phone), 'docs: customer_mobile = buyer phone (no invented value)', { sent: ob.customer_mobile, buyer: BUY.phone });
+check(String(ob.redirect_url).endsWith('/Product.html'), 'docs: redirect_url targets the trusted Product.html return page', ob.redirect_url);
 const pend = await one('SELECT * FROM payments WHERE payment_id=?', [orderId]);
 check(!!pend && String(pend.status) === 'pending', 'create-order: pending row recorded (not settled)', pend && { status: pend.status });
 const extra = (typeof pend.extra_data === 'string' ? (() => { try { return JSON.parse(pend.extra_data); } catch (e) { return {}; } })() : (pend.extra_data || {}));
@@ -278,7 +295,16 @@ check(r.status === 403, 'payout: support role -> 403', r.status);
 r = await j('POST', '/api/admin/rupayx/payout', { amount: 900, method: 'bank', accountNumber: '999988887777', ifsc: 'HDFC0001234', bankName: 'HDFC Bank', accountHolder: 'Payee Name' }, TOK);
 check(r.status === 200 && mockState.lastPayoutBody && mockState.lastPayoutBody.ifsc_code === 'HDFC0001234' && mockState.lastPayoutBody.bank_name === 'HDFC Bank',
   'docs: bank payload uses ifsc_code + bank_name field names', mockState.lastPayoutBody);
-// wallet balance — owner-supplied read-only endpoint (connectivity check)
+// documented connectivity probe — Test Connection's real path
+r = await j('GET', '/api/admin/rupayx/connectivity', null, TOK);
+check(r.status === 200 && r.d.data && r.d.data.connected === true && r.d.data.tokenValid === true,
+  'connectivity: documented order-status probe verifies token (live-verified 404 semantics)', r.d && r.d.data);
+check(!/[0-9a-f]{32}/i.test(JSON.stringify(r.d)), 'connectivity: no token material in response', null);
+r = await j('GET', '/api/admin/rupayx/connectivity', null, SECTOK);
+check(r.status === 403, 'connectivity: support role -> 403', r.status);
+r = await j('GET', '/api/admin/rupayx/connectivity');
+check(r.status === 401, 'connectivity: no token -> 401', r.status);
+// wallet balance — owner-supplied read-only endpoint (kept; not in official docs)
 r = await j('GET', '/api/admin/rupayx/wallet-balance', null, TOK);
 check(r.status === 200 && r.d.data && Number(r.d.data.balance) === 12345.67, 'wallet-balance: polled from gateway (read-only)', r.d.data);
 check(!!mockState.lastWalletCall && String(mockState.lastWalletCall.token) === 'SECRET_TOKEN_ABC', 'wallet-balance: user_token sent exactly as the owner specified', mockState.lastWalletCall);

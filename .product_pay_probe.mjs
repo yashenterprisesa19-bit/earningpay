@@ -52,8 +52,13 @@ check(typeof w.buyPackage === 'function', 'buyPackage exposed');
 
 w.buyPackage('Starter Pack', 10, 'USDT');
 await waitMs(1600);
-check(!!doc.querySelector('#chooseDemo'), 'both ON: method chooser appears for USDT package', !!doc.querySelector('#chooseDemo'));
-doc.querySelector('#chooseUsdt').click();
+// The chooser renders data-choice buttons (there never was a #chooseDemo id —
+// this selector was stale and the probe had not been in the standard battery).
+const chooserBtns = () => [...doc.querySelectorAll('button[data-choice]')].map(b => b.getAttribute('data-choice'));
+check(chooserBtns().includes('demo') && chooserBtns().includes('usdt'),
+  'both ON: method chooser appears for USDT package', chooserBtns());
+const usdtBtn = doc.querySelector('button[data-choice="usdt"]');
+if (usdtBtn) usdtBtn.click();
 await waitMs(900);
 check(!!doc.querySelector('#usdtManualTx'), 'USDT transfer modal opens from chooser');
 check((doc.body.textContent || '').includes('TProbeWallet123'), 'wallet address shown in manual modal');
@@ -67,7 +72,7 @@ await j('POST', '/api/admin/payment-options/update', { method: 'demo_checkout', 
 p = await openProduct(); w = p.window; doc = w.document;
 w.buyPackage('Starter Pack', 10, 'USDT');
 await waitMs(1600);
-check(!doc.querySelector('#chooseDemo') && !!doc.querySelector('#usdtManualTx'), 'demo OFF: USDT pkg goes straight to manual modal', { chooser: !!doc.querySelector('#chooseDemo'), manual: !!doc.querySelector('#usdtManualTx') });
+check(!doc.querySelector('button[data-choice="demo"]') && !!doc.querySelector('#usdtManualTx'), 'demo OFF: USDT pkg goes straight to manual modal', { chooser: !!doc.querySelector('button[data-choice="demo"]'), manual: !!doc.querySelector('#usdtManualTx') });
 if (doc.querySelector('#usdtManualCancel')) doc.querySelector('#usdtManualCancel').click();
 await waitMs(300);
 w.buyPackage('Starter', 100, 'INR');

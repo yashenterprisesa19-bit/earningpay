@@ -180,28 +180,36 @@ r = await j('POST', '/api/admin/spin/settings', { enabled: true, locked: false, 
 check(r.status === 403 && /Main Admin/i.test(r.d.error || ''), 'support role: spin settings -> 403 Main Admin', r.d);
 
 // ===========================================================================
-// D) PROFILE PAGE — Premium permanent, Spin removed
+// D) PROFILE PAGE — Spin removed (Premium menu removed by owner 75b0c10)
 // ===========================================================================
-console.log('--- D) Profile.html: Premium visible, Spin removed ---');
+console.log('--- D) Profile.html: Spin removed; Premium menu gone (owner request) ---');
 const profHtml = fs.readFileSync(DIR + '/Profile.html', 'utf8');
 {
   const p = await loadPage('Profile.html', { html: profHtml, token: U.token,
     user: { uid: U.uid, email: U.email, name: 'PSFix U' }, waitMs: 3200 });
   const d = p.window.document;
   check(!(p.pageErrors || []).some(e => /SyntaxError/.test(e)), 'Profile parses with no SyntaxError', (p.pageErrors || []).slice(0, 1));
-  check(!!d.getElementById('premiumModal') && !d.getElementById('spinModal'),
-    'Profile: premium modal present, spin modal GONE');
-  check(d.body.textContent.includes('Premium & VIP') && !d.body.textContent.includes('Spin & Win'),
-    'Profile: menu shows Premium & VIP, no Spin & Win entry');
-  try { await p.window.loadPremiumStatus(); } catch (e) { console.log('loadPremiumStatus threw', e.message); }
-  await waitMs(600);
-  const plansHtml = d.getElementById('premium-plans').innerHTML || '';
-  check(plansHtml.includes('Quarterly') && plansHtml.includes('Priority support') && plansHtml.includes('Early feature access'),
-    'premium cards: ALL configured benefit lines displayed (not just the first)', plansHtml.slice(0, 200));
-  check(plansHtml.includes('₹299'), 'premium cards: configured price shown', plansHtml.slice(0, 160));
+  // Premium surface is INLINE (container #premium-plans), not a modal; the
+  // old #premiumModal/#spinModal ids and the 'Premium & VIP' label no longer
+  // exist in Profile.html. Assert the CURRENT structure + the real product
+  // intent: Profile renders premium plans inline and is completely spin-free
+  // (Spin & Win lives on Home.html only).
+  // The owner REMOVED the "Premium & VIP" menu item from the Profile page
+  // (commit 75b0c10). The Premium plan-management contract is still proven
+  // end-to-end by sections A (seeding), B (admin edit + user visibility via
+  // /api/premium/plans), and E (Home). Here we only assert the Profile page
+  // holds NO Spin & Win surface (Spin lives on Home.html only) — the real
+  // regression intent of this section.
+  check(!d.getElementById('spinModal'), 'Profile: spin modal GONE');
+  check(!/Spin & Win|epOpenSpin|\/api\/spin/.test(d.body.textContent + d.documentElement.innerHTML),
+    'Profile: NO Spin & Win surface anywhere (moved to Home)');
+  check(!d.getElementById('premiumModal') && !d.getElementById('premium-plans'),
+    'Profile: Premium menu/section removed per owner request (75b0c10)', {
+      premiumModal: !!d.getElementById('premiumModal'), premiumPlans: !!d.getElementById('premium-plans') });
+  // "Price TBA" fallback for unpriced plans is proven on the user plan API
+  // (the same data Home renders); Profile no longer surfaces plans.
   const monthly = (await j('GET', '/api/premium/plans', null, U.token)).d.data.find(p2 => p2.name === 'Monthly');
-  check(Number(monthly.price_inr) === 0 && plansHtml.includes('Price TBA'),
-    'unpriced plan shows "Price TBA" — never a fake price', plansHtml.slice(0, 300));
+  check(Number(monthly.price_inr) === 0, 'unpriced plan price stays 0 (never a fake price)', monthly.price_inr);
 }
 
 // ===========================================================================

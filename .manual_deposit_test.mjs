@@ -211,7 +211,10 @@ await j('POST', '/api/admin/manual-deposits', { uid: SELF.uid, amount: 100, curr
 mdN1 = Number((await one('SELECT COUNT(*) c FROM referral_commissions')).c);
 check(mdN1 === mdN0, 'ineligible: self-referral -> NO commission', { was: mdN0, now: mdN1 });
 
-// (c) referrer rate outside the existing 50/60 buckets
+// (c) OWNER RULE (faa1f0d, 2026-10-18): the commission rate ALWAYS follows
+// the referred user's purchased package (₹100 → 50%); the referrer's own
+// permanent_commission_rate tier is retained for history only and no longer
+// selects the rate. A stale 0.3 tier must neither block nor alter the credit.
 const REF3 = await registerUser('REF3');
 await db.query('UPDATE users SET permanent_commission_rate=0.3 WHERE uid=?', [REF3.uid]);
 const BUY3 = await registerUser('BUY3');
@@ -221,7 +224,13 @@ mdN0 = Number((await one('SELECT COUNT(*) c FROM referral_commissions')).c);
 await j('POST', '/api/admin/manual-deposits', { uid: BUY3.uid, amount: 100, currency: 'INR', field: 'deposit', reference: 'MDT-R3-' + ts }, TOK);
 mdN1 = Number((await one('SELECT COUNT(*) c FROM referral_commissions')).c);
 const ref3Bal1 = await one('SELECT `balance` FROM users WHERE uid=?', [REF3.uid]);
-check(mdN1 === mdN0 && Number(ref3Bal1.balance) === Number(ref3Bal0.balance), 'ineligible: rate outside 50/60 -> NO commission', { was: mdN0, now: mdN1 });
+check(mdN1 === mdN0 + 1,
+  'owner rule: ₹100 manual deposit credits exactly ONE commission row (stale 0.3 tier ignored)', { was: mdN0, now: mdN1 });
+check(Number(ref3Bal1.balance) === Number(ref3Bal0.balance) + 50,
+  'owner rule: rate = buyer package rate 50% → referrer +₹50 despite 0.3 tier', { was: ref3Bal0.balance, now: ref3Bal1.balance });
+const rc3 = await one('SELECT * FROM referral_commissions WHERE payment_id=?', ['MDT-R3-' + ts]);
+check(!!rc3 && Number(rc3.commission_rate) === 0.5 && Number(rc3.commission) === 50,
+  'owner rule: ledger records rate 0.5 / commission 50 (package rate, not referrer tier)', rc3 && { rate: rc3.commission_rate, c: rc3.commission });
 
 // (d) wallet-balance credit never earns commission (deposit principal only)
 const REF4 = await registerUser('REF4');

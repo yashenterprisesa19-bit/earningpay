@@ -96,12 +96,21 @@ export async function ensureServer() {
   await ensureFullSchema();
 
   proc = spawn(process.execPath, ['sarver.js'], {
-    env: Object.assign({}, process.env, {
-      DB_NAME: TEST_DB,
-      PORT: String(TEST_PORT),
-      FRONTEND_URL: TEST_BASE,
-      RESET_BASE_URL: TEST_BASE
-    }),
+    env: (() => {
+      const e = Object.assign({}, process.env, {
+        DB_NAME: TEST_DB,
+        PORT: String(TEST_PORT),
+        FRONTEND_URL: TEST_BASE,
+        RESET_BASE_URL: TEST_BASE
+      });
+      // Live gateway secrets must never reach the isolated test server: the
+      // RuPayX suites assert the initial state is blocked/unconfigured and
+      // that live mode cannot be enabled without a saved token. Workspace
+      // .env.local (RUPAYX_API_TOKEN) is injected into process.env for the
+      // preview, so strip it (and siblings) here to keep tests secret-free.
+      for (const k of Object.keys(e)) if (/^RUPAYX_.*TOKEN/i.test(k)) delete e[k];
+      return e;
+    })(),
     stdio: 'ignore'
   });
   // Do not let the child server hold the suite's event loop open; suites that

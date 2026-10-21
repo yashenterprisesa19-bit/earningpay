@@ -161,8 +161,18 @@ check(r.status === 200 && r.d.data && r.d.data.submitted === true, 'INR in-range
 
 // RuPayX stays BLOCKED and hidden from users
 r = await j('GET', '/api/payment-options');
-check(r.status === 200 && !r.d.data.some(m => m.method === 'rupayx_inr') && !r.d.data.some(m => m.method.startsWith('maintenance') || m.method.startsWith('pause_') || m.method === 'auto_backup'),
-  'public options hide system toggles + blocked RuPayX', r.d.data.map(m => m.method));
+// Since f71efb3 the public list carries RuPayX as availability METADATA with
+// enabled=false / configured=false while blocked — every client gates its
+// buttons on `enabled` (Product: rxOn = !!(rxOpt && rxOpt.enabled)), so the
+// user protection is "never offered", not "row absent" (the old expectation
+// from18d931a, before the availability block existed). System toggles must
+// remain admin-only either way.
+const rxEntry = (r.d.data || []).find(m => m.method === 'rupayx_inr');
+check(r.status === 200
+  && (!rxEntry || (rxEntry.enabled === false && !(rxEntry.config || {}).configured))
+  && !r.d.data.some(m => m.method.startsWith('maintenance') || m.method.startsWith('pause_') || m.method === 'auto_backup'),
+  'public options hide system toggles + never offer blocked RuPayX',
+  r.d.data.map(m => m.method + (m.method === 'rupayx_inr' ? `(enabled=${m.enabled})` : '')));
 r = await j('POST', '/api/admin/payment-options/update', { method: 'rupayx_inr', enabled: false }, T);
 check(r.status === 200, 'rupayx settings row updatable by main admin (stays disabled)', r.status);
 const rxRow = await one('SELECT enabled, config_json FROM payment_options WHERE method="rupayx_inr"');

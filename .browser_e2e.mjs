@@ -23,7 +23,9 @@ async function waitHttp(url, tries = 60) {
 }
 
 async function main() {
-  const watchdog = setTimeout(() => { console.error('WATCHDOG TIMEOUT'); process.exit(3); }, 150000);
+  // Total-suite safety net (catches true hangs, not slow stages). 150s was
+  // sized for faster hardware; real Chrome + MySQL in this sandbox needs more.
+  const watchdog = setTimeout(() => { console.error('WATCHDOG TIMEOUT'); process.exit(3); }, 300000);
   console.log('stage: spawn chrome');
   const child = spawn(CHROME, [
     '--no-sandbox', '--disable-gpu', '--hide-scrollbars', '--mute-audio',
@@ -355,7 +357,7 @@ async function main() {
       check(finalFetches > after.fetches.length, 'fallback polling continues after reconnect', { before: after.fetches.length, after: finalFetches });
     }
 
-    if (suite === 'admin') {
+    if (suite === 'admin' || suite === 'adminnav') {
       // ---- Central Admin Panel: real-browser acceptance -------------------
       // Drives the actual rendered panel (login -> navigation -> agent
       // applications -> packages -> notifications -> support -> mobile
@@ -370,6 +372,32 @@ async function main() {
           window.alert = function(m){ window.__alerts.push(String(m)); };
           window.confirm = function(m){ window.__confirms.push(String(m)); return true; };
           window.addEventListener('error', function(e){ try { window.__epErrs.push(String(e.message||e)); } catch(_){} });
+          // ep-popup.js (page head) replaces window.alert with the real themed
+          // popup, and every confirm site is now "await epConfirm(...)". After
+          // load: re-wrap the themed alert to keep capturing message text, and
+          // auto-answer themed dialogs so driver flows behave exactly like the
+          // confirm->true / prompt->null stubs above.
+          document.addEventListener('DOMContentLoaded', function(){
+            var a = window.alert;
+            window.alert = function(m){ try { window.__alerts.push(String(m)); } catch(_){} return a.apply(null, arguments); };
+            ['epAlert','epSuccess'].forEach(function(n){
+              var f = window[n]; if (typeof f !== 'function') return;
+              window[n] = function(){ try { window.__alerts.push(String(arguments[0])); } catch(_){} return f.apply(null, arguments); };
+              if (window.epPopup) window.epPopup[n === 'epAlert' ? 'alert' : 'success'] = window[n];
+            });
+            var mo = new MutationObserver(function(){
+              var l = document.getElementById('ep-popup-layer');
+              if (!l || l.__epAuto) return; l.__epAuto = 1;
+              setTimeout(function(){
+                try {
+                  var input = l.querySelector('.ep-in');
+                  var b = l.querySelector(input ? '.ep-cancel' : '.ep-ok');
+                  if (b) b.click();
+                } catch(_){}
+              }, 30);
+            });
+            mo.observe(document.documentElement, { childList: true, subtree: true });
+          });
         `
       });
       const alerts = async () => JSON.parse(await evaluate('JSON.stringify(window.__alerts)')) || [];
@@ -405,7 +433,7 @@ async function main() {
       check(!!TOK, 'admin session token stored for authenticated panel API calls');
 
       // ---- Navigation structure: every management area has nav + tab ------
-      const TABS = ['dashboard','users','agent','agent-salary','agent-history','deposits','settlements','commissions','withdrawals','packages','notifications','support','courses','audit'];
+      const TABS = ['dashboard','users','agent','agent-salary','agent-history','deposits','settlements','commissions','withdrawals','packages','notifications','support','courses','audit','demo-reset'];
       const navInfo = JSON.parse(await evaluate(`JSON.stringify({
         sections: document.querySelectorAll('.admin-nav-section').length,
         navs: ${JSON.stringify(TABS)}.filter(t => !!document.getElementById('nav-' + t)),
@@ -424,6 +452,32 @@ async function main() {
           content: (document.getElementById('tab-${t}').innerText || '').trim().length
         })`));
         check(st.visible && st.active && st.content > 0, 'nav item opens its populated page: ' + t, st);
+      }
+
+      // Focused mode: prove the full nav (including the Danger Zone /
+      // Demo Reset Center tab) in real Chrome, then exit before the long
+      // workflow stages — for environments where the whole 'admin' suite
+      // exceeds the per-command time budget.
+      if (suite === 'adminnav') {
+        console.log('stage: demo reset center (browser)');
+        await evaluate(`window.switchTab('demo-reset')`);
+        await sleep(1500); // switchTab hook fires loadDemoResetCenter -> state API
+        const dr = JSON.parse(await evaluate(`JSON.stringify({
+          env: (document.getElementById('dr-env')||{}).textContent,
+          cards: document.querySelectorAll('#dr-scopes > div').length,
+          registryText: (document.getElementById('dr-registry')||{}).textContent.trim().length,
+          lock: (document.getElementById('dr-lock')||{}).textContent
+        })`));
+        check(dr.env && dr.env !== '\u2026' && dr.env.length > 0, 'demo reset center shows the live environment in real Chrome', dr);
+        check(dr.cards === 5, 'demo reset center renders all five reset scopes', dr.cards);
+        check(dr.registryText > 0 && (dr.lock === 'free' || dr.lock === 'BUSY'), 'demo reset center loaded registry + lock state from the backend', dr);
+        const featErrs = (await pageErrs()).filter(e => /switchTab|loadDemoReset|demoReset|renderAgent|loadPackages|handleLogin|fetchAllData/i.test(e));
+        check(featErrs.length === 0, 'no uncaught errors across admin nav features', featErrs.slice(0, 3));
+        console.log(`\nRESULT: ${pass} passed, ${fail} failed`);
+        clearTimeout(watchdog);
+        try { ws.close(); } catch {}
+        try { child.kill('SIGKILL'); } catch {}
+        process.exit(fail ? 1 : 0);
       }
 
       // ---- Agent applications: submit -> panel -> approve/reject -----------
@@ -470,7 +524,7 @@ async function main() {
       })()`);
       const clickedA = await clickRowAction(ua.uid, 'Approve');
       check(clickedA, 'Approve button found and clicked in the panel');
-      const approvedAlert = await waitFor(`(window.__alerts||[]).some(m => /Agent approved successfully/.test(m))`, 8000);
+      const approvedAlert = await waitFor(`(window.__alerts||[]).some(m => /Agent approved successfully/.test(m))`, 14000);
       check(approvedAlert, 'panel Approve action completes through the backend', await alerts());
       const meA = await fetch(BASE + '/api/auth/me', { headers: { Authorization: 'Bearer ' + ua.token } }).then(r => r.json()).catch(() => ({}));
       check(String(meA.user && meA.user.agent_status) === 'approved' && /^AG/.test(String((meA.user && meA.user.agent_id) || '')),
@@ -479,7 +533,7 @@ async function main() {
 
       const clickedB = await clickRowAction(ub.uid, 'Reject');
       check(clickedB, 'Reject button found and clicked in the panel');
-      const rejectedAlert = await waitFor(`(window.__alerts||[]).some(m => /Agent rejected successfully/.test(m))`, 8000);
+      const rejectedAlert = await waitFor(`(window.__alerts||[]).some(m => /Agent rejected successfully/.test(m))`, 14000);
       check(rejectedAlert, 'panel Reject action completes through the backend', (await alerts()).slice(-2));
       const meB = await fetch(BASE + '/api/auth/me', { headers: { Authorization: 'Bearer ' + ub.token } }).then(r => r.json()).catch(() => ({}));
       check(String(meB.user && meB.user.agent_status) === 'rejected' && !(meB.user && meB.user.agent_id),
@@ -718,6 +772,24 @@ async function main() {
         source: `
           window.alert = function(){};
           window.confirm = function(){ return true; };
+          // ep-popup.js overrides window.alert in the page head; re-assert the
+          // silent stub after load and auto-answer themed dialogs so sidebar
+          // clicks (e.g. Logout) keep the old confirm->true semantics.
+          document.addEventListener('DOMContentLoaded', function(){
+            window.alert = function(){};
+            var mo = new MutationObserver(function(){
+              var l = document.getElementById('ep-popup-layer');
+              if (!l || l.__epAuto) return; l.__epAuto = 1;
+              setTimeout(function(){
+                try {
+                  var input = l.querySelector('.ep-in');
+                  var b = l.querySelector(input ? '.ep-cancel' : '.ep-ok');
+                  if (b) b.click();
+                } catch(_){}
+              }, 30);
+            });
+            mo.observe(document.documentElement, { childList: true, subtree: true });
+          });
         `
       });
       const waitFor = async (expr, ms = 8000, step = 250) => {

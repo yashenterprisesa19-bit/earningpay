@@ -3238,6 +3238,518 @@ app.get("/api/admin/audit-log", requireAdmin, async (req, res) => {
 });
 
 // ---------------------------------------------------------------------------
+// DEMO DATA & RESET CENTER (owner request 2026-10-20)
+// ---------------------------------------------------------------------------
+// Admin-controlled reset of explicitly-marked DEMO accounts only. Ownership
+// is NEVER inferred from email patterns, usernames or guessed ids: a user
+// must first be recorded in the demo_users registry (the Main Admin marks
+// and unmarks it from the panel) before any scope will touch rows it owns.
+// Every operation:
+//   - runs behind requireMainAdmin (the existing financial-controls gate),
+//   - reports the live environment (database name) and affected record
+//     counts, and offers a full dry-run preview that deletes nothing,
+//   - snapshots every row it is about to delete into demo_reset_backups
+//     (gzip JSON recovery point; credentials are never stored),
+//   - executes in ONE transaction under a MySQL named lock, so duplicate or
+//     concurrent resets are refused rather than interleaved,
+//   - appends an audit entry (admin id, operation, scope, counts, result),
+//   - preserves packages, commission rates and rules, payment configuration,
+//     settings, audit history, the Main Admin account and every non-demo
+//     user — nothing outside the registry is ever modified.
+// Cross-boundary rows (e.g. a REAL referrer's commission earned from a demo
+// buyer) are deliberately left untouched and only reported.
+async function ensureDemoResetTables() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS demo_users (
+      uid VARCHAR(128) NOT NULL PRIMARY KEY,
+      name VARCHAR(255) NULL,
+      email VARCHAR(255) NULL,
+      note VARCHAR(500) NULL,
+      marked_by VARCHAR(128) NOT NULL,
+      marked_at BIGINT NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS demo_reset_backups (
+      id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      op VARCHAR(80) NOT NULL,
+      scope VARCHAR(40) NOT NULL,
+      admin_uid VARCHAR(128) NOT NULL,
+      env_name VARCHAR(128) NULL,
+      demo_uids_json TEXT NULL,
+      row_counts_json TEXT NULL,
+      snapshot_gzip LONGBLOB NULL,
+      snapshot_note VARCHAR(255) NULL,
+      created_at BIGINT NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+}
+
+const DEMO_RESET_ENV = () => String(process.env.DB_NAME || 'earningpay_local');
+
+// The heavy backup helpers (createBackup, importDumpToScratch, sha256File,
+// SCRATCH_DB) are declared inside the startup IIFE further below. The
+// demo-reset RUN endpoint is module-scope, so the IIFE registers this hook
+// for it once those helpers exist. Verified-backup behaviour is unchanged:
+// checksum match + scratch-database restore proof, else the run aborts.
+const BACKUP_DIR = path.join(__dirname, 'backups');
+let demoResetVerifiedBackup = null; // async (adminUid, envName) => { file, sha256, bytes, verified:true }
+
+// (table, owning-column) pairs per reset scope. A row is eligible ONLY when
+// its owning column holds a marked demo uid — counterparty columns (e.g.
+// referral_commissions.buyer_uid seen from the referrer's side) never
+// qualify a row for deletion.
+const DEMO_RESET_TABLES = {
+  wallets: [
+    ['deposits', 'uid'],
+    ['deposit_requests', 'uid'],
+    ['manual_deposits', 'uid'],
+    ['payments', 'uid'],
+    ['processed_payments', 'buyer_uid'],
+    ['payment_settlement_guard', 'buyer_uid'],
+    ['withdrawals', 'uid'],
+    ['withdrawal_requests_v2', 'uid']
+  ],
+  referral: [
+    ['referral_commissions', 'referrer_uid'],
+    ['referral_stats', 'uid'],
+    ['user_team_stats', 'uid'],
+    ['agent_daily_stats', 'uid']
+  ],
+  activity: [
+    ['agent_applications', 'uid'],
+    ['agent_applications_v2', 'uid'],
+    ['agent_requests', 'uid'],
+    ['support_tickets', 'uid'],
+    ['spin_history', 'uid'],
+    ['premium_memberships', 'uid'],
+    ['course_email_logs', 'uid'],
+    ['notifications', 'user_id']
+  ]
+};
+
+// users-table columns reset per scope (intersected with the LIVE schema so a
+// missing column is skipped, never an error). Every mirror/alias column in a
+// family is written with the SAME value so canonical + mirror columns stay
+// consistent (the same rule the production writers follow). "stats" only
+// touches derived counters; "wallets" only touches money fields.
+const DEMO_RESET_USER_COLUMNS = {
+  wallets: {
+    zero: ['balance', 'balance_inr', 'balance_usdt', 'usdt_balance', 'usdtBalance',
+      'totalbalance', 'totalBalance', 'totaldeposit', 'total_deposit', 'total_usdt_deposit',
+      'activation_package', 'activationPackage', 'activation_package_amount', 'activationPackageAmount',
+      'permanent_commission_rate', 'permanentCommissionRate', 'commissionRate', 'commission_rate',
+      'commissionTierLocked', 'commission_tier_locked'],
+    text: {
+      activation_currency: '', activationCurrency: '',
+      activation_package_name: '', activationPackageName: '',
+      lastPaymentId: '', last_payment_id: '',
+      lastTransactionId: '', last_transaction_id: ''
+    },
+    status: { activation_status: 'inactive', activationStatus: 'inactive', isDeposited: 0, isdeposited: 0 }
+  },
+  referral: {
+    zero: ['last_referral_commission', 'last_referral_commission_rate'],
+    text: { last_referral_payment_id: '' },
+    status: {}
+  },
+  stats: {
+    zero: ['total_earning', 'totalEarning', 'monthly_earning', 'monthlyEarning',
+      'today_earning', 'todayEarning', 'yesterday_earning', 'yesterdayEarning'],
+    text: {},
+    status: {}
+  }
+};
+
+let demoResetInProgress = false;
+
+function demoScopesFor(scope) {
+  if (scope === 'all') return ['wallets', 'referral', 'activity', 'users', 'stats'];
+  if (['stats', 'wallets', 'referral', 'activity', 'users'].includes(scope)) return [scope];
+  throw new Error('Unknown scope "' + scope + '". Valid: stats, wallets, referral, activity, users, all.');
+}
+
+function demoChunk(arr, n = 800) {
+  const out = [];
+  for (let i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n));
+  return out;
+}
+
+// Uids that may NEVER be marked or deleted: the Main Admin identity, the
+// configured BIP_AUTH_UID and every owner-configured admin_users row.
+async function demoResetProtectedUids() {
+  const set = new Set(['UM0001']);
+  try {
+    const envAuth = String(process.env.BIP_AUTH_UID || '').trim();
+    if (envAuth) set.add(envAuth.toUpperCase());
+  } catch (e) {}
+  try {
+    const [rows] = await pool.query('SELECT user_id FROM admin_users');
+    for (const r of rows) if (r.user_id) set.add(String(r.user_id).toUpperCase());
+  } catch (e) {}
+  return set;
+}
+
+async function demoResetEligible() {
+  await ensureDemoResetTables();
+  const protectedSet = await demoResetProtectedUids();
+  const [marks] = await pool.query('SELECT * FROM demo_users ORDER BY marked_at ASC LIMIT 2000');
+  const eligible = [], blocked = [];
+  for (const m of marks) {
+    const uid = String(m.uid || '');
+    if (!uid) continue;
+    if (protectedSet.has(uid.toUpperCase())) { blocked.push(uid); continue; }
+    eligible.push({ uid, name: m.name || null, email: m.email || null, note: m.note || null,
+      markedBy: m.marked_by || null, markedAt: m.marked_at || null });
+  }
+  return { eligible, blocked, protectedSet };
+}
+
+// users rows may carry their identity in any of the alias columns; match on
+// every uid-style column the live schema actually has.
+async function demoUserMatchSql(alias) {
+  const ucols = await columns('users');
+  const cols = ['uid', 'user_id', 'userId', 'custom_uid', 'customUid'].filter(c => ucols.has(c));
+  const parts = cols.map(c => `\`${c}\` IN (?)`);
+  return { expr: '(' + parts.join(' OR ') + ')', cols, repeats: cols.length };
+}
+
+async function demoResetPreview(scopes, uids) {
+  const tableCounts = {};
+  const skippedTables = [];
+  for (const scope of scopes) {
+    for (const [table, ownerCol] of (DEMO_RESET_TABLES[scope] || [])) {
+      const tcols = await columns(table);
+      if (!tcols.has(ownerCol)) { skippedTables.push(table + '.' + ownerCol); continue; }
+      let rows = 0;
+      for (const chunk of demoChunk(uids)) {
+        const [[r]] = await pool.query(`SELECT COUNT(*) AS c FROM \`${table}\` WHERE \`${ownerCol}\` IN (?)`, [chunk]);
+        rows += numeric(r && r.c);
+      }
+      tableCounts[table] = { ownerColumn: ownerCol, rows };
+    }
+  }
+  return { tableCounts, skippedTables };
+}
+
+// GET state: environment, registry, protection list, lock status, record
+// counts + newest verified-backup info (panel Database Status panel).
+app.get('/api/admin/demo-reset/state', requireMainAdmin, async (req, res) => {
+  try {
+    await ensureDemoResetTables();
+    const { eligible, blocked } = await demoResetEligible();
+    const recordCounts = {};
+    for (const t of ['users', 'payments', 'withdrawals', 'referral_commissions', 'manual_deposits', 'auth_sessions']) {
+      try { const [[r]] = await pool.query(`SELECT COUNT(*) AS c FROM \`${t}\``); recordCounts[t] = numeric(r.c); } catch (e) { recordCounts[t] = -1; }
+    }
+    let lastBackup = null;
+    try {
+      // Order by mtime (newest last), not filename — the filename embeds
+      // DB_NAME so lexicographic order misidentifies the newest backup.
+      const files = fs.existsSync(BACKUP_DIR) ? fs.readdirSync(BACKUP_DIR)
+        .filter(f => f.endsWith('.sql.gz'))
+        .map(f => ({ f, m: (() => { try { return fs.statSync(path.join(BACKUP_DIR, f)).mtimeMs; } catch (e) { return 0; } })() }))
+        .sort((a, b) => a.m - b.m).map(x => x.f) : [];
+      if (files.length) {
+        const f = files[files.length - 1], full = path.join(BACKUP_DIR, f);
+        let hash = ''; try { hash = fs.readFileSync(full + '.sha256', 'utf8').trim(); } catch (e) {}
+        lastBackup = { file: f, bytes: fs.statSync(full).size, createdAt: Math.round(fs.statSync(full).mtimeMs), sha256: hash };
+      }
+    } catch (e) { console.error('[demo-reset-state] backup status probe failed:', e && e.message); }
+    res.json({ success: true, environment: DEMO_RESET_ENV(),
+      running: demoResetInProgress === true,
+      recordCounts, lastBackup,
+      protectedUids: [...blocked], demoUsers: eligible });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST mark: register explicit demo ownership (never guessed).
+app.post('/api/admin/demo-reset/mark', requireMainAdmin, async (req, res) => {
+  try {
+    const uids = [...new Set((Array.isArray(req.body && req.body.uids) ? req.body.uids : [])
+      .map(u => String(u || '').trim()).filter(Boolean))];
+    if (!uids.length) return res.status(400).json({ error: 'Provide at least one uid to mark as demo.' });
+    const protectedSet = await demoResetProtectedUids();
+    const adminUid = String((req.auth && req.auth.user && (req.auth.user.uid || req.auth.user.custom_uid)) || 'unknown');
+    await ensureDemoResetTables();
+    const marked = [], missing = [], refused = [];
+    for (const uid of uids) {
+      if (protectedSet.has(uid.toUpperCase())) { refused.push(uid); continue; }
+      const user = await findUser(uid);
+      if (!user) { missing.push(uid); continue; }
+      const key = String(user.uid || user.custom_uid || user.id || uid);
+      if (protectedSet.has(key.toUpperCase())) { refused.push(key); continue; }
+      await pool.query(
+        'INSERT INTO demo_users (uid, name, email, note, marked_by, marked_at) VALUES (?,?,?,?,?,?) ' +
+        'ON DUPLICATE KEY UPDATE name=VALUES(name), email=VALUES(email), note=VALUES(note), marked_by=VALUES(marked_by), marked_at=VALUES(marked_at)',
+        [key,
+          String(user.name || user.full_name || user.fullName || '').slice(0, 255) || null,
+          String(user.email || '').slice(0, 255) || null,
+          String((req.body && req.body.note) || '').slice(0, 500) || null,
+          adminUid, Date.now()]
+      );
+      marked.push(key);
+    }
+    await logAdminAction({ adminUid, action: 'demo_reset_mark',
+      metadata: { environment: DEMO_RESET_ENV(), marked, missing, refused } });
+    res.json({ success: true, marked, missing, refused });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST unmark: remove demo ownership (rows are never deleted by this).
+app.post('/api/admin/demo-reset/unmark', requireMainAdmin, async (req, res) => {
+  try {
+    const uids = [...new Set((Array.isArray(req.body && req.body.uids) ? req.body.uids : [])
+      .map(u => String(u || '').trim()).filter(Boolean))];
+    if (!uids.length) return res.status(400).json({ error: 'Provide at least one uid to unmark.' });
+    await ensureDemoResetTables();
+    let removed = 0;
+    for (const chunk of demoChunk(uids)) {
+      const [r] = await pool.query('DELETE FROM demo_users WHERE uid IN (?)', [chunk]);
+      removed += numeric(r && r.affectedRows);
+    }
+    const adminUid = String((req.auth && req.auth.user && (req.auth.user.uid || req.auth.user.custom_uid)) || 'unknown');
+    await logAdminAction({ adminUid, action: 'demo_reset_unmark',
+      metadata: { environment: DEMO_RESET_ENV(), uids, removed } });
+    res.json({ success: true, removed });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST preview: full dry-run. Reports environment, registry, exact per-table
+// row counts, user columns that would be zeroed, and cross-boundary rows
+// that would be left untouched. Deletes and writes nothing.
+app.post('/api/admin/demo-reset/preview', requireMainAdmin, async (req, res) => {
+  try {
+    const scope = String((req.body && req.body.scope) || '');
+    const scopes = demoScopesFor(scope);
+    const { eligible, blocked } = await demoResetEligible();
+    const uids = eligible.map(e => e.uid);
+    const { tableCounts, skippedTables } = await demoResetPreview(scopes, uids);
+
+    // Cross-boundary: commissions from demo buyers earned by REAL referrers
+    // are reported but never deleted.
+    let crossCommissionRows = 0;
+    const rcCols = await columns('referral_commissions');
+    if (uids.length && rcCols.has('buyer_uid') && rcCols.has('referrer_uid')) {
+      for (const chunk of demoChunk(uids)) {
+        const [[r]] = await pool.query(
+          "SELECT COUNT(*) AS c FROM referral_commissions WHERE buyer_uid IN (?) AND COALESCE(referrer_uid,'') NOT IN (?)",
+          [chunk, chunk]);
+        crossCommissionRows += numeric(r && r.c);
+      }
+    }
+
+    let userRowsToDelete = 0;
+    if (scopes.includes('users') && uids.length) {
+      const match = await demoUserMatchSql();
+      for (const chunk of demoChunk(uids)) {
+        const params = match.cols.map(() => chunk);
+        const [[r]] = await pool.query(`SELECT COUNT(*) AS c FROM users WHERE ${match.expr}`, params);
+        userRowsToDelete += numeric(r && r.c);
+      }
+    }
+
+    const userColumnsToZero = {};
+    const ucols = await columns('users');
+    for (const s of scopes) {
+      const uc = DEMO_RESET_USER_COLUMNS[s];
+      if (!uc) continue;
+      userColumnsToZero[s] = {
+        zeroedTo0: uc.zero.filter(c => ucols.has(c)),
+        textReset: Object.keys(uc.text).filter(c => ucols.has(c)),
+        statusReset: Object.keys(uc.status).filter(c => ucols.has(c))
+      };
+    }
+
+    res.json({ success: true, environment: DEMO_RESET_ENV(), scope, dryRun: true,
+      demoUserCount: uids.length, demoUids: uids, protectedUids: blocked,
+      tableCounts, userRowsToDelete, userColumnsToZero,
+      crossBoundaryLeftUntouched: { referralCommissionRowsFromRealReferrers: crossCommissionRows },
+      skippedTables,
+      note: 'Dry run: nothing was deleted or modified.' });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST run: execute a scope. confirm must be exactly "RESET" (the panel
+// collects it: typed for the full reset, Confirm-dialog for the others).
+app.post('/api/admin/demo-reset/run', requireMainAdmin, async (req, res) => {
+  const scope = String((req.body && req.body.scope) || '');
+  const adminUid = String((req.auth && req.auth.user && (req.auth.user.uid || req.auth.user.custom_uid)) || 'unknown');
+  let scopes;
+  try { scopes = demoScopesFor(scope); }
+  catch (e) { return res.status(400).json({ error: e.message }); }
+  if (String((req.body && req.body.confirm) || '') !== 'RESET') {
+    return res.status(400).json({ error: 'Confirmation required: send confirm:"RESET" only after reviewing the dry-run preview.' });
+  }
+  if (demoResetInProgress) {
+    return res.status(409).json({ error: 'A demo reset operation is already running.' });
+  }
+  demoResetInProgress = true;
+  const t0 = Date.now();
+  let conn = null, lockConn = null;
+  try {
+    const { eligible, blocked } = await demoResetEligible();
+    const uids = eligible.map(e => e.uid);
+    if (!uids.length) {
+      demoResetInProgress = false;
+      return res.status(400).json({ error: 'No demo users are marked in the registry. Mark demo users first — nothing was changed.' });
+    }
+
+    // §4-C: VERIFIED backup before ANY destructive change. A full mysqldump
+    // is checksum-verified and test-restored into a scratch database; if any
+    // step fails the whole reset aborts with nothing modified.
+    let preBackup = null;
+    try {
+      if (typeof demoResetVerifiedBackup !== 'function') throw new Error('verified-backup subsystem not initialised yet (server still starting)');
+      preBackup = await demoResetVerifiedBackup(adminUid, DEMO_RESET_ENV());
+    } catch (e) {
+      const msg = String((e && e.message) || e).slice(0, 300);
+      await logAdminAction({ adminUid, action: 'demo_reset_aborted_backup_failed',
+        metadata: { environment: DEMO_RESET_ENV(), scope, error: msg } });
+      demoResetInProgress = false;
+      return res.status(500).json({
+        error: 'Aborted before any change: the required verified backup failed (' + msg + '). Nothing was deleted or modified.'
+      });
+    }
+
+    lockConn = await pool.getConnection();
+    const [[lk]] = await lockConn.query("SELECT GET_LOCK('ep_demo_reset_center', 0) AS l");
+    if (!lk || numeric(lk.l) !== 1) {
+      try { lockConn.release(); } catch (e) {}
+      demoResetInProgress = false;
+      return res.status(409).json({ error: 'Another demo reset operation holds the lock. Try again shortly.' });
+    }
+
+    conn = await pool.getConnection();
+    await conn.beginTransaction();
+
+    //1. Snapshot + delete the scope's rows (children before any parent).
+    const snapshot = { tables: {} };
+    const deleted = {};
+    for (const scopeName of scopes) {
+      for (const [table, ownerCol] of (DEMO_RESET_TABLES[scopeName] || [])) {
+        const tcols = await columns(table);
+        if (!tcols.has(ownerCol)) continue;
+        let total = 0;
+        for (const chunk of demoChunk(uids)) {
+          const [rows] = await conn.query(`SELECT * FROM \`${table}\` WHERE \`${ownerCol}\` IN (?)`, [chunk]);
+          if (rows.length) {
+            snapshot.tables[table] = (snapshot.tables[table] || []).concat(rows);
+            const [rd] = await conn.query(`DELETE FROM \`${table}\` WHERE \`${ownerCol}\` IN (?)`, [chunk]);
+            total += numeric(rd && rd.affectedRows);
+          }
+        }
+        if (total || deleted[table] !== undefined) deleted[table] = total;
+      }
+    }
+
+    //2. Zero the demo users' columns per scope (same-value mirrors).
+    const zeroed = {};
+    if (uids.length) {
+      const ucols = await columns('users');
+      const match = await demoUserMatchSql();
+      for (const scopeName of scopes) {
+        const uc = DEMO_RESET_USER_COLUMNS[scopeName];
+        if (!uc) continue;
+        const sets = [], vals = [];
+        for (const c of uc.zero) if (ucols.has(c)) { sets.push(`\`${c}\`=?`); vals.push(0); }
+        for (const [c, v] of Object.entries(uc.text)) if (ucols.has(c)) { sets.push(`\`${c}\`=?`); vals.push(v); }
+        for (const [c, v] of Object.entries(uc.status)) if (ucols.has(c)) { sets.push(`\`${c}\`=?`); vals.push(v); }
+        if (!sets.length) continue;
+        for (const chunk of demoChunk(uids)) {
+          const params = [...vals, ...match.cols.map(() => chunk)];
+          const [ru] = await conn.query(`UPDATE users SET ${sets.join(', ')} WHERE ${match.expr}`, params);
+          zeroed[scopeName] = (zeroed[scopeName] || 0) + numeric(ru && ru.affectedRows);
+        }
+      }
+    }
+
+    //3. "users" scope removes the demo ACCOUNTS themselves (registry marks
+    // and auth rows included). Admin identities were excluded up front.
+    let usersDeleted = 0, authDeleted = 0, marksDeleted = 0;
+    if (scopes.includes('users') && uids.length) {
+      const match = await demoUserMatchSql();
+      const authCols = await columns('auth_accounts');
+      for (const chunk of demoChunk(uids)) {
+        const params = match.cols.map(() => chunk);
+        const [ru] = await conn.query(`DELETE FROM users WHERE ${match.expr}`, params);
+        usersDeleted += numeric(ru && ru.affectedRows);
+        if (authCols.has('uid')) {
+          const [arows] = await conn.query('SELECT * FROM auth_accounts WHERE uid IN (?)', [chunk]);
+          if (arows.length) {
+            // Snapshot the auth rows too — with credential material stripped
+            // (never store or return password hashes).
+            const safe = arows.map(r => {
+              const c = Object.assign({}, r);
+              delete c.password_hash; delete c.passwordHash;
+              return c;
+            });
+            snapshot.tables['auth_accounts'] = (snapshot.tables['auth_accounts'] || []).concat(safe);
+          }
+          const [ra] = await conn.query('DELETE FROM auth_accounts WHERE uid IN (?)', [chunk]);
+          authDeleted += numeric(ra && ra.affectedRows);
+        }
+        const [rm] = await conn.query('DELETE FROM demo_users WHERE uid IN (?)', [chunk]);
+        marksDeleted += numeric(rm && rm.affectedRows);
+      }
+    }
+
+    //4. Recovery point: full row snapshot (gzip) recorded inside the SAME
+    // transaction, so a rollback atomically removes deletes + snapshot.
+    const rowCounts = { deleted, zeroed, usersDeleted, authDeleted, marksDeleted };
+    let backupId = null, snapNote = null;
+    try {
+      const json = JSON.stringify(snapshot);
+      let blob = null;
+      if (json.length <= 30 * 1024 * 1024) {
+        blob = zlib.gzipSync(Buffer.from(json));
+      } else {
+        snapNote = 'Snapshot exceeded 30MB; row counts recorded only — restore from the mysqldump backup.';
+      }
+      const [rb] = await conn.query(
+        'INSERT INTO demo_reset_backups (op, scope, admin_uid, env_name, demo_uids_json, row_counts_json, snapshot_gzip, snapshot_note, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
+        ['demo_reset_run', scope, adminUid, DEMO_RESET_ENV(), JSON.stringify(uids), JSON.stringify(rowCounts), blob, snapNote, Date.now()]
+      );
+      backupId = (rb && rb.insertId) || null;
+    } catch (e) { snapNote = 'Snapshot failed: ' + String(e.message || e); }
+
+    await conn.commit();
+    try { conn.release(); } catch (e) {}
+    conn = null;
+
+    //5. Recalculate derived platform counters with the EXISTING logic
+    // (refreshPlatformCounters — never a manual overwrite).
+    try { await refreshPlatformCounters(); } catch (e) {}
+
+    try { await lockConn.query("SELECT RELEASE_LOCK('ep_demo_reset_center')"); } catch (e) {}
+    try { lockConn.release(); } catch (e) {}
+    lockConn = null;
+    demoResetInProgress = false;
+
+    await logAdminAction({ adminUid, action: 'demo_reset_' + scope,
+      referenceId: backupId ? 'DEMOBK-' + backupId : null,
+      metadata: { environment: DEMO_RESET_ENV(), demoUserCount: uids.length,
+        rowCounts, snapshotNote: snapNote, protectedUids: blocked,
+        verifiedBackup: preBackup ? preBackup.file : null,
+        durationMs: Date.now() - t0 } });
+
+    res.json({ success: true, environment: DEMO_RESET_ENV(), scope, dryRun: false,
+      demoUserCount: uids.length, deleted, zeroed,
+      usersDeleted, authDeleted, marksDeleted,
+      backup: preBackup, backupId, snapshotNote: snapNote, durationMs: Date.now() - t0 });
+  } catch (e) {
+    try { if (conn) { await conn.rollback(); conn.release(); } } catch (e2) {}
+    try { if (lockConn) { await lockConn.query("SELECT RELEASE_LOCK('ep_demo_reset_center')"); lockConn.release(); } } catch (e2) {}
+    demoResetInProgress = false;
+    await logAdminAction({ adminUid, action: 'demo_reset_failed',
+      metadata: { scope, error: String(e.message || e).slice(0, 400) } });
+    res.status(500).json({
+      error: 'Demo reset failed and the transaction was rolled back: ' + String(e.message || e)
+    });
+  }
+});
+
+// ---------------------------------------------------------------------------
 // ONE SHARED MANUAL-DEPOSIT SERVICE (Update 62 + Dashboard shortcut unification)
 // The Dashboard "Modify User Funds" control (/api/admin/adjust-funds) and the
 // Manual Deposits section (/api/admin/manual-deposits) both run through this
@@ -4907,7 +5419,10 @@ async function rupayxConfig() {
   const cfg = (opt && opt.config) || {};
   return {
     baseUrl: String(cfg.base_url || 'https://rupayex.net/api').replace(/\/+$/, ''),
-    apiToken: String(cfg.api_token || ''),
+    // Token sources, in order: Main-Admin-saved config (System Controls,
+    // stored server-side only) or the platform secret RUPAYX_API_TOKEN.
+    // Never returned by any API, never logged, never committed to Git.
+    apiToken: String(cfg.api_token || process.env.RUPAYX_API_TOKEN || ''),
     liveEnabled: !!cfg.live_enabled,
     mock: !!cfg.mock_mode
   };
@@ -4970,7 +5485,9 @@ app.post("/api/admin/rupayx/settings", requireMainAdmin, async (req, res) => {
     if (req.body?.clearToken === true) { delete cfg.api_token; tokenChanged = true; }
     if (req.body?.liveEnabled !== undefined) cfg.live_enabled = !!req.body.liveEnabled;
     if (req.body?.mockMode !== undefined) cfg.mock_mode = !!req.body.mockMode;
-    if (cfg.live_enabled && !cfg.api_token) return res.status(400).json({ error: 'Save the RuPayX API token before enabling live mode.' });
+    // The token may live in the platform secret RUPAYX_API_TOKEN instead of
+    // config — live mode is allowed when EITHER source provides one.
+    if (cfg.live_enabled && !cfg.api_token && !process.env.RUPAYX_API_TOKEN) return res.status(400).json({ error: 'Save the RuPayX API token before enabling live mode.' });
     await pool.query('UPDATE payment_options SET config_json=?, updated_at=? WHERE method=?', [JSON.stringify(cfg), Date.now(), 'rupayx_inr']);
     await logAdminAction({
       adminUid: String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || ''),
@@ -5000,7 +5517,7 @@ app.post("/api/rupayx/create-order", requireAuth, async (req, res) => {
     const buyer = req.auth.user;
     const uid = String(buyer.uid || buyer.custom_uid || buyer.id || '');
     if (!uid) return res.status(401).json({ error: 'Login required.' });
-    const orderId = 'RX' + Date.now() + crypto.randomBytes(4).toString('hex');
+    const orderId = 'RUPAYX_' + Date.now() + crypto.randomBytes(4).toString('hex');
     const xfProto = String(req.get('x-forwarded-proto') || '').split(',')[0].trim();
     const publicProto = xfProto || (req.secure ? 'https' : 'http');
     const redirectUrl = String(req.body?.redirectUrl || '').slice(0, 300) || `${publicProto}://${req.get('host') || 'localhost'}/Product.html`;
@@ -5013,13 +5530,15 @@ app.post("/api/rupayx/create-order", requireAuth, async (req, res) => {
     // Official docs (rupayex.net/documentation): required body = user_token,
     // amount, order_id, redirect_url; optional = customer_mobile, remark1.
     // user_token is the merchant API token (docs: "Your API token").
+    // remark1 = Package or Product Name (owner spec). packageName is already
+    // sanitized above and defaults to 'Package' when the client omits it.
     // Docs list customer_mobile as OPTIONAL — include it only when the buyer
     // profile actually has a phone number; never invent a value.
     const buyerPhone = String(buyer.phone || buyer.mobile || '').replace(/\D/g, '').slice(0, 15);
     const orderBody = {
       user_token: cfg.apiToken,
       amount, order_id: orderId, redirect_url: redirectUrl,
-      remark1: 'EarningPay'
+      remark1: packageName
     };
     if (buyerPhone) orderBody.customer_mobile = buyerPhone;
     const gw = await rupayxCall(cfg, 'POST', '/create-order', orderBody);
@@ -5159,10 +5678,40 @@ app.get("/api/admin/rupayx/payout-status", requireMainAdmin, async (req, res) =>
   }
 });
 
+// ---- CONNECTIVITY PROBE (documented, read-only) --------------------------
+// Test Connection uses the OFFICIAL documented GET /api/order-status with a
+// synthetic probe order_id. It authenticates with the merchant token, moves
+// no money, and creates nothing. Live probes (2026-10-21) proved the exact
+// interpretation against the real gateway:
+//   valid token + nonexistent order -> HTTP 404 {"message":"Order not found."}
+//   wrong token                     -> HTTP 401 {"message":"Invalid API token"}
+// The earlier "HTTP 404" Test-Connection alarm came from /api/wallet-balance,
+// which is NOT in the official documentation and serves an HTML 404 page on
+// the live gateway — a false negative, not a token problem.
+app.get("/api/admin/rupayx/connectivity", requireMainAdmin, async (req, res) => {
+  try {
+    const cfg = await rupayxGuard();
+    const probeId = 'RUPAYX_PROBE_' + Date.now();
+    const gw = await rupayxCall(cfg, 'GET', '/order-status?user_token=' + encodeURIComponent(cfg.apiToken) + '&order_id=' + encodeURIComponent(probeId));
+    const msg = String((gw.data && (gw.data.message || gw.data.status)) || '');
+    if (gw.httpStatus === 401) return res.status(502).json({ error: 'RuPayX rejected the API token (HTTP 401). Re-check the merchant token in System Controls.' });
+    if (gw.httpStatus === 404 && /not found/i.test(msg)) {
+      return res.json({ success: true, data: { connected: true, tokenValid: true, method: 'order-status probe (documented, read-only)', gatewayHttp: 404, note: 'Probe order intentionally does not exist; "Order not found" with an accepted token proves connectivity and authentication.' } });
+    }
+    if (gw.httpStatus === 200) return res.json({ success: true, data: { connected: true, tokenValid: true, method: 'order-status probe (documented, read-only)', gatewayHttp: 200, note: 'Gateway answered the probe synchronously.' } });
+    return res.status(502).json({ error: 'Unexpected RuPayX response (HTTP ' + gw.httpStatus + ')' + (msg ? ': ' + msg.slice(0, 120) : '.') });
+  } catch (e) {
+    if (e && e.expected) return res.status(Number(e.expected) > 100 ? Number(e.expected) : 400).json({ error: e.message });
+    console.error('rupayx connectivity', e && e.message ? e.message : e);
+    res.status(502).json({ error: 'Could not reach RuPayX right now. Please try again.' });
+  }
+});
+
 // ---- WALLET BALANCE (owner-supplied: GET /api/wallet-balance?user_token=) -
 // The project owner explicitly supplied this endpoint (alongside the four
-// documented ones). It is READ-ONLY, so it doubles as the safe connectivity
-// check for the Demo/Live control: it moves no money and creates no orders.
+// documented ones). It is READ-ONLY. NOTE: it is NOT in the official docs
+// and the live gateway currently serves it an HTML 404 (verified 2026-10-21);
+// Test Connection therefore uses the documented connectivity probe above.
 // Main Admin only — merchant funds information, never exposed to normal
 // users, and the token itself is never returned or logged.
 app.get("/api/admin/rupayx/wallet-balance", requireMainAdmin, async (req, res) => {
@@ -5685,7 +6234,15 @@ app.use((req, res, next) => {
 app.use(express.static(FRONTEND_DIR));
 
 app.use((err,req,res,next)=>{
-  console.error("Unhandled Error:", err);
+  // SECURITY (secret handling): never log the full error object — body-parser
+  // failures embed the RAW request body (passwords, API tokens) in err.body.
+  // Log only safe, redacted fields.
+  console.error("Request error:", JSON.stringify({
+    message: String((err && err.message) || err).slice(0, 200),
+    status: (err && (err.status || err.statusCode)) || 500,
+    type: (err && err.type) || null,
+    path: req.path
+  }));
   res.status(500).json({error:"Internal server error."});
 });
 
@@ -5704,7 +6261,6 @@ app.use((err,req,res,next)=>{
 // -----------------------------------------------------------------------------
 // SYSTEM HEALTH + DEPENDENCY CHECKS + DATA INTEGRITY (Main Admin only)
 // -----------------------------------------------------------------------------
-const BACKUP_DIR = path.join(__dirname, 'backups');
 function num(v) { const n = Number(v); return Number.isFinite(n) ? n : 0; }
 
 app.get("/api/admin/system-health", requireMainAdmin, async (req, res) => {
@@ -5865,6 +6421,58 @@ app.get("/api/admin/retention-report", requireMainAdmin, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message || 'Retention report failed.' }); }
 });
 // -----------------------------------------------------------------------------
+// AUTH / LOGIN RETENTION (§5) — Main Admin only. Reports counts (never any
+// hash, token, OTP or session value) and cleans ONLY clearly expired records:
+//   - auth_sessions expired more than 24h ago
+//   - password_reset_tokens (OTPs) expired more than 24h ago
+// Active sessions, valid OTPs, audit history and fraud-relevant rows are never
+// touched; demo-only auth rows are handled exclusively by the Demo Reset
+// Center's registry-marked "users" scope (reliable ownership, never guessed).
+// Cleanup requires confirm:"CLEAN"; without it the call is a dry-run preview.
+// -----------------------------------------------------------------------------
+async function authRetentionCounts() {
+  const now = Date.now(), cut = now - 86400000;
+  const out = { at: now };
+  try { const [[r]] = await pool.query('SELECT COUNT(*) c FROM auth_sessions'); out.sessionsTotal = num(r.c); } catch (e) { out.sessionsTotal = -1; }
+  try { const [[r]] = await pool.query('SELECT COUNT(*) c FROM auth_sessions WHERE expires_at > ?', [now]); out.sessionsActive = num(r.c); } catch (e) { out.sessionsActive = -1; }
+  try { const [[r]] = await pool.query('SELECT COUNT(*) c FROM auth_sessions WHERE expires_at < ?', [cut]); out.sessionsExpiredCleanable = num(r.c); } catch (e) { out.sessionsExpiredCleanable = -1; }
+  try { const [[r]] = await pool.query('SELECT COUNT(*) c FROM password_reset_tokens'); out.otpsTotal = num(r.c); } catch (e) { out.otpsTotal = -1; }
+  try { const [[r]] = await pool.query('SELECT COUNT(*) c FROM password_reset_tokens WHERE expires_at > ?', [now]); out.otpsPending = num(r.c); } catch (e) { out.otpsPending = -1; }
+  try { const [[r]] = await pool.query('SELECT COUNT(*) c FROM password_reset_tokens WHERE expires_at < ?', [cut]); out.otpsExpiredCleanable = num(r.c); } catch (e) { out.otpsExpiredCleanable = -1; }
+  try { const [[r]] = await pool.query('SELECT COUNT(*) c FROM demo_users'); out.markedDemoAuthOwners = num(r.c); } catch (e) { out.markedDemoAuthOwners = -1; }
+  return out;
+}
+
+app.get("/api/admin/auth-retention", requireMainAdmin, async (req, res) => {
+  try {
+    res.json({ success: true, data: await authRetentionCounts(),
+      note: 'Counts only — no session tokens, password hashes or OTP values are ever returned. Cleanup deletes ONLY records expired more than 24 hours ago and needs confirm:"CLEAN".' });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post("/api/admin/auth-retention", requireMainAdmin, async (req, res) => {
+  try {
+    const report = await authRetentionCounts();
+    const dryRun = String((req.body && req.body.confirm) || '') !== 'CLEAN';
+    if (dryRun) {
+      return res.json({ success: true, dryRun: true, data: report,
+        note: 'Dry run — nothing deleted. Send confirm:"CLEAN" to remove only the *Cleanable counts above.' });
+    }
+    const now = Date.now(), cut = now - 86400000;
+    let sessionsDeleted = 0, otpsDeleted = 0;
+    try { const [r] = await pool.query('DELETE FROM auth_sessions WHERE expires_at < ?', [cut]); sessionsDeleted = num(r.affectedRows); } catch (e) {}
+    try { const [r] = await pool.query('DELETE FROM password_reset_tokens WHERE expires_at < ?', [cut]); otpsDeleted = num(r.affectedRows); } catch (e) {}
+    const after = await authRetentionCounts();
+    await logAdminAction({
+      adminUid: String((req.auth && req.auth.user && (req.auth.user.uid || req.auth.user.custom_uid)) || 'unknown'),
+      action: 'auth_retention_cleaned',
+      metadata: { environment: DEMO_RESET_ENV(), sessionsDeleted, otpsDeleted, before: report, after }
+    });
+    res.json({ success: true, dryRun: false, sessionsDeleted, otpsDeleted, data: after });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// -----------------------------------------------------------------------------
 // BACKUP & RECOVERY (Main Admin only) — mysqldump to ./backups + sha256 integrity
 // Restore always targets a SCRATCH database first; production restore is a
 // documented manual step (see recovery instructions in the Admin Panel).
@@ -5892,17 +6500,32 @@ async function createBackup(adminUid, source) {
   fs.writeFileSync(gz + '.sha256', hash);
   await logAdminAction({ adminUid, action: 'backup_create', entity: 'backup', entityId: path.basename(gz), amount: 0, currency: 'INR', referenceId: hash.slice(0, 16), before: '{}', after: JSON.stringify({ file: path.basename(gz) }), status: 'success' }).catch(() => {});
   // Retention: keep the newest N backups only (default 14).
+  // Sort by mtime (oldest first), NEVER by filename: the filename embeds
+  // DB_NAME, so a backup created for earningpay_local sorts lexicographically
+  // BEFORE older earningpay_local-/earningpay_test_ files and the old
+  // filename sort deleted the just-created backup (then statSync threw ENOENT).
+  // The file we just wrote is also explicitly exempted from eviction.
   let keep = 14;
   try { const opt = await paymentOption('auto_backup'); keep = Math.max(1, num(opt && opt.config && opt.config.keep) || 14); } catch (e) {}
   try {
-    const files = fs.readdirSync(BACKUP_DIR).filter(f => f.endsWith('.sql.gz')).sort();
-    while (files.length > keep) { const old = files.shift(); try { fs.unlinkSync(path.join(BACKUP_DIR, old)); fs.unlinkSync(path.join(BACKUP_DIR, old + '.sha256')); } catch (e) {} }
+    const cur = path.basename(gz);
+    const files = fs.readdirSync(BACKUP_DIR)
+      .filter(f => f.endsWith('.sql.gz') && f !== cur)
+      .map(f => ({ f, m: (() => { try { return fs.statSync(path.join(BACKUP_DIR, f)).mtimeMs; } catch (e) { return 0; } })() }))
+      .sort((a, b) => a.m - b.m)
+      .map(x => x.f);
+    // Evict oldest-first until total (this file + kept others) <= keep.
+    while (files.length + 1 > keep) { const old = files.shift(); if (!old) break; try { fs.unlinkSync(path.join(BACKUP_DIR, old)); fs.unlinkSync(path.join(BACKUP_DIR, old + '.sha256')); } catch (e) {} }
   } catch (e) {}
   return { file: path.basename(gz), sha256: hash, bytes: fs.statSync(gz).size };
 }
 app.get("/api/admin/backups", requireMainAdmin, async (req, res) => {
   try {
-    const files = fs.existsSync(BACKUP_DIR) ? fs.readdirSync(BACKUP_DIR).filter(f => f.endsWith('.sql.gz')).sort().reverse() : [];
+    // Newest-first by mtime (not filename) so the panel lists the real latest backup.
+    const files = fs.existsSync(BACKUP_DIR) ? fs.readdirSync(BACKUP_DIR)
+      .filter(f => f.endsWith('.sql.gz'))
+      .map(f => ({ f, m: (() => { try { return fs.statSync(path.join(BACKUP_DIR, f)).mtimeMs; } catch (e) { return 0; } })() }))
+      .sort((a, b) => b.m - a.m).map(x => x.f) : [];
     const list = files.map(f => { const st = fs.statSync(path.join(BACKUP_DIR, f)); let hash = ''; try { hash = fs.readFileSync(path.join(BACKUP_DIR, f + '.sha256'), 'utf8').trim(); } catch (e) {} return { file: f, bytes: st.size, createdAt: Math.round(st.mtimeMs), sha256: hash }; });
     let keep = 14; try { const opt = await paymentOption('auto_backup'); keep = Math.max(1, num(opt && opt.config && opt.config.keep) || 14); } catch (e) {}
     const auto = await systemToggleEnabled('auto_backup');
@@ -5938,6 +6561,18 @@ function importDumpToScratch(file, scratchDb) {
 }
 const SAFE_BACKUP_FILE = f => /^[\w.-]+\.sql\.gz$/.test(String(f || ''));
 const SCRATCH_DB = 'earningpay_restore_check';
+
+// Registered for the module-scope demo-reset RUN endpoint (scope-safe access
+// to the helpers above). Behaviour identical to calling them inline.
+demoResetVerifiedBackup = async (adminUid, envName) => {
+  const b = await createBackup(adminUid, envName);
+  const gzFull = path.join(BACKUP_DIR, b.file);
+  const actual = sha256File(gzFull);
+  if (!b.sha256 || actual !== b.sha256) throw new Error('backup checksum mismatch');
+  await importDumpToScratch(b.file, SCRATCH_DB);
+  b.verified = true;
+  return b;
+};
 
 app.post("/api/admin/backups/verify", requireMainAdmin, async (req, res) => {
   try {

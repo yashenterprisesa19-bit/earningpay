@@ -279,10 +279,28 @@ let wdPopup = {};
   if (amtInput) amtInput.value = '700';
   try { w.document.getElementById('upiForm').dispatchEvent(new w.Event('submit', { cancelable: true, bubbles: true })); } catch (e) { console.log('submit threw', String(e)); }
   await waitMs(3000);
-  wdPopup = {
-    title: String((w.document.getElementById('statusPopupTitle') || {}).innerText || ''),
-    msg: String((w.document.getElementById('statusPopupMessage') || {}).innerText || '')
-  };
+  // Status messages render on the shared ep-popup top layer (openTaskStatusModal
+  // delegates there so withdrawal/commission messages can never sit behind
+  // another overlay). Read the live overlay first, then the retained
+  // post-dismiss record; fall back to the original DOM modal (ep-popup
+  // fallback path). Exact-text assertions below are unchanged.
+  wdPopup = (function () {
+    const layer = w.document.getElementById('ep-popup-layer');
+    if (layer) {
+      return {
+        title: String((layer.querySelector('.ep-t') || {}).textContent || ''),
+        msg: String((layer.querySelector('.ep-m') || {}).textContent || '')
+      };
+    }
+    const last = w.__EP_LAST_POPUP__;
+    if (last && (last.title || last.message)) {
+      return { title: String(last.title || ''), msg: String(last.message || '') };
+    }
+    return {
+      title: String((w.document.getElementById('statusPopupTitle') || {}).innerText || ''),
+      msg: String((w.document.getElementById('statusPopupMessage') || {}).innerText || '')
+    };
+  })();
   check(wdPopup.title === 'WITHDRAWAL SUBMITTED', 'S22 success title is exactly WITHDRAWAL SUBMITTED', wdPopup.title);
   check(/Your withdrawal request has been successfully submitted/.test(wdPopup.msg), 'S22 professional English success message', wdPopup.msg);
   check(/24 hour pending withdrawal/.test(wdPopup.msg), 'S23 exact wording "24 hour pending withdrawal"', wdPopup.msg);

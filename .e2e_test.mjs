@@ -62,16 +62,23 @@ async function main() {
   r = await api("/api/auth/register", { method: "POST", body: { email: `bad${ts}@test.local`, password: PW, referralCode: "MU00000Z" } });
   check(r.status === 400, "invalid referral code rejected", r.status);
 
-  // ---- register C page-style (node adapter writes own referral fields) ----
-  r = await api("/api/auth/register", { method: "POST", body: { email: emailC, password: PW, name: "Cara Child", phone: "+913333333333" } });
+  // ---- register C WITH A's referral code (supported attribution path) ----
+  // Referral linkage is established at REGISTRATION (referral/join code).
+  // Self-writing referred_by through the node adapter is P0-blocked as
+  // referral fraud (filterOwnUserWrite default-deny) — asserted below by
+  // attempting a rewrite to a DIFFERENT referrer after signup.
+  r = await api("/api/auth/register", { method: "POST", body: { email: emailC, password: PW, name: "Cara Child", phone: "+913333333333", referralCode: A.code } });
   check(r.status === 200 && r.body.uid, "register C", r.body);
   const C = { uid: r.body.uid, token: r.body.token };
+  check(r.body.referredBy === A.uid, "C referred_by = A uid (set at registration)", r.body.referredBy);
   r = await api("/api/local/node?path=users/" + encodeURIComponent(C.uid), {
     method: "PUT",
     headers: { Authorization: "Bearer " + C.token },
-    body: { value: { referred_by: A.uid, referred_by_user_id: A.uid, referredByUserId: A.uid, referrer_uid: A.uid, referrerUid: A.uid, referral_status: "verified" } }
+    body: { value: { referred_by: "UM0001", referred_by_user_id: "UM0001", referredByUserId: "UM0001", referrer_uid: "UM0001", referrerUid: "UM0001" } }
   });
-  check(r.status === 200, "C writes own referral fields via node adapter", r.body);
+  check(r.status === 200, "page-style referral write accepted at HTTP level (fields filtered server-side)", r.body);
+  const cRow = (await api("/api/local/node?path=users/" + encodeURIComponent(C.uid), { headers: { Authorization: "Bearer " + C.token } })).body.value;
+  check(cRow && cRow.referred_by === A.uid, "SECURITY: self-written referred_by IGNORED (registration attribution kept)", cRow && { referred_by: cRow.referred_by });
 
   r = await api("/api/local/node?path=users/" + encodeURIComponent(A.uid), {
     method: "PUT",

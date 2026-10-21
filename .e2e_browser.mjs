@@ -38,7 +38,22 @@ export function transformModules(html, opts = {}) {
   return out.replace(/<\/body>/i, inject + '</body>');
 }
 
-export async function loadPage(page, { token, user, waitMs = 3000, path, html: forcedHtml, stripImports = false, origin, onWindow } = {}) {
+// jsdom does not fetch external <script src> resources. Inline the shared
+// popup system exactly where its tag sits (the way a real browser loads it),
+// then re-wrap themed window.alert so this harness keeps capturing messages
+// for every existing alerts[] assertion.
+function inlineEpPopup(html) {
+  if (!/<script src="ep-popup\.js"><\/script>/.test(html)) return html;
+  let src = null;
+  try { src = fs.readFileSync(DIR + '/ep-popup.js', 'utf8'); } catch (e) {}
+  if (!src) return html;
+  return html.replace(/<script src="ep-popup\.js"><\/script>/,
+    '<script>' + String(src).replace(/<\/script/gi, '<\\/script') + '</script>' +
+    '<script>window.alert=(function(a){return function(){try{window.__EP_CAPTURE__&&window.__EP_CAPTURE__(arguments[0]);}catch(e){}return a.apply(null,arguments);};})(window.alert);' +
+    '(function(){var e=window.epAlert;if(e){var w=function(){try{window.__EP_CAPTURE__&&window.__EP_CAPTURE__(arguments[0]);}catch(_){}return e.apply(null,arguments);};window.epAlert=w;if(window.epPopup)window.epPopup.alert=w;}var s=window.epSuccess;if(s){var ws=function(){try{window.__EP_CAPTURE__&&window.__EP_CAPTURE__(arguments[0]);}catch(_){}return s.apply(null,arguments);};window.epSuccess=ws;if(window.epPopup)window.epPopup.success=ws;}})();</script>');
+}
+
+export async function loadPage(page, { token, user, waitMs = 3000, path, html: forcedHtml, stripImports = false, origin, onWindow, autoAnswerPopups = true } = {}) {
   // `origin` simulates the page being served from a different host (e.g. the
   // Netlify static site): location/origin come from `origin` while the page
   // HTML is always fetched from the preview backend and every fetch still
@@ -52,7 +67,7 @@ export async function loadPage(page, { token, user, waitMs = 3000, path, html: f
   const consoleLogs = [];
   const pageErrors = [];
 
-  const dom = new JSDOM(transformModules(html, { stripImports }), {
+  const dom = new JSDOM(transformModules(inlineEpPopup(html), { stripImports }), {
     url,
     runScripts: 'dangerously',
     pretendToBeVisual: true,
@@ -77,6 +92,10 @@ export async function loadPage(page, { token, user, waitMs = 3000, path, html: f
       window.alert = m => { alerts.push(String(m)); };
       window.confirm = () => true;
       window.prompt = () => null;
+      // ep-popup.js (inlined at its tag position) replaces window.alert with
+      // the real themed popup; the bridge script re-wraps it to keep this
+      // capture so alerts[] assertions keep seeing the same message text.
+      window.__EP_CAPTURE__ = m => { alerts.push(String(m)); };
       window.scrollTo = () => {};
       try {
         if (!window.navigator.clipboard) {
@@ -96,6 +115,26 @@ export async function loadPage(page, { token, user, waitMs = 3000, path, html: f
   });
 
   const window = dom.window;
+  if (autoAnswerPopups) {
+    // Mirror the harness's historical dialog stubs (confirm -> true,
+    // prompt -> null, alert -> dismissed): answer themed ep-popup dialogs the
+    // moment they appear so every flow under test continues exactly as before.
+    try {
+      const popupObserver = new window.MutationObserver(() => {
+        const layer = window.document.getElementById('ep-popup-layer');
+        if (!layer || layer.__epAutoAnswer) return;
+        layer.__epAutoAnswer = 1;
+        setTimeout(() => {
+          try {
+            const input = layer.querySelector('.ep-in');
+            const btn = layer.querySelector(input ? '.ep-cancel' : '.ep-ok');
+            if (btn) btn.click();
+          } catch (e) {}
+        }, 25);
+      });
+      popupObserver.observe(window.document.documentElement, { childList: true, subtree: true });
+    } catch (e) {}
+  }
   await new Promise(r => setTimeout(r, waitMs));
   return { dom, window, alerts, consoleLogs, pageErrors, html, url };
 }

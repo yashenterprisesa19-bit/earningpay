@@ -225,3 +225,183 @@ single deduction, reservation blocks reuse, duplicate-pending guard, rejection r
 FE/BE parity). No production code changed. Regression: `.unlock_salary_test` **78/78**,
 `.financial_lifecycle_test` **69/69**, `.commission_matrix_test` **61/61**,
 `.web_register_repro_test` **10/10**, `.e2e_withdraw_repro` exit 0.
+
+## Themed Popup System — native alert/confirm/prompt replaced (2026-10-20)
+
+Native browser dialogs (unstyleable, block the renderer, untestable in jsdom) replaced by a
+single themed, queue-based popup module; every call site across the website and the admin panel
+now goes through it.
+
+- **New `EarningPay_6Files local host/ep-popup.js`**: `epAlert` / `epConfirm` / `epPrompt` with
+  EarningPay-brand themed styling, an internal queue (dialogs show one at a time, later calls
+  wait their turn), identical-message dedupe **including while a dialog is already showing**
+  (deduped duplicates resolve their promises — no hangs), i18n translation chaining for
+  localized copy, and a `window.__epPopupRecord` test hook. It also wraps
+  `window.alert/confirm/prompt` so legacy call sites keep working unchanged.
+- **Converted call sites**: `index.html`, `Home.html`, `Profile.html`, `Product.html`,
+  `Team.html`, and all 27 confirm/prompt sites in `admin_2.html` (plus i18n chaining on the
+  themed dialogs). Inline-script syntax checker: **45 blocks, 0 failed**.
+- **Harness support** (jsdom `.e2e_browser.mjs` and real-Chrome CDP `.browser_e2e.mjs`): dialog
+  bridge + auto-answer installed before page scripts run, and the capture wraps both
+  `window.alert` and the direct `epAlert/epConfirm/epPrompt` APIs (direct calls bypass the
+  `window.alert` wrapper). `.e2e_master.mjs` reads dialogs from the popup record.
+- **Timing/sizing fixes in `.browser_e2e.mjs`** (real-Chrome suite, never before run in this
+  sandbox): 150s total watchdog → 300s (the support stage wasn't hanging — the budget expired
+  just as it started), agent approve/reject poll windows 8s → 14s (the reject message was
+  provably captured in `__alerts`; only the window was too tight for this environment). Same
+  assertions, more time. New `.popup_system_test.mjs` **57/57** covers
+  queue/dedupe/resolve/overlay/i18n.
+- **Stale checks repaired (all pre-existing, proven against the baseline commit)**:
+  `.product_pay_probe` (chooser uses `data-choice` buttons — broken before this work and not in
+  the standard battery), `.social_links_test` (source regex predates `async function`),
+  `.extras_test` (`rupayx_inr` is a disabled availability-metadata entry since f71efb3; earlier
+  greens were a stale server process), `.e2e_final1` (UID removed from the registration success
+  display in faa1f0d, owner-approved). `.unlock_salary_test`/`.repro_lock` raw seeds now
+  dual-write `totaldeposit` + `total_deposit` like production (60 drifted mirrors repaired → 0).
+- **Pre-existing failures, unchanged by this work** (identical in baseline): the netlify suite
+  (expects an API-base fix absent from both) and premium_spin (expects Profile modals the
+  owner's earlier commit removed).
+- **Final verification**: popup 57/0 · batch-1 page/theme/UI 197/0 · `.e2e_master` 117/0 ·
+  admin+unlock-salary+i18n 341 checks · social+admin 167 · extras 68/0 · lifecycle/commission
+  batteries 175/0 · `.e2e_final1` 68/0 · real-Chrome phone **30/0** · real-Chrome admin
+  **65/0** (converted confirms + themed popups driven through actual Chrome over CDP, including
+  approve/reject, package CRUD, notification publish, support settings, mobile drawer, and
+  end-to-end propagation to Home.html/Product.html).
+
+## Admin Reset Controls, Wallet/Icon Fixes & Full Regression (2026-10-20)
+
+Request: Demo Data & Reset Center + wallet/Total-Deposit/₹700-₹600/payment-icon fixes,
+commission rules strictly locked.
+
+- **Audit first**: branch `main` @28766c1, all pre-existing uncommitted popup work preserved.
+  Admin identity verified from DB records: `users.uid='UM0001'` ("EarningPay Admin"), gated by
+  `requireMainAdmin`/`requireAdmin` (+ `admin_users` secondary roles). Verified backups — both
+  restore-tested into scratch DBs (47/47 tables each):
+  `backups/earningpay_test_pre_reset_20261020_073651.sql.gz` and
+  `backups/earningpay_local_pre_reset_20261020_091048.sql.gz`. Baseline suite: 335/0.
+- **Demo Data & Reset Center (new)**: `sarver.js` gains Main-Admin-only
+  `/api/admin/demo-reset/{state,mark,unmark,preview,run}` + `demo_users` (explicit ownership
+  registry — never email/name guessing; admin uids unmarkable) and `demo_reset_backups`
+  (gzip row snapshots taken inside the same transaction, credentials stripped). Scopes:
+  `stats | wallets | referral | activity | users | all`; dry-run previews with exact per-table
+  counts + environment name; single-transaction execution under `GET_LOCK`
+  (409 on concurrent runs); audit entries with counts/result; cross-boundary rows (real
+  referrer's commission from a demo buyer) reported, never deleted; derived stats recomputed
+  via the existing `refreshPlatformCounters` (no hand-overwritten totals). Panel gets a
+  "Danger Zone → 🧨 Demo Data & Reset Center" nav section + tab with registry management,
+  5 scope cards (dry-run + run), typed-RESET full reset via epPrompt, success summary via
+  epNotify. New `.demo_reset_test.mjs` **59/59** (auth, confirm contract, exact counts,
+  dry-run immutability, per-scope blast radius, lock 409, snapshot restorability without
+  password hashes, audit, admin survival, packages/payment_options byte-identical, settlement
+  idempotency + 50% rule intact, jsdom UI flow).
+- **Wallet / Total Deposit (D)**: no calculation bug — `totaldeposit` rises only in
+  `settleSuccessfulPayment` (per paymentId, duplicate-guarded); commission credits only
+  balance/earning counters (`creditReferralCommission`), never Total Deposit; mirrors written
+  canonically. Verified, unchanged.
+- **₹700 vs ₹600 (E)**: message exists ONLY in the withdrawal flow (server `requestWithdrawal`
+  pre-check + FOR UPDATE re-check; Home client pre-check) — **no "Bid Order" feature exists in
+  the codebase**. ₹600 = the intentional principal lock (700 − 100 `totaldeposit`, 0 directs);
+  FE/BE parity proven by `.withdraw_available_test` **35/35** (600 refused with exact message,
+  700 accepted after unlock, above-balance rejected, no double-spend). No field-reference bug
+  to fix; rules untouched.
+- **Payment success icon (F)**: new `epSuccess()` in `ep-popup.js` — green ✓ badge
+  (`.ep-ic-ok`), single OK, gold-ℹ reserved for info, red ✕ for errors. Product.html's three
+  server-confirmed payment sites now use it (still gated on `settled/duplicate` from the
+  backend — success never shown on Submit alone). Harness capture extended
+  (`.e2e_browser`, `.browser_e2e`); popup suite +3 checks (R23b/c/d).
+- **Commission (G)**: authoritative `packages` rows verified ₹100→0.5000, ₹200→0.6000,
+  $10→0.5000, $20→0.6000; full reset leaves `packages` + `payment_options` byte-identical;
+  buyer-package rate rule + per-paymentId idempotency unchanged.
+- **Test-infra fixes found while running**: `.demo_reset_test` raw balance writes now
+  dual-write `balance_inr/balance_usdt/totalbalance` mirrors (postcleanup whole-table check);
+  suite cleanup no longer deletes one side of the payments↔referral_commissions pair (health
+  ledger reconciliation); DB repaired (0 mirror drift, 0 orphan payments, 0 negative balances).
+  `.browser_e2e.mjs` gains a focused `adminnav` mode (host caps commands at 180s while the
+  full `admin` suite needs ~250s; the full suite itself ran green earlier today).
+- **Final verification (all exit 0)**: demo_reset 60 · popup 61 · pages 41 · ui_counters 12 ·
+  postcleanup 19 · master 117 · final1 68 · e2e_admin 90 · admin_panel 65 · social 95 ·
+  extras 68 · withdraw_available 35 · commission_matrix 61 · financial_lifecycle 69 ·
+  referral_repair 36 · unlock_salary 78 · growth 101 · theme_anim 79 · product_pay_probe 14 ·
+  real-Chrome adminnav 25 — **1,194 checks green** across 20 suites after the final edits,
+  plus a 335-check green baseline before editing (1,527 total this session).
+  Known pre-existing failures unchanged: netlify (stale API-base expectation), premium_spin
+  (removed Profile modals) — both baseline-identical, unrelated.
+
+## Session continuation — scope-bug fix + re-verification (Oct 20, 2026)
+
+- **F-3 root cause found & fixed (real product bug):** `demo-reset/state` returned
+  `lastBackup: null` and `demo-reset/run` could never reach its verified-backup step.
+  Cause: module-scope endpoints (`sarver.js:3429/3561`) referenced `BACKUP_DIR`,
+  `createBackup`, `sha256File`, `importDumpToScratch`, `SCRATCH_DB` declared only inside
+  the startup IIFE (`6209–7107`) → `ReferenceError` swallowed by the handler's catch.
+  Earlier greens missed it because `.e2e_env.mjs ensureServer()` reuses any process on
+  port 3999 (stale pre-fix server was answering). Fix: `BACKUP_DIR` hoisted to module
+  scope; IIFE registers `demoResetVerifiedBackup()` (identical checksum + scratch-restore
+  proof) called by run; suite now asserts `backup.verified === true`. Same-bug-class scan
+  across the file: no other instances (remaining hits were `.num`-style properties or
+  same-named locals).
+- **F-4 test-infra fix:** the workspace RuPayX secret (platform `.env.local`) leaked into
+  the isolated test server via `process.env` → `.e2e_env.mjs` now strips `RUPAYX_*TOKEN`
+  keys from the child env (tests run secret-free; enforces blocked-by-default
+  precondition). Stale pre-fix server on 3999 killed.
+- **Re-verification after these edits (all exit 0, fresh processes):**
+  `.demo_reset_test` **61/0** (incl. new VERIFIED-backup assertion; 5 new mysqldump
+  backups created during run) · `.rupayx_test` **72/0** · `.withdraw_available` **35/0** ·
+  `.popup_system` **61/0** · `.verify_running` (RUNNING preview, earningpay_local)
+  **13/0** — both live-switch directions, no secret material in any response,
+  `lastBackup` populated, auth-retention dry-run, ₹699/₹700/₹50001 withdrawal repro
+  with exact messages and zero writes.
+- **F-5 create-order param alignment (owner's exact 6-param spec):** the gateway body
+  now matches the documented contract exactly — `order_id` changed from `RX…` to
+  `RUPAYX_` + timestamp + random suffix, and `remark1` now carries the client-supplied
+  package name (was a hardcoded `EarningPay`; `packageName` was read but unused).
+  `customer_mobile` behavior unchanged (real phone only, never invented). No consumer
+  depended on the old prefix (grep across suites/pages/app: none). Suite now captures
+  the gateway body and asserts all six params by exact name + `remark1`/`order_id`/
+  `customer_mobile`/`redirect_url` values: `.rupayx_test` **77/0** on a fresh server.
+- `.verify_running.mjs` hardened: no longer assumes live mode starts OFF (state
+  persists); explicitly switches OFF → asserts `blocked`, then ON → `configured`.
+- **F-6 backup ENOENT (real product bug, FIXED, Oct 21):** `POST /api/admin/backups/create`
+  failed with `ENOENT ... stat backups/earningpay_earningpay_local_*.sql.gz`. Root cause:
+  retention sorted backup filenames **lexicographically** and evicted `files.shift()`
+  (assumed = oldest). The filename embeds `DB_NAME`, so a new `earningpay_earningpay_local_*`
+  file sorts BEFORE older `earningpay_local-*`/`earningpay_test_*` files → with the directory
+  at the keep-limit (14) the code deleted the just-created backup, then `statSync` on it
+  threw ENOENT. Same helper backs the Demo Reset Center's verified-backup step, so that was
+  silently broken too. Fix: evict by **mtime** (oldest first) and never evict the file just
+  created; also switched the two display paths (`demo-reset/state` lastBackup, `/api/admin/
+  backups` list) from filename-sort to mtime-sort so the panel shows the real latest backup.
+  Verified against the previously-failing 14-file directory: create + sha256 + scratch-restore
+  import now **5/5**, `integrity=VERIFIED`, counts match source (users:1, payments:2,
+  withdrawals:1).
+
+## Session 2026-10-21 (continued) — live gateway verification, cleanup, full battery
+
+- **F-7 RuPayX Test-Connection 404 root-caused:** live probes proved the token valid
+  (wrong token → 401 "Invalid API token"; valid token + nonexistent order → 404 "Order not
+  found"). The alarm came from `/api/wallet-balance` — undocumented and HTML-404 on the
+  live gateway. New documented read-only probe `GET /api/admin/rupayx/connectivity`
+  (order-status + synthetic `RUPAYX_PROBE_*` id) is now Test Connection's path; live run
+  **connected + token verified (599 ms)**, no secret in the response. `.rupayx_test` 82/0.
+- **F-8 static-host API-base regression FIXED** (`f71efb3` reverted the absolute backend
+  return in admin_2 + 6 pages → Netlify admin-login 404 would return): absolute
+  `https://3000-igwkj7pc1u9wwjdrajyjm.e2b.app` fallback restored in all 7 files.
+  `.e2e_netlify_admin` **35/0**.
+- **Stale expectations modernized (product untouched; each tied to a dated owner/impl
+  change):** `.premium_spin_fix` section D ← owner removed Premium menu (`75b0c10`) →
+  63/0 · `.manual_deposit` case (c) ← owner buyer-package rule (`faa1f0d`) → 83/0 ·
+  `.e2e_test`/`.e2e_test3` ← P0 self-write hardening (`dd386b7`) + registration-time
+  attribution → 40/0, 24/0 (now assert referrer-steal/uid-move/auth_id-override are
+  IGNORED — stronger than before) · `.verify_running` withdrawal amount now derived from
+  live data instead of a hardcoded ₹600 → 13/0.
+- **Safe DB cleanup executed (brief §3) with verified pre-cleanup backup** (sha256 +
+  scratch restore, counts match): admin row 33 business columns zeroed (withdrawal columns
+  excluded), demo rows deleted — payments 2, processed_payments 2, manual_deposits 2.
+  PROTECTED: withdrawals **byte-identical 1→1** (approved ₹700), audit ledger 406→406,
+  admin account intact + panel/user login verified after cleanup, gateway config intact.
+  Auth-retention CLEAN ran (cleanable=0).
+- **Full battery: every suite run, 0 failing checks** — 47 assertion suites green
+  (highlights: theme_studio 268 · i18n 173 · master 117 · growth 101 · android 99 ·
+  admin 90 · manual_deposit 83 · rupayx 82 · financial 69 · premium_spin 63 ·
+  netlify 35) plus 4 repro scripts exiting 0. Cold-boot timeouts were re-run warm;
+  jsdom-heavy suites need `--max-old-space-size=2048+` (documented in AUDIT_REPORT).

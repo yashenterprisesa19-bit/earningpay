@@ -20,7 +20,7 @@ const TOK = al.d.token;
 
 const R = await j('POST', '/api/auth/register', { email: `lockrepro${ts}@t.local`, password: 'pass1234', name: 'LockRepro', phone: `97${String(ts).slice(-8)}` });
 const RU = R.d.uid;
-await db.query(`UPDATE users SET totaldeposit=80, permanent_commission_rate=0.5, activation_currency='INR',
+await db.query(`UPDATE users SET totaldeposit=80, total_deposit=80, total_usdt_deposit=0.8, permanent_commission_rate=0.5, activation_currency='INR',
   activation_package=100, activation_status='active', balance=0, total_earning=0, principal_unlock_amount=0,
   principal_unlocked=0 WHERE uid=?`, [RU]);
 // 30 already-deposited users become direct referrals of R.

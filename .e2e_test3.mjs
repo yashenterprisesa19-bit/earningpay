@@ -25,13 +25,20 @@ async function main() {
   const A = { uid: r.body.uid, code: r.body.referralCode, token: r.body.token };
   const balanceBefore = Number((await api("/api/auth/me", { headers: { Authorization: "Bearer " + A.token } })).body.user.balance);
 
-  // ---- Register new account E, then page-style write exactly like index.html ----
+  // ---- Register new account E under A, then attempt the legacy page-style
+  // identity/referral rewrite exactly like the old index.html sent. The P0
+  // hardening (filterOwnUserWrite) must drop client identity, auth and
+  // referral fields: the row stays at its registration uid and keeps its
+  // registration-time attribution.
   const emailE = `e2ee${ts}@test.local`;
-  r = await api("/api/auth/register", { method: "POST", body: { email: emailE, password: PW, name: "Eve Pagestyle", phone: "+915555555555" } });
+  r = await api("/api/auth/register", { method: "POST", body: { email: emailE, password: PW, name: "Eve Pagestyle", phone: "+915555555555", referralCode: A.code } });
   check(r.status === 200 && r.body.uid && r.body.authUid, "register E", r.body);
+  check(r.body.referredBy === A.uid, "E referred_by = A uid (set at registration)", r.body.referredBy);
   const E = { uid1: r.body.uid, authUid: r.body.authUid, token: r.body.token };
 
-  // index.html sends auth_id = its own (public) uid — the value that polluted rows before.
+  // Legacy index.html payload: auth_id = its own public uid (the value that
+  // polluted rows before) + an attempted uid move + an attempted referrer
+  // steal to a different account.
   const pageUid = "U" + String(10000 + Math.floor(Math.random() * 90000)) + "M";
   r = await api("/api/local/node?path=users/" + encodeURIComponent(E.uid1), {
     method: "PUT",
@@ -45,28 +52,32 @@ async function main() {
         name: "Eve Pagestyle",
         phone: "+915555555555",
         email: emailE,
-        referred_by: A.uid,
-        referred_by_user_id: A.uid,
-        referredByUserId: A.uid,
-        referrer_uid: A.uid,
-        referrerUid: A.uid,
+        referred_by: "UM0001",
+        referred_by_user_id: "UM0001",
+        referredByUserId: "UM0001",
+        referrer_uid: "UM0001",
+        referrerUid: "UM0001",
         referral_status: "verified"
       }
     }
   });
-  check(r.status === 200, "page-style profile write accepted", r.body);
+  check(r.status === 200, "page-style profile write accepted (fields filtered server-side)", r.body);
 
-  r = await api("/api/local/node?path=users/" + encodeURIComponent(pageUid), { headers: { Authorization: "Bearer " + E.token } });
+  const moved = await api("/api/local/node?path=users/" + encodeURIComponent(pageUid), { headers: { Authorization: "Bearer " + E.token } });
+  check(!(moved.body && moved.body.value), "SECURITY: row NOT moved to the client-chosen uid (no users/<pageUid> row)", moved.body);
+
+  r = await api("/api/local/node?path=users/" + encodeURIComponent(E.uid1), { headers: { Authorization: "Bearer " + E.token } });
   const row = r.body && r.body.value;
   check(row && row.auth_id === E.authUid, "server stamped auth_id with session auth id (client value ignored)", row && row.auth_id);
-  check(row && row.uid === pageUid && row.referred_by === A.uid, "page write applied (uid + referral fields)", row && { uid: row.uid, referred_by: row.referred_by });
+  check(row && String(row.uid || row.custom_uid) === String(E.uid1) && row.referred_by === A.uid,
+    "identity + referral fields unchanged (client uid/referred_by filtered)", row && { uid: row.uid, referred_by: row.referred_by });
 
   // ---- LOGIN replica: Login.html's exact post-sign-in verification ----
   r = await api("/api/auth/login", { method: "POST", body: { email: emailE, password: PW } });
   check(r.status === 200 && r.body.token, "login E (session creation)", r.body);
   const user = { uid: r.body.uid, authUid: r.body.authUid };
   const H = { Authorization: "Bearer " + r.body.token };
-  check(user.uid === pageUid, "login returns the row's public uid", user);
+  check(user.uid === E.uid1, "login returns the ORIGINAL public uid (identity move blocked)", user);
 
   const snap = await api("/api/local/node?path=users/" + encodeURIComponent(user.uid), { headers: H });
   check(snap.status === 200 && snap.body.value, "profile snapshot exists for users/<uid>", snap.status);
@@ -98,7 +109,7 @@ async function main() {
 
   // ---- /api/auth/me -> Profile data ----
   r = await api("/api/auth/me", { headers: H });
-  check(r.status === 200 && r.body.uid === pageUid && r.body.name === "Eve Pagestyle" && r.body.phone === "+915555555555", "/api/auth/me returns Profile data", r.body);
+  check(r.status === 200 && r.body.uid === E.uid1 && r.body.name === "Eve Pagestyle" && r.body.phone === "+915555555555", "/api/auth/me returns Profile data", r.body);
 
   // ---- logout -> session invalid -> login again ----
   r = await api("/api/auth/logout", { method: "POST", headers: H });
@@ -109,7 +120,7 @@ async function main() {
   check(r.status === 200 && r.body.token, "login again after logout", r.body);
   const H2 = { Authorization: "Bearer " + r.body.token };
   r = await api("/api/auth/me", { headers: H2 });
-  check(r.status === 200 && r.body.uid === pageUid, "/api/auth/me works on the new session", r.body && r.body.uid);
+  check(r.status === 200 && r.body.uid === E.uid1, "/api/auth/me works on the new session", r.body && r.body.uid);
 
   // ---- purchase + commission settlement re-test (E under A) ----
   const payId = "E2E_PAY_E_" + ts;

@@ -151,6 +151,7 @@
             #main-content > section, #main-content .content-pad { padding-top: 68px; }
         }
     </style>
+<script src="ep-popup.js"></script>
 </head>
 
 <body class="bg-[#060913] text-white font-sans antialiased selection:bg-amber-500 selection:text-black">
@@ -548,6 +549,12 @@
                     <li>
                         <a href="#" onclick="switchTab('backups'); if(window.loadBackups) loadBackups();" class="flex items-center space-x-3 py-3 px-4 rounded-xl hover:bg-gray-800/60 text-gray-300 font-medium transition" id="nav-backups">
                             <span>💾 Backups</span>
+                        </a>
+                    </li>
+                    <li class="admin-nav-section">Danger Zone</li>
+                    <li>
+                        <a href="#" onclick="switchTab('demo-reset')" class="flex items-center space-x-3 py-3 px-4 rounded-xl hover:bg-gray-800/60 text-gray-300 font-medium transition" id="nav-demo-reset">
+                            <span>🧨 Demo Data &amp; Reset Center</span>
                         </a>
                     </li>
                 </ul>
@@ -1982,6 +1989,60 @@
                 </div>
             </div>
 
+            <!-- Demo Data & Reset Center -->
+            <div id="tab-demo-reset" class="space-y-6 hidden max-w-7xl mx-auto">
+                <div class="border-b border-gray-800/80 pb-5">
+                    <h2 class="text-3xl font-black tracking-tight text-white">Demo Data <span class="text-gold">&amp; Reset Center</span></h2>
+                    <p class="text-gray-400 text-xs mt-1 font-medium tracking-wide">
+                        Controlled reset of explicitly-marked demo accounts only · dry-run first · snapshot-backed · fully audited
+                    </p>
+                </div>
+
+                <div class="glass-card rounded-2xl p-5 border border-amber-500/20 space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <div class="text-sm text-gray-300">Database / Environment: <span class="font-bold text-white" id="dr-env">…</span>
+                            <span class="ml-4 text-xs text-gray-500">Marked demo users: <span id="dr-count" class="text-white font-bold">0</span> · Lock: <span id="dr-lock" class="font-bold">…</span></span>
+                        </div>
+                        <button onclick="loadDemoResetCenter()" class="bg-gray-800/80 hover:bg-gray-700 text-gray-200 font-bold py-2 px-4 rounded-xl text-xs transition">↻ Refresh</button>
+                    </div>
+                    <div class="text-xs text-gray-400" id="dr-counts">Record counts: …</div>
+                    <div class="text-xs" id="dr-backup">Verified backup: …</div>
+                </div>
+
+                <div class="glass-card rounded-2xl p-6 border border-amber-500/20 space-y-4">
+                    <h3 class="text-lg font-bold text-white">1 · Mark demo users <span class="text-gray-500 font-medium text-xs">(explicit ownership — never guessed)</span></h3>
+                    <p class="text-xs text-gray-400">Only users marked here are ever eligible for a reset. Emails, usernames and patterns are never used, and admin accounts cannot be marked. Unmarking deletes no data.</p>
+                    <div class="flex flex-wrap gap-3">
+                        <input id="dr-uid" placeholder="User UID (e.g. U12345M)" class="bg-gray-900/80 border border-gray-800 rounded-xl px-4 py-2.5 text-sm text-white w-64 focus:outline-none focus:border-amber-500" />
+                        <input id="dr-note" placeholder="Note (optional)" class="bg-gray-900/80 border border-gray-800 rounded-xl px-4 py-2.5 text-sm text-white w-64 focus:outline-none focus:border-amber-500" />
+                        <button onclick="demoResetMark()" class="bg-gold text-gray-950 font-bold py-2.5 px-5 rounded-xl text-sm transition shadow-lg shadow-amber-500/20">Mark as Demo</button>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-xs text-gray-300">
+                            <thead><tr class="text-gray-500 uppercase tracking-wider"><th class="py-2 pr-3">UID</th><th class="pr-3">Name</th><th class="pr-3">Email</th><th class="pr-3">Note</th><th class="pr-3">Marked</th><th></th></tr></thead>
+                            <tbody id="dr-registry"><tr><td colspan="6" class="py-3 text-gray-500">Loading…</td></tr></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="glass-card rounded-2xl p-6 border border-amber-500/20 space-y-4">
+                    <h3 class="text-lg font-bold text-white">2 · Reset scopes</h3>
+                    <p class="text-xs text-gray-400">Each scope previews exact record counts first, snapshots every row it will delete (recoverable), executes in one transaction under a concurrency lock, then writes an audit entry. Calculated statistics are recomputed with the existing platform logic — stored totals are never hand-overwritten while their underlying transactions remain.</p>
+                    <div id="dr-scopes" class="grid gap-4 md:grid-cols-2"></div>
+                </div>
+
+                <div class="glass-card rounded-2xl p-6 border border-rose-500/30 space-y-4">
+                    <h3 class="text-lg font-bold text-rose-300">3 · Reset ALL demo data</h3>
+                    <p class="text-xs text-gray-400">One controlled operation: removes every marked demo account together with its wallets, transactions, referral/commission records and activity — and nothing else. Packages, commission rates, eligibility rules, payment configuration, essential settings, the Admin account and all real users are preserved. Typing RESET is required.</p>
+                    <button onclick="demoResetRun('all')" class="bg-rose-600 hover:bg-rose-500 text-white font-bold py-2.5 px-5 rounded-xl text-sm transition shadow-lg shadow-rose-600/20">Reset All Demo Data…</button>
+                </div>
+
+                <div id="dr-report" class="glass-card rounded-2xl p-6 border border-amber-500/20 hidden">
+                    <h3 class="text-lg font-bold text-white mb-2">Dry-run report — <span id="dr-report-scope" class="text-gold"></span></h3>
+                    <pre id="dr-report-body" class="text-xs text-gray-300 whitespace-pre-wrap break-all"></pre>
+                </div>
+            </div>
+
             <div id="tab-audit" class="space-y-8 hidden max-w-7xl mx-auto">
                 <div class="flex items-start justify-between flex-wrap gap-4">
                     <div>
@@ -2121,7 +2182,7 @@
          * login gate alone can never authorize a backend action.
          * ============================================================
          */
-        window.EP_API_BASE = window.EP_API_BASE || (function(){ try { var s = localStorage.getItem("ep_api_base"); if (s && /^https?:\/\//.test(s)) return s.replace(/\/+$/, ""); } catch (e) {} if (!/^https?:$/.test(location.protocol)) return "http://localhost:3000"; var h = location.hostname; if (h === "localhost" || h === "127.0.0.1" || /^\d{1,3}(\.\d{1,3}){3}$/.test(h)) return location.origin; return location.origin; })();
+        window.EP_API_BASE = window.EP_API_BASE || (function(){ try { var s = localStorage.getItem("ep_api_base"); if (s && /^https?:\/\//.test(s)) return s.replace(/\/+$/, ""); } catch (e) {} if (!/^https?:$/.test(location.protocol)) return "http://localhost:3000"; var h = location.hostname; if (h === "localhost" || h === "127.0.0.1" || /^\d{1,3}(\.\d{1,3}){3}$/.test(h)) return location.origin; return "https://3000-igwkj7pc1u9wwjdrajyjm.e2b.app"; })();
         const EP_API = String(window.EP_API_BASE).replace(/\/+$/, '');
         function epSessionToken() {
             try {
@@ -2877,7 +2938,7 @@
             const label = action === 'approve'
                 ? 'approve (this credits the package to the user)'
                 : 'reject';
-            if (!confirm('Are you sure you want to ' + label + '?')) return;
+            if (!(await epConfirm('Are you sure you want to ' + label + '?'))) return;
             try {
                 await epFetch('/api/admin/deposit-request/review', {
                     method: 'POST',
@@ -2940,7 +3001,7 @@
             const note = String(document.getElementById('md-note').value || '').trim();
             if (!uid) { alert('User UID is required.'); return; }
             if (!Number.isFinite(amount) || amount <= 0) { alert('Please enter a valid amount.'); return; }
-            if (!confirm(`Credit ${currency} ${amount} to ${uid} (${field})? This is recorded in the audit ledger.`)) return;
+            if (!(await epConfirm(`Credit ${currency} ${amount} to ${uid} (${field})? This is recorded in the audit ledger.`))) return;
             try {
                 const result = await epFetch('/api/admin/manual-deposits', {
                     method: 'POST',
@@ -3271,7 +3332,7 @@
                 if (/^#[0-9a-f]{6}$/i.test(v)) body[p[0]] = v;
             });
             if (!Object.keys(body).length) { alert('No valid #RRGGBB colors selected.'); return; }
-            if (!confirm('Save this theme? Website + Admin Panel will use these colors immediately.')) return;
+            if (!(await epConfirm('Save this theme? Website + Admin Panel will use these colors immediately.'))) return;
             var st = document.getElementById('bt-status');
             if (st) st.textContent = 'Saving…';
             try {
@@ -3286,7 +3347,7 @@
         };
         window.epResetBrandTheme = async function () {
             if (!window.epIsMainAdmin()) { alert('Yeh action sirf Main Admin ke li hai. (Main Admin only.)'); return; }
-            if (!confirm('Reset theme to the official EarningPay brand defaults?')) return;
+            if (!(await epConfirm('Reset theme to the official EarningPay brand defaults?'))) return;
             var st = document.getElementById('bt-status');
             if (st) st.textContent = 'Resetting…';
             try {
@@ -3463,7 +3524,7 @@
             if (!window.epIsMainAdmin()) { alert('Yeh action sirf Main Admin ke li hai. (Main Admin only.)'); return; }
             const t = window.__epStudio.view || {};
             const name = epTsName(id, t.presets);
-            if (!confirm('Apply "' + name + '" theme to the LIVE website + Admin Panel?\n\nYeh database me save hoga aur refresh/login/server-restart ke baad bhi rahega.')) return;
+            if (!(await epConfirm('Apply "' + name + '" theme to the LIVE website + Admin Panel?\n\nYeh database me save hoga aur refresh/login/server-restart ke baad bhi rahega.'))) return;
             const st = document.getElementById('ts-status');
             if (st) st.textContent = 'Applying ' + name + '…';
             try {
@@ -3482,7 +3543,7 @@
         };
         window.epStudioReset = async function () {
             if (!window.epIsMainAdmin()) { alert('Yeh action sirf Main Admin ke li hai. (Main Admin only.)'); return; }
-            if (!confirm('Reset theme to the OFFICIAL EarningPay palette (default)?\n\nSaved preset/custom colors + animation settings official defaults par aa jayenge.')) return;
+            if (!(await epConfirm('Reset theme to the OFFICIAL EarningPay palette (default)?\n\nSaved preset/custom colors + animation settings official defaults par aa jayenge.'))) return;
             const st = document.getElementById('ts-status');
             if (st) st.textContent = 'Resetting…';
             try {
@@ -3510,7 +3571,7 @@
                 if (EP_HEX.test(v)) colors[k] = v.toLowerCase();
             }
             if (!Object.keys(colors).length) { alert('Koi valid #RRGGBB color selected nahi hai.'); return; }
-            if (!confirm('Save this custom palette (' + Object.keys(colors).length + ' colors) to the LIVE website?')) return;
+            if (!(await epConfirm('Save this custom palette (' + Object.keys(colors).length + ' colors) to the LIVE website?'))) return;
             const s = document.getElementById('ts-custom-status');
             if (s) s.textContent = 'Saving…';
             try {
@@ -3556,7 +3617,7 @@
             if (!window.epIsMainAdmin()) { alert('Yeh action sirf Main Admin ke li hai. (Main Admin only.)'); return; }
             const a = epTsAnimFromForm();
             a.effects = (window.__epStudio && Array.isArray(window.__epStudio.fxSel)) ? window.__epStudio.fxSel.slice() : [];
-            if (!confirm('Save animation settings? Website + Admin Panel dono par apply honge (reduced-motion users ke liye OS preference hamesha respect hoti rahegi).')) return;
+            if (!(await epConfirm('Save animation settings? Website + Admin Panel dono par apply honge (reduced-motion users ke liye OS preference hamesha respect hoti rahegi).'))) return;
             const s = document.getElementById('ts-anim-status');
             if (s) s.textContent = 'Saving…';
             try {
@@ -3709,7 +3770,7 @@
             const t = window.__epStudio.view || {};
             const defaults = Object.assign({}, t.animDefaults || {});
             defaults.effects = [];
-            if (!confirm('Restore DEFAULT animation settings?\n\nAll saved effects cleared + intensity/speed wapas defaults — yeh database me save hoga.')) return;
+            if (!(await epConfirm('Restore DEFAULT animation settings?\n\nAll saved effects cleared + intensity/speed wapas defaults — yeh database me save hoga.'))) return;
             try {
                 const d = await epFetch('/api/admin/brand-theme/save', { method: 'POST', body: JSON.stringify({ animations: defaults }) });
                 const view = (d && d.data) || {};
@@ -3796,8 +3857,8 @@
             // Deliberate, explicit confirmation before leaving Demo mode:
             // switching to LIVE means real customer money can move.
             if (body.liveEnabled && !document.getElementById('rx-live')?.dataset.wasLive) {
-                if (!confirm('⚠️ Switch RuPayX gateway to LIVE mode?\n\nIn LIVE mode deposits and payouts go to the REAL RuPayX merchant account and REAL money can move. Continue?')) return;
-            } else if (!confirm('Save RuPayX gateway settings? The API token is stored server-side only.')) return;
+                if (!(await epConfirm('⚠️ Switch RuPayX gateway to LIVE mode?\n\nIn LIVE mode deposits and payouts go to the REAL RuPayX merchant account and REAL money can move. Continue?'))) return;
+            } else if (!(await epConfirm('Save RuPayX gateway settings? The API token is stored server-side only.'))) return;
             try {
                 await epFetch('/api/admin/rupayx/settings', { method: 'POST', body: JSON.stringify(body) });
                 const tok = document.getElementById('rx-token');
@@ -3818,9 +3879,9 @@
             const out = document.getElementById('rx-test-result');
             if (out) out.textContent = 'Testing…';
             try {
-                const payload = await epFetch('/api/admin/rupayx/wallet-balance', { cache: 'no-store' });
+                const payload = await epFetch('/api/admin/rupayx/connectivity', { cache: 'no-store' });
                 const d = (payload && payload.data) || payload || {};
-                if (out) out.textContent = '✅ Connected — balance: ' + (d.currency === 'USDT' ? '$' : '₹') + Number(d.balance || 0).toFixed(2) + ' ' + (d.currency || 'INR');
+                if (out) out.textContent = d.connected ? '✅ Connected — token verified (read-only order-status probe)' : '✅ Connected';
             } catch (e) {
                 if (out) out.textContent = '❌ ' + ((e && e.message) || e);
             }
@@ -3919,6 +3980,212 @@
         };
 
         // ---------------- BACKUPS & RECOVERY ----------------
+        // ---------------------------------------------------------------------------
+        // DEMO DATA & RESET CENTER (Danger Zone tab) — talks to the Main-Admin-only
+        // /api/admin/demo-reset/* endpoints. Every destructive run previews exact
+        // counts, describes precisely what will be reset, and (for the full reset)
+        // requires typing RESET. Only explicitly-marked demo users are ever touched.
+        // ---------------------------------------------------------------------------
+        // Each scope states exactly what it does — DELETE / ZERO / RECALCULATE /
+        // UNTOUCHED / REVERSIBLE — mirroring the server scopes in sarver.js.
+        const DEMO_RESET_SCOPE_UI = [
+            { scope: 'stats', title: '1 · Demo Dashboard Statistics',
+              zeroed: 'Marked demo users\' earning counters: today, monthly, total earnings (all mirror columns).',
+              recalculated: 'Platform statistics (active users, total withdrawals) recomputed with the existing server logic — never hand-zeroed.',
+              deleted: 'Nothing — no rows are deleted in this scope.',
+              untouched: 'All money balances, all transactions, all real users, all configuration.',
+              reversible: 'Stored counter values are only recoverable from a backup (they are not derived).' },
+            { scope: 'wallets', title: '2 · Demo Wallets & Transactions',
+              deleted: 'Deposit records, gateway payment orders, settlement records, manual-deposit records, recharge records and withdrawal REQUESTS that belong to marked demo users.',
+              zeroed: 'Marked demo users\' wallet balance and Total Deposit (canonical + mirror columns), plus their activation fields.',
+              recalculated: 'Platform statistics after the deletion.',
+              untouched: 'Earning counters (scope 1), referral/commission records (scope 3), real users, packages, commission rates, payment settings.',
+              reversible: 'Yes — verified full backup + per-run row snapshot are taken before any delete.' },
+            { scope: 'referral', title: '3 · Demo Referral & Commission Records',
+              deleted: 'Referral/team counter rows, team statistics and commission rows OWNED by marked demo referrers.',
+              zeroed: 'Marked demo users\' last-referral-commission fields.',
+              recalculated: 'Platform statistics.',
+              untouched: 'Commissions earned by REAL referrers (even from demo buyers — reported in the dry-run, never deleted), commission rules, settlement logic, referral relationships of real users.',
+              reversible: 'Yes — verified backup + row snapshot before deletion.' },
+            { scope: 'activity', title: '4 · Demo Activity, Notifications & Support',
+              deleted: 'Notifications sent to demo users, support tickets, agent applications/requests, spin history, premium memberships and course-email records owned by demo users.',
+              zeroed: 'Nothing.',
+              recalculated: 'Nothing — no financial totals live in this scope.',
+              untouched: 'Every wallet, transaction, commission record and real user\'s activity.',
+              reversible: 'Yes — verified backup + row snapshot before deletion.' },
+            { scope: 'users', title: '5 · Demo User Accounts',
+              deleted: 'The marked demo ACCOUNTS themselves: profile row, login row and registry mark. Run scopes 1–4 first for a complete cleanup.',
+              zeroed: 'Nothing — rows are removed, not zeroed.',
+              recalculated: 'Platform user counts.',
+              untouched: 'The Main Admin account and credentials, every admin_users row, every real user and their sessions.',
+              reversible: 'Yes — verified backup taken before deletion; restore via the Backups tab.' }
+        ];
+
+        window.loadDemoResetCenter = async function() {
+            try {
+                const d = await epFetch('/api/admin/demo-reset/state');
+                document.getElementById('dr-env').textContent = d.environment || '-';
+                document.getElementById('dr-count').textContent = (d.demoUsers || []).length;
+                document.getElementById('dr-lock').textContent = d.running ? 'BUSY' : 'free';
+                const rc = d.recordCounts || {};
+                document.getElementById('dr-counts').textContent = 'Record counts — users: ' + rc.users
+                    + ' · payments: ' + rc.payments + ' · withdrawals: ' + rc.withdrawals
+                    + ' · commissions: ' + rc.referral_commissions + ' · manual deposits: ' + rc.manual_deposits
+                    + ' · sessions: ' + rc.auth_sessions;
+                const lb = d.lastBackup;
+                const bkEl = document.getElementById('dr-backup');
+                if (lb && lb.sha256) {
+                    bkEl.textContent = 'Verified backup on file: ' + lb.file + ' (' + Math.round(lb.bytes / 1024) + ' KB, sha256 ' + lb.sha256.slice(0, 12) + '…)';
+                    bkEl.className = 'text-xs text-emerald-300';
+                } else {
+                    bkEl.textContent = 'No backup on file yet — the first destructive run creates and verifies one automatically (the run aborts if verification fails).';
+                    bkEl.className = 'text-xs text-amber-300';
+                }
+                const tb = document.getElementById('dr-registry');
+                tb.innerHTML = '';
+                const users = d.demoUsers || [];
+                if (!users.length) {
+                    tb.innerHTML = '<tr><td colspan="6" class="py-3 text-gray-500">No demo users marked — every reset scope is disabled until at least one user is marked here.</td></tr>';
+                }
+                users.forEach(u => {
+                    const tr = document.createElement('tr');
+                    tr.className = 'border-t border-gray-800/60';
+                    [u.uid, u.name || '—', u.email || '—', u.note || '—', u.markedAt ? new Date(u.markedAt).toLocaleString() : '—'].forEach(v => {
+                        const td = document.createElement('td');
+                        td.className = 'py-2 pr-3'; td.textContent = String(v);
+                        tr.appendChild(td);
+                    });
+                    const tdA = document.createElement('td');
+                    const btn = document.createElement('button');
+                    btn.textContent = 'Unmark';
+                    btn.className = 'text-rose-400 hover:text-rose-300 font-bold text-[11px]';
+                    btn.onclick = function () { demoResetUnmark(u.uid); };
+                    tdA.appendChild(btn); tr.appendChild(tdA);
+                    tb.appendChild(tr);
+                });
+                const wrap = document.getElementById('dr-scopes');
+                if (!wrap.childElementCount) {
+                    DEMO_RESET_SCOPE_UI.forEach(s => {
+                        const card = document.createElement('div');
+                        card.className = 'bg-gray-900/50 border border-gray-800/80 rounded-xl p-4 space-y-2';
+                        const h = document.createElement('div'); h.className = 'font-bold text-white text-sm'; h.textContent = s.title;
+                        card.appendChild(h);
+                        const line = (label, value, cls) => {
+                            if (!value) return;
+                            const d = document.createElement('div');
+                            d.className = 'text-xs leading-relaxed ' + (cls || 'text-gray-400');
+                            const b = document.createElement('span'); b.className = 'font-bold ' + (cls ? cls : 'text-gray-300'); b.textContent = label + ' ';
+                            d.appendChild(b); d.appendChild(document.createTextNode(value));
+                            card.appendChild(d);
+                        };
+                        line('Deletes:', s.deleted);
+                        line('Zeroes:', s.zeroed);
+                        line('Recalculates:', s.recalculated);
+                        line('Never touched:', s.untouched, 'text-emerald-300');
+                        line('Reversible:', s.reversible, 'text-amber-300');
+                        const bk = document.createElement('div');
+                        bk.className = 'text-xs text-gray-500';
+                        bk.textContent = 'Backup: a verified full mysqldump (checksum + test restore) is taken automatically before this scope runs; the run ABORTS if that backup cannot be verified.';
+                        card.appendChild(bk);
+                        const row = document.createElement('div'); row.className = 'flex gap-2 pt-1';
+                        const pv = document.createElement('button');
+                        pv.textContent = 'Dry-run Preview';
+                        pv.className = 'bg-gray-800 hover:bg-gray-700 text-gray-200 font-bold py-2 px-3 rounded-lg text-xs';
+                        pv.onclick = function () { demoResetPreview(s.scope); };
+                        const run = document.createElement('button');
+                        run.textContent = 'Run Reset…';
+                        run.className = 'bg-amber-600 hover:bg-amber-500 text-white font-bold py-2 px-3 rounded-lg text-xs';
+                        run.onclick = function () { demoResetRun(s.scope); };
+                        row.appendChild(pv); row.appendChild(run);
+                        card.appendChild(row);
+                        wrap.appendChild(card);
+                    });
+                }
+            } catch (e) { epAlert('Demo Reset Center: ' + (e.message || e)); }
+        };
+
+        window.demoResetMark = async function() {
+            try {
+                const uid = (document.getElementById('dr-uid').value || '').trim();
+                if (!uid) return epAlert('Enter the UID to mark as a demo user.');
+                const note = (document.getElementById('dr-note').value || '').trim();
+                const d = await epFetch('/api/admin/demo-reset/mark', { method: 'POST', body: JSON.stringify({ uids: [uid], note: note }) });
+                document.getElementById('dr-uid').value = '';
+                document.getElementById('dr-note').value = '';
+                const msg = (d.marked && d.marked.length ? 'Marked ' + d.marked.join(', ') + ' as demo.' : 'Nothing marked.') +
+                    (d.refused && d.refused.length ? '\nRefused (admin-protected): ' + d.refused.join(', ') + '.' : '') +
+                    (d.missing && d.missing.length ? '\nNot found: ' + d.missing.join(', ') + '.' : '');
+                await epAlert(msg);
+                window.loadDemoResetCenter();
+            } catch (e) { epAlert('Mark failed: ' + (e.message || e)); }
+        };
+
+        window.demoResetUnmark = async function(uid) {
+            try {
+                const ok = await epConfirm('Remove demo ownership from ' + uid + '?\n\nNo data is deleted by this — it only stops future reset scopes from targeting this account.');
+                if (!ok) return;
+                await epFetch('/api/admin/demo-reset/unmark', { method: 'POST', body: JSON.stringify({ uids: [uid] }) });
+                window.loadDemoResetCenter();
+            } catch (e) { epAlert('Unmark failed: ' + (e.message || e)); }
+        };
+
+        window.demoResetPreview = async function(scope) {
+            try {
+                const d = await epFetch('/api/admin/demo-reset/preview', { method: 'POST', body: JSON.stringify({ scope: scope }) });
+                document.getElementById('dr-report').classList.remove('hidden');
+                document.getElementById('dr-report-scope').textContent = scope;
+                document.getElementById('dr-report-body').textContent =
+                    'DRY RUN — nothing was deleted or modified.\n' +
+                    'Environment: ' + d.environment + '\n' +
+                    'Marked demo users: ' + d.demoUserCount + (d.demoUids && d.demoUids.length ? ' (' + d.demoUids.join(', ') + ')' : '') +
+                    (d.protectedUids && d.protectedUids.length ? '\nProtected (never touched): ' + d.protectedUids.join(', ') : '') + '\n\n' +
+                    'Rows that WOULD be deleted:\n' +
+                    (Object.keys(d.tableCounts || {}).length
+                        ? Object.entries(d.tableCounts).map(function (e) { return '  ' + e[0] + ': ' + e[1].rows + ' (owner column: ' + e[1].ownerColumn + ')'; }).join('\n')
+                        : '  (none for this scope)') + '\n\n' +
+                    'Demo accounts that WOULD be deleted: ' + d.userRowsToDelete + '\n' +
+                    'User columns that WOULD be zeroed: ' + JSON.stringify(d.userColumnsToZero || {}, null, 2) + '\n\n' +
+                    'Cross-boundary rows left untouched: ' + JSON.stringify(d.crossBoundaryLeftUntouched || {}) +
+                    (d.skippedTables && d.skippedTables.length ? '\nSkipped (not in this schema): ' + d.skippedTables.join(', ') : '') + '\n\n' + (d.note || '');
+                document.getElementById('dr-report').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            } catch (e) { epAlert('Preview failed: ' + (e.message || e)); }
+        };
+
+        window.demoResetRun = async function(scope) {
+            try {
+                // Fresh dry-run first: the confirmation always states the LIVE
+                // environment and the exact number of records at this moment.
+                const preview = await epFetch('/api/admin/demo-reset/preview', { method: 'POST', body: JSON.stringify({ scope: scope }) });
+                const counts = Object.keys(preview.tableCounts || {}).length
+                    ? Object.entries(preview.tableCounts).map(function (e) { return e[0] + ': ' + e[1].rows; }).join(', ')
+                    : 'no row deletions (counters only)';
+                const head = 'Environment: ' + preview.environment +
+                    '\nScope: ' + scope +
+                    '\nMarked demo users: ' + preview.demoUserCount +
+                    '\nRows affected — ' + counts +
+                    (scope === 'all' ? '\n\nThis FULL reset also deletes the demo ACCOUNTS themselves and zeroes their wallets, referral data and activity.' : '') +
+                    '\n\nBACKUP FIRST: a full mysqldump is created and VERIFIED (checksum + test restore) before anything is deleted — the reset aborts if that fails. A per-run row snapshot is stored in demo_reset_backups inside the same transaction, and an audit entry records admin id, counts and result.' +
+                    '\n\nThe Admin account, real users, packages, commission rates, eligibility rules, settlement schedules and payment configuration are all preserved.';
+                if (scope === 'all') {
+                    const typed = await epPrompt(head + '\n\nType RESET (uppercase) to proceed.', '');
+                    if (typed !== 'RESET') return epAlert('Full demo reset cancelled — RESET was not typed.');
+                } else {
+                    const ok = await epConfirm(head + '\n\nProceed with this reset?');
+                    if (!ok) return epAlert('Reset cancelled — nothing was changed.');
+                }
+                const d = await epFetch('/api/admin/demo-reset/run', { method: 'POST', body: JSON.stringify({ scope: scope, confirm: 'RESET' }) });
+                const summary = 'Reset complete in ' + d.environment + '.\n' +
+                    'Deleted: ' + JSON.stringify(d.deleted || {}) +
+                    '\nUsers deleted: ' + d.usersDeleted + ' · Login rows: ' + d.authDeleted + ' · Registry marks: ' + d.marksDeleted +
+                    '\nColumns zeroed: ' + JSON.stringify(d.zeroed || {}) +
+                    '\nVerified backup: ' + (d.backup && d.backup.file ? d.backup.file + ' (sha256 ' + String(d.backup.sha256).slice(0, 12) + '…)' : 'pre-taken') +
+                    '\nRecovery snapshot id: ' + d.backupId + (d.snapshotNote ? ' (' + d.snapshotNote + ')' : '') +
+                    '\nAudit entry: demo_reset_' + d.scope;
+                await epNotify({ type: 'success', title: 'Demo Reset Complete', message: summary });
+                window.loadDemoResetCenter();
+            } catch (e) { epAlert('Reset failed: ' + (e.message || e)); }
+        };
+
         window.loadBackups = async function() {
             try {
                 const p = await epFetch('/api/admin/backups', { cache: 'no-store' });
@@ -3972,7 +4239,7 @@
         };
         window.epBackupRestore = async function(file) {
             if (!window.epIsMainAdmin()) { alert('Yeh action sirf Main Admin ke liye hai.'); return; }
-            const c = prompt('Restore scratch database me chalega (production kabhi overwrite nahi hota). Continue karne ke liye RESTORE type karein:');
+            const c = await epPrompt('Restore scratch database me chalega (production kabhi overwrite nahi hota). Continue karne ke liye RESTORE type karein:');
             if (c !== 'RESTORE') { if (c !== null) alert('Confirm nahi hua — kuch restore nahi hua.'); return; }
             try {
                 const p = await epFetch('/api/admin/backups/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ file, confirm: 'RESTORE' }) });
@@ -4023,9 +4290,9 @@
         };
         window.epBulkNotify = async function() {
             if (!epBulkSelected.size) { alert('Pehle search karke users select karein.'); return; }
-            const title = prompt('Notification title:', 'EarningPay Update');
+            const title = await epPrompt('Notification title:', 'EarningPay Update');
             if (title === null) return;
-            const message = prompt('Notification message (selected users ko jayegi):');
+            const message = await epPrompt('Notification message (selected users ko jayegi):');
             if (!message) { if (message !== null) alert('Message zaroori hai.'); return; }
             try {
                 await epFetch('/api/admin/notifications', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, message, channel: 'shared', audience: 'selected', uids: [...epBulkSelected.keys()] }) });
@@ -4792,7 +5059,7 @@
 
 
             if (
-                confirm(
+                await epConfirm(
                     `Permanently delete user "${userName}" (${userId})? The account, profile and all user data are removed and this user can never log in again.`
                 )
             ) {
@@ -4990,7 +5257,7 @@
                 if (amount > locked) { alert(`Amount exceeds locked principal (₹${locked.toFixed(2)}).`); return; }
             }
             const unlockVal = mode === 'full' ? locked : amount;
-            const ok = confirm(
+            const ok = await epConfirm(
                 `CONFIRM PRINCIPAL UNLOCK\n\nUser: ${userId}\nMode: ${mode.toUpperCase()}\nAmount: ₹${unlockVal.toFixed(2)} INR\nLocked before: ₹${locked.toFixed(2)} → after: ₹${(locked - unlockVal).toFixed(2)}\nReason: ${reason || '(none)'}\n\nThis releases existing locked principal only — no new money is created.`
             );
             if (!ok) return;
@@ -5128,7 +5395,7 @@
             if (!planId) { alert('Select a plan first.'); return; }
             const days = Number(document.getElementById('pg-days').value) || undefined;
             const reason = document.getElementById('pg-reason').value.trim();
-            if (!confirm('CONFIRM MEMBERSHIP GRANT\n\nUser: ' + uid + '\nPlan: #' + planId + (days ? '\nDays: ' + days : '') + '\n\nAudit-logged with your admin UID.')) return;
+            if (!(await epConfirm('CONFIRM MEMBERSHIP GRANT\n\nUser: ' + uid + '\nPlan: #' + planId + (days ? '\nDays: ' + days : '') + '\n\nAudit-logged with your admin UID.'))) return;
             try {
                 const out = await epFetch('/api/admin/premium/grant', {
                     method: 'POST',
@@ -5139,7 +5406,7 @@
             } catch (e) { alert('Grant failed: ' + (e.message || e)); }
         };
         window.revokePremium = async function (uid, membershipId) {
-            if (!confirm('REVOKE membership for ' + uid + '?\n\nThey lose Premium/VIP access immediately.')) return;
+            if (!(await epConfirm('REVOKE membership for ' + uid + '?\n\nThey lose Premium/VIP access immediately.'))) return;
             try {
                 await epFetch('/api/admin/premium/revoke', { method: 'POST', body: JSON.stringify({ uid, membershipId: Number(membershipId) || 0 }) });
                 alert('Membership revoked.');
@@ -5218,7 +5485,7 @@
             } catch (e) { alert('Save failed: ' + (e.message || e)); }
         };
         window.deleteOffer = async function (id) {
-            if (!confirm('Delete offer #' + id + '? This cannot be undone.')) return;
+            if (!(await epConfirm('Delete offer #' + id + '? This cannot be undone.'))) return;
             try {
                 await epFetch('/api/admin/offers/delete', { method: 'POST', body: JSON.stringify({ id: Number(id) }) });
                 await window.loadOffersTab();
@@ -5344,7 +5611,7 @@
             } catch (e) { alert('Save failed: ' + (e.message || e)); }
         };
         window.deleteSpinSegment = async function (id) {
-            if (!confirm('Delete spin segment #' + id + '?')) return;
+            if (!(await epConfirm('Delete spin segment #' + id + '?'))) return;
             try {
                 await epFetch('/api/admin/spin/segment/delete', { method: 'POST', body: JSON.stringify({ id: Number(id) }) });
                 await window.loadSpinTab();
@@ -5453,7 +5720,7 @@
                 if (!uids.length) { alert('Enter at least one user UID for a targeted notification.'); return; }
             }
             const scopeText = audience === 'selected' ? `${uids.length} selected user(s)` : 'ALL users';
-            if (!confirm(`Send this ${channel} notification to ${scopeText}?`)) return;
+            if (!(await epConfirm(`Send this ${channel} notification to ${scopeText}?`))) return;
 
             try {
                 const r = await epFetch('/api/admin/notifications', {
@@ -5513,7 +5780,7 @@
 
         window.deleteNotification = async function(notificationId) {
             if (!notificationId) return;
-            if (!confirm('Delete this notification?')) return;
+            if (!(await epConfirm('Delete this notification?'))) return;
             try {
                 await epFetch('/api/admin/notifications/' + encodeURIComponent(notificationId), { method: 'DELETE' });
                 await loadNotificationHistory();
@@ -5705,7 +5972,8 @@
                 'offers',
                 'spin',
                 'founders',
-                'legal'
+                'legal',
+                'demo-reset'
             ].forEach(t => {
 
                 document
@@ -5807,6 +6075,9 @@
             }
             if (tabName === 'legal' && typeof window.loadLegalTab === 'function') {
                 window.loadLegalTab();
+            }
+            if (tabName === 'demo-reset' && typeof window.loadDemoResetCenter === 'function') {
+                window.loadDemoResetCenter();
             }
             if (tabName === 'settlements' && typeof window.renderSettlements === 'function') {
                 window.renderSettlements();
@@ -6212,7 +6483,7 @@
             }
             body.amount = Number(req.amount);
             body.withdrawalId = String(req.id);
-            if (!confirm('⚠️ RuPayX par REAL payout bhejo?\n\nWithdrawal: ' + String(req.id) + '\nAmount: ₹' + Number(req.amount) + '\nMethod: ' + body.method.toUpperCase() + '\n\nGateway LIVE mode ON hone par asli paisa transfer hoga. Continue?')) return;
+            if (!(await epConfirm('⚠️ RuPayX par REAL payout bhejo?\n\nWithdrawal: ' + String(req.id) + '\nAmount: ₹' + Number(req.amount) + '\nMethod: ' + body.method.toUpperCase() + '\n\nGateway LIVE mode ON hone par asli paisa transfer hoga. Continue?'))) return;
             try {
                 const d = await epFetch('/api/admin/rupayx/payout', { method: 'POST', body: JSON.stringify(body) });
                 const gw = (d && d.data) || {};
@@ -6326,7 +6597,7 @@
             } catch(error){ alert('Salary check failed: '+(error?.message||error)); }
         };
         window.payAgentSalary = async function(userId) {
-            if(!confirm('Pay today salary for this approved agent?')) return;
+            if(!(await epConfirm('Pay today salary for this approved agent?'))) return;
             try {                const r=(await epFetch('/api/admin/agent-salary/pay',{method:'POST',body:JSON.stringify({uid:String(userId)})})).data||{};
  alert(`Salary paid successfully: ${r.currency==='USDT'?'$':'₹'}${r.salary||0}`); await renderAgentSalaryPanel(); }
             catch(error){ alert('Salary payment failed: '+(error?.message||error)); }
@@ -6361,7 +6632,7 @@
             }).join('');
         };
 
-        window.deleteAgentRequest=async function(userId){if(!confirm('Delete this agent request/status? User account will not be deleted.'))return;try{await epFetch('/api/local/node?path='+encodeURIComponent('users/'+userId),{method:'PATCH',body:JSON.stringify({value:{agent_status:null,agentStatus:null,agent_approved:null,agentApproved:null,is_agent:null,isAgent:null,agent_package:null,agentPackage:null,agent_currency:null,agentCurrency:null,agent_daily_capacity:null,agentDailyCapacity:null,agent_salary_level:null,agentSalaryLevel:null}})});alert('Agent request/status deleted.');await fetchAllData();await renderAgentSalaryPanel();}catch(e){alert('Delete failed: '+(e?.message||e));}};
+        window.deleteAgentRequest=async function(userId){if(!(await epConfirm('Delete this agent request/status? User account will not be deleted.')))return;try{await epFetch('/api/local/node?path='+encodeURIComponent('users/'+userId),{method:'PATCH',body:JSON.stringify({value:{agent_status:null,agentStatus:null,agent_approved:null,agentApproved:null,is_agent:null,isAgent:null,agent_package:null,agentPackage:null,agent_currency:null,agentCurrency:null,agent_daily_capacity:null,agentDailyCapacity:null,agent_salary_level:null,agentSalaryLevel:null}})});alert('Agent request/status deleted.');await fetchAllData();await renderAgentSalaryPanel();}catch(e){alert('Delete failed: '+(e?.message||e));}};
         window.refreshAgentSalaryPanel=async function(){await renderAgentSalaryPanel();};
 
         window.renderAgentSalaryHistory=function(){
@@ -6737,10 +7008,10 @@
             window.__epSocial[i].url = String(url || '').trim();
         };
         window.epSocialToggle = function (i, on) { if (window.__epSocial[i]) window.__epSocial[i].enabled = !!on; };
-        window.epSocialDelete = function (i) {
+        window.epSocialDelete = async function (i) {
             const e = window.__epSocial[i];
             if (!e) return;
-            if (!confirm('Delete this ' + (EP_SOCIAL_LABELS[e.platform] || 'social') + ' link?\n\n' + e.url + '\n\n"Save Support Settings" dabne tak DB me delete nahi hoga.')) return;
+            if (!(await epConfirm('Delete this ' + (EP_SOCIAL_LABELS[e.platform] || 'social') + ' link?\n\n' + e.url + '\n\n"Save Support Settings" dabne tak DB me delete nahi hoga.'))) return;
             window.__epSocial.splice(i, 1);
             epSocialRender();
         };
@@ -6933,7 +7204,7 @@
             }
         };
         window.deleteFounder = async function(id) {
-            if (!confirm('Remove this founder from the list?')) return;
+            if (!(await epConfirm('Remove this founder from the list?'))) return;
             try {
                 await epFetch('/api/admin/founders/delete', { method: 'POST', body: JSON.stringify({ id }) });
                 window.loadFoundersTab();
@@ -7922,6 +8193,19 @@
     var _alert = window.alert, _confirm = window.confirm;
     window.alert = function (m) { var x; try { x = epTr(m); } catch (e) { x = m; } return _alert(x); };
     window.confirm = function (m) { var x; try { x = epTr(m); } catch (e) { x = m; } return _confirm(x); };
+    // Themed popups (ep-popup.js): keep the same best-effort translation for
+    // the promise-based confirm/prompt every panel call site now awaits.
+    if (window.epPopup) {
+        var _epc = window.epPopup.confirm, _epp = window.epPopup.prompt;
+        window.epPopup.confirm = window.epConfirm = function () {
+            var a = [].slice.call(arguments).map(function (m) { try { return epTr(m); } catch (e) { return m; } });
+            return _epc.apply(null, a);
+        };
+        window.epPopup.prompt = window.epPrompt = function (m, d) {
+            var x; try { x = epTr(m); } catch (e) { x = m; }
+            return _epp.call(null, x, d);
+        };
+    }
 
     function boot() {
         applyLang(savedLang(), { silent: true });

@@ -75,7 +75,14 @@ const emailA = `finala${ts}@test.local`;
 const passW = 'pass1234';
 const regA = await browserRegister({ email: emailA, password: passW, firstName: 'Final', lastName: 'Alpha', phone: '9876500001' });
 check(!!regA.row, 'S1 register A persisted in DB', regA.status);
-check(/REGISTRATION SUCCESSFUL/.test(regA.regAlert) && /Your account has been created successfully\./.test(regA.regAlert) && /Your EarningPay UID: U\d{5}M/.test(regA.regAlert), 'S1 REGISTRATION SUCCESSFUL alert (success message first, UID shown separately after)', regA.regAlert);
+  // faa1f0d contract (owner-approved): success = the status line + the themed
+  // Continue dialog; the OLD alert that embedded the UID was deliberately
+  // removed from the page (UID format is asserted from the DB below).
+  const regOverlay = [...regA.page.window.document.querySelectorAll('div[role="dialog"][aria-label="Registration Successful"]')].pop();
+  const regSuccessText = String(regA.status || '') + ' ' + (regOverlay ? String(regOverlay.textContent || '') : '');
+  check(/Registration Successful!/.test(regSuccessText) && /Your account has been created successfully\./.test(regSuccessText),
+    'S1 registration success shown (status line + themed Continue dialog)',
+    { status: regA.status, overlay: regOverlay ? String(regOverlay.textContent).slice(0, 100) : null });
 check(regA.moduleErrs.length === 0, 'S1 index page module ran without errors', regA.moduleErrs);
 const A = regA.row || {};
 check(/^U\d{5}M$/.test(String(A.uid || '')), 'S1 A UID format U#####M (unchanged generation)', A.uid);

@@ -184,7 +184,9 @@ for (let i = 0; i < 30; i++) {
   directs.push(d.uid);
 }
 const markDirects = async (uids, refUid) => {
-  await db.query(`UPDATE users SET referred_by=?, totaldeposit=100 WHERE uid IN (${uids.map(() => '?').join(',')})`,
+  // Mirror convention (same as every production writer): totaldeposit is
+  // always dual-written with total_deposit + total_usdt_deposit.
+  await db.query(`UPDATE users SET referred_by=?, totaldeposit=100, total_deposit=100, total_usdt_deposit=1 WHERE uid IN (${uids.map(() => '?').join(',')})`,
     [refUid, ...uids]);
 };
 await markDirects(directs, B.uid);
@@ -210,7 +212,7 @@ const E = await registerUser('E');
 // E is an activated INR package owner (80 still locked, earns 50% commission)
 // with 29 active directs — one short of the automatic unlock threshold.
 await db.query(
-  `UPDATE users SET totaldeposit=80, permanent_commission_rate=0.5, activation_currency='INR', activation_package=100,
+  `UPDATE users SET totaldeposit=80, total_deposit=80, total_usdt_deposit=0.8, permanent_commission_rate=0.5, activation_currency='INR', activation_package=100,
      activation_status='active', balance=0, balance_inr=0, totalbalance=0, total_earning=0,
      principal_unlock_amount=0, principalUnlockAmount=0, principal_unlocked=0
    WHERE uid=?`,

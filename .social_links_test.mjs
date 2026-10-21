@@ -172,7 +172,9 @@ try {
   for (const key of ['value="instagram"', 'value="facebook"', 'value="youtube"', 'epSocialAdd', 'epSocialEdit', 'epSocialToggle', 'epSocialDelete', 'ss-social-list', 'ss-social-empty']) {
     check(panelSrc.includes(key), 'Admin Panel contains ' + key);
   }
-  check(/epSocialDelete\s*=\s*function[\s\S]{0,500}confirm\(/.test(panelSrc), 'delete entry asks for confirmation before removing');
+  // The delete action must still be gated by a confirmation — now the themed
+  // `await epConfirm(...)` inside (possibly async) epSocialDelete.
+  check(/epSocialDelete\s*=\s*(?:async\s+)?function[\s\S]{0,700}(?:epConfirm\(|[^.\w]confirm\()/.test(panelSrc), 'delete entry asks for confirmation before removing');
   for (const page of PAGES) {
     const src = fs.readFileSync(new URL(`./EarningPay_6Files local host/${page}.html`, import.meta.url), 'utf8');
     check(src.includes('fab fa-instagram') && src.includes('fab fa-facebook-f') && src.includes('fa fa-youtube'), page + ': real platform icon map embedded');
