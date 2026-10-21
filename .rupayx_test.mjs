@@ -174,22 +174,37 @@ const REF = await registerUser('REF');
 await db.query('UPDATE users SET permanent_commission_rate=0.5 WHERE uid=?', [REF.uid]);
 const BUY = await registerUser('BUY');
 await db.query('UPDATE users SET referred_by=? WHERE uid=?', [REF.uid, BUY.uid]);
+// LIVE-GATEWAY CONTRACT (proven against rupayex.net on 2026-10-21): the
+// customer_mobile field must be a plain 10-digit Indian mobile — the live
+// gateway answers anything else with an HTML login page instead of JSON
+// (HTTP 200), which used to surface as "did not return a payment URL".
+// The server must strip a 91 country prefix and OMIT unusable numbers.
+await db.query('UPDATE users SET phone=? WHERE uid=?', ['919812345678', BUY.uid]);
 
 r = await j('POST', '/api/rupayx/create-order', { amount: 100, packageName: 'Starter Pack' }, BUY.token);
 check(r.status === 200 && r.d.data.orderId && r.d.data.paymentUrl && r.d.data.status === 'pending', 'create-order: pending order + payment URL', r.d.data && { orderId: r.d.data.orderId });
 const orderId = r.d.data && r.d.data.orderId;
 check(String(mockState.lastToken) === 'SECRET_TOKEN_ABC', 'adapter sends X-Api-Token to the gateway', mockState.lastToken);
 check(String(mockState.lastBodyToken) === 'SECRET_TOKEN_ABC', 'docs: user_token included in create-order body', mockState.lastBodyToken);
-// Owner's exact 6-param create-order contract, documented field names.
+// Owner's documented create-order contract: the five core fields are always
+// present with the documented names; customer_mobile is optional and only
+// sent when it is a valid 10-digit Indian mobile (live-gateway constraint).
 const ob = mockState.lastOrderBody || {};
-const sixParams = ['user_token', 'amount', 'order_id', 'redirect_url', 'remark1', 'customer_mobile'];
-check(sixParams.every(k => ob[k] !== undefined && ob[k] !== null && ob[k] !== ''),
-  'docs: create-order carries all 6 documented params with exact names', Object.fromEntries(sixParams.map(k => [k, ob[k]])));
+const coreParams = ['user_token', 'amount', 'order_id', 'redirect_url', 'remark1'];
+check(coreParams.every(k => ob[k] !== undefined && ob[k] !== null && ob[k] !== ''),
+  'docs: create-order carries the 5 core documented params with exact names', Object.fromEntries(coreParams.map(k => [k, ob[k]])));
 check(String(ob.remark1) === 'Starter Pack', 'docs: remark1 = package name sent by the client', ob.remark1);
 check(String(ob.order_id) === String(orderId) && String(ob.order_id).startsWith('RUPAYX_'),
   'docs: order_id = RUPAYX_ + timestamp, same value returned to client', ob.order_id);
-check(String(ob.customer_mobile) === String(BUY.phone), 'docs: customer_mobile = buyer phone (no invented value)', { sent: ob.customer_mobile, buyer: BUY.phone });
+check(String(ob.customer_mobile) === '9812345678', 'docs: customer_mobile = 10-digit mobile with 91 prefix stripped (live gateway contract)', { sent: ob.customer_mobile, stored: BUY.phone });
 check(String(ob.redirect_url).endsWith('/Product.html'), 'docs: redirect_url targets the trusted Product.html return page', ob.redirect_url);
+// An unusable stored number must be OMITTED, never sent raw (the live
+// gateway rejects it with an HTML login page instead of a JSON error).
+const RAW = await registerUser('RAW');
+await db.query('UPDATE users SET phone=? WHERE uid=?', ['26053212720003', RAW.uid]);
+r = await j('POST', '/api/rupayx/create-order', { amount: 100, packageName: 'Starter Pack' }, RAW.token);
+check(r.status === 200 && r.d.data && !!r.d.data.paymentUrl, 'gateway contract: order still succeeds when the stored phone is unusable', r.status);
+check((mockState.lastOrderBody || {}).customer_mobile === undefined, 'gateway contract: unusable stored phone is OMITTED, never sent raw', mockState.lastOrderBody);
 const pend = await one('SELECT * FROM payments WHERE payment_id=?', [orderId]);
 check(!!pend && String(pend.status) === 'pending', 'create-order: pending row recorded (not settled)', pend && { status: pend.status });
 const extra = (typeof pend.extra_data === 'string' ? (() => { try { return JSON.parse(pend.extra_data); } catch (e) { return {}; } })() : (pend.extra_data || {}));

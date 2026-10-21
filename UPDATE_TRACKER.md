@@ -405,3 +405,28 @@ commission rules strictly locked.
   admin 90 · manual_deposit 83 · rupayx 82 · financial 69 · premium_spin 63 ·
   netlify 35) plus 4 repro scripts exiting 0. Cold-boot timeouts were re-run warm;
   jsdom-heavy suites need `--max-old-space-size=2048+` (documented in AUDIT_REPORT).
+
+## Session 2026-10-21 (evening) — RuPayX gateway DEMO→LIVE (owner task)
+
+- **Backups first:** `backups/backup_pre_gateway_fix_20261021_172445.sql.gz`
+  (integrity-checked) + `backups/files_snapshot_pre_gateway_fix_20261021_172446.tgz`;
+  git clean at `177936a` before any change.
+- **Root cause:** `rupayx_inr` stuck in seeded-BLOCKED config (master switch off,
+  `live_enabled=false`) → demo checkout shown; plus real-gateway defect — a non-10-digit
+  `customer_mobile` makes rupayex.net return an HTML login page (HTTP 200) instead of JSON
+  → "did not return a payment URL"; plus the public availability probe ignored the
+  `RUPAYX_API_TOKEN` env secret.
+- **Fixed (sarver.js, 3 surgical changes; commission/withdrawal logic untouched):**
+  env-aware availability probe; 10-digit mobile sanitize/omit for `customer_mobile`;
+  non-JSON gateway body → clear 502. Live DB audited: `rupayx_inr` live_enabled=true +
+  enabled=1, `demo_checkout` off, 2 admin ledger rows.
+- **LIVE verification `.rupayx_live_verify` 15/15:** real checkout → real payment URL
+  (lg-pay.com) → real gateway status PENDING via the trusted server poll → not settled;
+  withdrawals untouched (1 row, ₹700); temp artifacts cleaned. Gateway contract proven by
+  direct probes (`.rupayx_gw_probe*.mjs`), official docs are bot-blocked (403).
+- **Regression AFTER (0 failing checks):** rupayx **84** (2 modernized checks encode the
+  live 10-digit phone contract), manual_deposit 83, commission_matrix 61,
+  financial_lifecycle 69, withdrawal_pending_ui 25, e2e_master 117, e2e_admin 90,
+  e2e_test 40, e2e_test3 24, referral_repair 36, product_pay_probe 14. Baseline-before
+  captured (rupayx 82, manual_deposit 83, commission_matrix 61, financial 69,
+  withdrawal 25, master 117).

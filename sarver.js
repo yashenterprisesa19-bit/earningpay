@@ -5253,9 +5253,14 @@ app.get("/api/payment-options", async (req, res) => {
     // a dead button, and /api/rupayx/* would refuse anyway (rupayxGuard).
     try {
       const rx = await paymentOption('rupayx_inr');
-      const rxCfg = (rx && rx.config) || {};
-      const tokenSet = !!String(rxCfg.api_token || '');
-      const live = !!rxCfg.live_enabled;
+      // BUG FIX (demo-not-live root cause): the availability probe must use
+      // the SAME token/live source rupayxGuard() enforces (rupayxConfig():
+      // saved config first, then the RUPAYX_API_TOKEN platform secret).
+      // Checking only config.api_token hid the RuPayX button whenever the
+      // token lived in the environment, even though the gateway itself worked.
+      const rxLive = await rupayxConfig();
+      const tokenSet = !!String(rxLive.apiToken || '');
+      const live = !!rxLive.liveEnabled;
       data.push({
         method: 'rupayx_inr',
         enabled: !!(rx && rx.enabled && tokenSet && live),
@@ -5449,7 +5454,10 @@ async function rupayxCall(cfg, method, path, body) {
   const text = await res.text();
   let data = null;
   try { data = JSON.parse(text); } catch (e) { data = null; }
-  if (!res.ok && !data) throw Object.assign(new Error('RuPayX gateway error (HTTP ' + res.status + ').'), { expected: 502 });
+  // A non-JSON body (e.g. the gateway's HTML login page, which it returns
+  // on certain validation failures with HTTP 200) must be treated as a
+  // gateway error — never as an empty success object.
+  if (!data) throw Object.assign(new Error('RuPayX gateway returned a non-JSON response (HTTP ' + res.status + ').'), { expected: 502 });
   return { httpStatus: res.status, data };
 }
 async function rupayxGuard() {
@@ -5534,7 +5542,14 @@ app.post("/api/rupayx/create-order", requireAuth, async (req, res) => {
     // sanitized above and defaults to 'Package' when the client omits it.
     // Docs list customer_mobile as OPTIONAL — include it only when the buyer
     // profile actually has a phone number; never invent a value.
-    const buyerPhone = String(buyer.phone || buyer.mobile || '').replace(/\D/g, '').slice(0, 15);
+    // customer_mobile must be a plain 10-digit Indian mobile: the gateway
+    // rejects anything else (e.g. 11+ digits from an international prefix)
+    // with an HTML login page instead of JSON, which surfaced as a confusing
+    // "did not return a payment URL" failure. Docs mark the field optional —
+    // send it only when the stored number is valid, otherwise omit it.
+    let buyerPhone = String(buyer.phone || buyer.mobile || '').replace(/\D/g, '');
+    if (/^91\d{10}$/.test(buyerPhone)) buyerPhone = buyerPhone.slice(2);
+    if (!/^[6-9]\d{9}$/.test(buyerPhone)) buyerPhone = '';
     const orderBody = {
       user_token: cfg.apiToken,
       amount, order_id: orderId, redirect_url: redirectUrl,

@@ -291,3 +291,47 @@ repro scripts `.e2e_withdraw_repro`, `.e2e_agent_repro`, `.e2e_browser_repro`,
 13/0. Suites needing a 2048 MB jsdom heap (`.growth_features`, `.admin_updates`,
 `.e2e_admin`) pass with `--max-old-space-size=2048/3072`; every suite that timed out
 did so only on a cold test-server boot and passes warm.
+
+## Session 2026-10-21 (evening): RuPayX gateway DEMO → LIVE — root cause & fix
+
+**Owner task:** the payment gateway still showed DEMO; make the real RuPayX LIVE
+gateway work without touching commissions, Pending Withdrawal, DB structure, or the
+admin account. Backups taken FIRST: `backups/backup_pre_gateway_fix_20261021_172445.sql.gz`
+(integrity-checked) + `backups/files_snapshot_pre_gateway_fix_20261021_172446.tgz`.
+
+**Root cause (three independent defects):**
+1. **Config state (primary).** The live `payment_options.rupayx_inr` row was still in its
+   seeded-BLOCKED state: `enabled=0` (admin master switch off) and `config.live_enabled=false`
+   (plus stale `status:'blocked'` text from the pre-credential era). `rupayxGuard()` therefore
+   refused every pay-in with 503, `/api/payment-options` reported RuPayX unavailable, and the
+   Product page fell back to `demo_checkout` (enabled=1) — the "DEMO" the owner saw. Zero
+   `RUPAYX_%` payments rows existed: the live gateway had never been called.
+2. **Live-call defect (found by probing the REAL gateway).** `/api/rupayx/create-order` sent
+   `customer_mobile` as the raw stored phone (up to 15 digits). The live gateway rejects a
+   non-10-digit mobile with an **HTML login page and HTTP 200** (not JSON), which the adapter
+   parsed as an empty object → "did not return a payment URL". Bisect proof
+   (`.rupayx_gw_probe2.mjs`): 11/14-digit mobile → HTML page; 10-digit or omitted →
+   `{"status":true,"message":"Order created successfully.","payment_url":"https://www.lg-pay.com/order/pay/..."}`.
+   Also latent: `rupayxCall` treated any 2xx non-JSON body as an empty success.
+3. **Availability-probe inconsistency.** `/api/payment-options` checked only
+   `config.api_token`, ignoring the `RUPAYX_API_TOKEN` env secret the gateway calls use —
+   an env-token deployment would work server-side while the UI still hid the button.
+
+**Fixes (minimal; commission/withdrawal/business logic untouched):**
+- `sarver.js` (3 surgical changes): the availability probe now uses `rupayxConfig()`
+  (env-aware, same source as `rupayxGuard`); `customer_mobile` strips a `91` prefix and is
+  sent only when it is a valid 10-digit Indian mobile, otherwise omitted (docs: optional);
+  `rupayxCall` throws a clear 502 on any non-JSON gateway body.
+- Live DB (audited, 2 `admin_action_ledger_v2` rows): `rupayx_inr` → `enabled=1`,
+  `live_enabled=true` (token already saved server-side; identical to the env secret),
+  stale blocked keys removed, label cleaned; `demo_checkout` → `enabled=0`.
+
+**LIVE evidence (no mocks, no fake success):** `.rupayx_live_verify.mjs` **15/15** against
+the running preview + the REAL rupayex.net gateway: a real Product-page checkout created a
+real order (payment URL on `www.lg-pay.com`), the trusted server-side order-status poll
+returned the REAL gateway status `PENDING` with `settled:false`, the payments row stayed
+`pending` (₹100 INR), zero commissions were created, the withdrawals table was untouched
+(count=1 — the owner's protected ₹700 row), and every temp artifact was removed. Wallet
+crediting happens only after the gateway reports SUCCESS — verified, not simulated.
+Official docs pages return 403 to bots, so the exact API contract was established by
+direct live probing (create-order + order-status JSON shapes recorded in this session).
