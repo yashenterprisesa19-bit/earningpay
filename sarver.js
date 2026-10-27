@@ -2750,6 +2750,12 @@ app.post("/api/callable/:name", requireAuth, async (req, res) => {
       // enter through an admin-approved manual request (deposit review).
       if (!isAdminUser(authenticatedUser)) {
         const gateOpt = await paymentOption('demo_checkout');
+        // FIX E: while LIVE Payment Mode is active the client-side (demo)
+        // settlement path is refused outright — a demo/browser response can
+        // never credit a wallet while the real gateway is the live rail.
+        if ((await paymentMode()) !== 'demo') {
+          return res.status(403).json({ error: 'Demo checkout is unavailable while Live Payment Mode is active. Please pay through the online gateway.' });
+        }
         if (gateOpt && !gateOpt.enabled) return res.status(403).json({ error: 'Online checkout is currently disabled. Please use the manual deposit option.' });
         // PRODUCTION ISOLATION: this client-side path IS the demo checkout.
         // In production a browser redirect must never credit a wallet — real
@@ -5195,7 +5201,12 @@ async function ensurePaymentTables() {
     ['maintenance_mode', 0, 'Maintenance Mode', '{}'],
     ['pause_withdrawals', 0, 'Pause Withdrawals', '{}'],
     ['pause_registrations', 0, 'Pause Registrations', '{}'],
-    ['auto_backup', 0, 'Automatic Backups', JSON.stringify({ keep: 14 })]
+    ['auto_backup', 0, 'Automatic Backups', JSON.stringify({ keep: 14 })],
+    // PAYMENT MODE (FIX E): the single server-enforced master switch between
+    // the sandbox and the real gateway. Defaults to DEMO — live payments can
+    // only be turned on by the Main Admin from System Controls (audited), and
+    // demo mode can never be activated in production.
+    ['payment_mode', 0, 'Payment Mode', JSON.stringify({ mode: 'demo' })]
   ];
   for (const [dm, de, dl, dc] of defaults) {
     await pool.query('INSERT IGNORE INTO payment_options (method, enabled, label, config_json, updated_at) VALUES (?,?,?,?,?)',
@@ -5222,6 +5233,56 @@ async function paymentOption(method) {
   return { method: String(row.method), enabled: !!Number(row.enabled), label: String(row.label || ''), config };
 }
 
+// ---------------------------------------------------------------------------
+// PAYMENT MODE (server-enforced LIVE/DEMO switch, FIX E).
+// The mode lives in payment_options (method='payment_mode'); EVERY gateway
+// entry point reads it through rupayxGuard()/paymentMode(), so a browser or
+// a forged client request can never bypass it. Default = demo.
+async function paymentMode() {
+  try {
+    const opt = await paymentOption('payment_mode');
+    const mode = String((opt && opt.config && opt.config.mode) || 'demo').toLowerCase();
+    return mode === 'live' ? 'live' : 'demo';
+  } catch (e) { return 'demo'; }
+}
+// Public read: the current mode (not a secret) — lets UIs label themselves.
+app.get('/api/payment-mode', async (req, res) => {
+  try { res.json({ success: true, data: { mode: await paymentMode() } }); }
+  catch (e) { res.status(500).json({ error: 'Payment mode unavailable.' }); }
+});
+// Main-Admin-only mode switch: explicit confirmation token required, every
+// change written to the admin audit log, demo mode refused in production.
+app.post('/api/admin/payment-mode', requireMainAdmin, async (req, res) => {
+  try {
+    const mode = String(req.body?.mode || '').toLowerCase();
+    if (mode !== 'live' && mode !== 'demo') return res.status(400).json({ error: 'Mode must be "live" or "demo".' });
+    if (req.body?.confirm !== 'CONFIRM') {
+      return res.status(400).json({ error: 'Confirmation required: send confirm="CONFIRM" to switch payment mode.' });
+    }
+    if (mode === 'demo' && isProductionRuntime()) {
+      return res.status(400).json({ error: 'Demo Payment Mode cannot be activated in production.' });
+    }
+    const before = await paymentMode();
+    await ensurePaymentTables();
+    await pool.query('UPDATE payment_options SET enabled=?, config_json=?, updated_at=? WHERE method=?',
+      [mode === 'live' ? 1 : 0, JSON.stringify({ mode }), Date.now(), 'payment_mode']);
+    await logAdminAction({
+      adminUid: String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || ''),
+      action: 'payment_mode_changed', targetUid: 'payment_mode', referenceId: 'payment_mode', amount: 0,
+      metadata: { from: before, to: mode }
+    });
+    let warning = null;
+    if (mode === 'live') {
+      const cfg = await rupayxConfig();
+      if (!String(cfg.apiToken || '')) warning = 'Live mode is on, but no merchant API token is saved — gateway calls stay blocked until a token is configured.';
+    }
+    res.json({ success: true, data: { mode, previous: before, warning } });
+  } catch (e) {
+    console.error('payment-mode', e && e.message ? e.message : e);
+    res.status(500).json({ error: e.message || 'Payment mode update failed.' });
+  }
+});
+
 // Public: which payment methods are currently available (and, for manual
 // USDT, where to send the money). Only user-relevant config keys are exposed.
 app.get("/api/payment-options", async (req, res) => {
@@ -5247,6 +5308,9 @@ app.get("/api/payment-options", async (req, res) => {
       }
       return { method: String(r.method), enabled, label: String(r.label || ''), config: safe };
     });
+    // Current payment mode + the platform's documented USD->INR pack rate so
+    // UIs can label DEMO mode honestly and show USD packs' INR gateway value.
+    const mode = await paymentMode();
     // RuPayX availability (user-facing, token NEVER included): the deposit
     // screen offers the REAL gateway only when the admin master switch, the
     // merchant API token and live mode are all on. Otherwise users never see
@@ -5263,12 +5327,14 @@ app.get("/api/payment-options", async (req, res) => {
       const live = !!rxLive.liveEnabled;
       data.push({
         method: 'rupayx_inr',
-        enabled: !!(rx && rx.enabled && tokenSet && live),
+        // FIX E: the real gateway is only offered when the server-wide mode
+        // is LIVE — in Demo Payment Mode users never see a dead live button.
+        enabled: !!(rx && rx.enabled && tokenSet && live && mode === 'live'),
         label: 'UPI / Netbanking / Cards (RuPayX)',
-        config: { configured: !!(tokenSet && live), live }
+        config: { configured: !!(tokenSet && live), live, mode }
       });
     } catch (e) { /* availability probe must never break payment options */ }
-    res.json({ success: true, data });
+    res.json({ success: true, data, mode, usdtToInr: USDT_TO_INR });
   } catch (e) {
     res.status(500).json({ error: e.message || 'Failed to load payment options.' });
   }
@@ -5465,6 +5531,11 @@ async function rupayxGuard() {
   if (!cfg.apiToken || !cfg.liveEnabled) {
     throw Object.assign(new Error('RuPayX live INR payments are disabled. Save the merchant API token and switch live mode ON (Main Admin, System Controls) first.'), { expected: 503 });
   }
+  // FIX E: the LIVE/DEMO master switch is enforced here — every gateway
+  // entry point (pay-in, status poll, payout, probes) passes through it.
+  if ((await paymentMode()) !== 'live') {
+    throw Object.assign(new Error('RuPayX live payments are disabled while Demo Payment Mode is active. Switch to LIVE Payment Mode in the Admin Panel (System Controls) first.'), { expected: 503 });
+  }
   return cfg;
 }
 
@@ -5518,9 +5589,19 @@ app.post("/api/rupayx/create-order", requireAuth, async (req, res) => {
   try {
     const amount = Number(req.body?.amount);
     const packageName = String(req.body?.packageName || 'Package').slice(0, 80);
+    // FIX B: the order follows the SELECTED package currency. RuPayX charges
+    // INR only, so USD/USDT packs are converted with the platform's existing
+    // documented rate (USDT_TO_INR) — the gateway order is a real INR order
+    // for the converted value, never an INR order mislabelled as USD. Wallet
+    // credit, commission and history keep the original currency/amount.
+    const reqCurrency = String(req.body?.packageType || req.body?.currency || 'INR').toUpperCase();
+    const currency = (reqCurrency === 'USDT' || reqCurrency === 'USD') ? 'USDT' : 'INR';
     if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: 'Please enter a valid amount.' });
     if (amount % 1 !== 0) return res.status(400).json({ error: 'RuPayX orders require a whole-rupee amount.' });
-    if (!packageRate('INR', amount)) return res.status(400).json({ error: 'Unsupported package amount.' });
+    if (!packageRate(currency, amount)) return res.status(400).json({ error: 'Unsupported package amount.' });
+    // Exact selected amount is preserved end-to-end: INR orders send exactly
+    // the selected figure; USDT packs send amount x USDT_TO_INR (whole INR).
+    const gatewayAmountInr = currency === 'USDT' ? amount * USDT_TO_INR : amount;
     const cfg = await rupayxGuard();
     const buyer = req.auth.user;
     const uid = String(buyer.uid || buyer.custom_uid || buyer.id || '');
@@ -5532,7 +5613,7 @@ app.post("/api/rupayx/create-order", requireAuth, async (req, res) => {
     try {
       await pool.query(
         'INSERT INTO payments (payment_id, uid, currency, package_amount, status, transaction_id, gateway_reference, extra_data) VALUES (?,?,?,?,?,?,?,?)',
-        [orderId, uid, 'INR', amount, 'pending', orderId, 'rupayx', JSON.stringify({ source: 'rupayx', redirect_url: redirectUrl })]
+        [orderId, uid, currency, amount, 'pending', orderId, 'rupayx', JSON.stringify({ source: 'rupayx', redirect_url: redirectUrl, package_name: packageName, gateway_amount_inr: gatewayAmountInr })]
       );
     } catch (e) { if (!(e && e.code === 'ER_DUP_ENTRY')) throw e; }
     // Official docs (rupayex.net/documentation): required body = user_token,
@@ -5552,7 +5633,7 @@ app.post("/api/rupayx/create-order", requireAuth, async (req, res) => {
     if (!/^[6-9]\d{9}$/.test(buyerPhone)) buyerPhone = '';
     const orderBody = {
       user_token: cfg.apiToken,
-      amount, order_id: orderId, redirect_url: redirectUrl,
+      amount: gatewayAmountInr, order_id: orderId, redirect_url: redirectUrl,
       remark1: packageName
     };
     if (buyerPhone) orderBody.customer_mobile = buyerPhone;
@@ -5561,12 +5642,12 @@ app.post("/api/rupayx/create-order", requireAuth, async (req, res) => {
     const paymentUrl = String(d.payment_url || d.paymentUrl || '');
     if (!paymentUrl) {
       await pool.query("UPDATE payments SET status='failed', extra_data=? WHERE payment_id=? AND status='pending'",
-        [JSON.stringify({ source: 'rupayx', error: String(d.message || d.status || 'no payment_url').slice(0, 160) }), orderId]);
+        [JSON.stringify({ source: 'rupayx', package_name: packageName, gateway_amount_inr: gatewayAmountInr, error: String(d.message || d.status || 'no payment_url').slice(0, 160) }), orderId]);
       return res.status(502).json({ error: 'RuPayX did not return a payment URL' + (d.message ? ': ' + String(d.message).slice(0, 160) : '.') });
     }
     await pool.query('UPDATE payments SET extra_data=? WHERE payment_id=?',
-      [JSON.stringify({ source: 'rupayx', payment_url: paymentUrl.slice(0, 300), redirect_url: redirectUrl }), orderId]);
-    res.json({ success: true, data: { orderId, paymentUrl, amount, status: 'pending' } });
+      [JSON.stringify({ source: 'rupayx', payment_url: paymentUrl.slice(0, 300), redirect_url: redirectUrl, package_name: packageName, gateway_amount_inr: gatewayAmountInr }), orderId]);
+    res.json({ success: true, data: { orderId, paymentUrl, amount: gatewayAmountInr, requestedAmount: amount, currency, status: 'pending' } });
   } catch (e) {
     if (e && e.expected) return res.status(Number(e.expected) > 100 ? Number(e.expected) : 400).json({ error: e.message });
     console.error('rupayx create-order', e && e.message ? e.message : e);
@@ -5596,13 +5677,16 @@ app.get("/api/rupayx/order-status", requireAuth, async (req, res) => {
     if (String(row.status).toLowerCase() === 'settled') {
       settled = true; duplicate = true;
     } else if (['SUCCESS', 'SUCCESSFUL', 'PAID', 'SETTLED', 'COMPLETED', 'CONFIRMED'].includes(st)) {
+      let rowExtra = {};
+      try { rowExtra = typeof row.extra_data === 'string' ? JSON.parse(row.extra_data) : (row.extra_data || {}); } catch (e) { rowExtra = {}; }
+      const settleCurrency = String(row.currency || 'INR').toUpperCase() === 'USDT' ? 'USDT' : 'INR';
       const settlement = await settleSuccessfulPayment({
         paymentId: orderId,
         transactionId: String(d.utr || orderId).slice(0, 200),
         paymentStatus: 'successful',
-        currency: 'INR',
+        currency: settleCurrency,
         packageAmount: Number(row.package_amount),
-        packageName: 'RuPayX package'
+        packageName: String(rowExtra.package_name || 'RuPayX package').slice(0, 120)
       }, String(row.uid));
       duplicate = !!(settlement && settlement.duplicate);
       settled = true;
@@ -7370,6 +7454,206 @@ app.get('/api/brand-theme', async (req, res) => {
     res.json({ success: true, data: brandThemeView(config, updatedAt) });
   } catch (e) { res.status(500).json({ error: 'Theme settings unavailable.' }); }
 });
+// ---------------------------------------------------------------------------
+// THEME LIBRARY (FIX C): named, recoverable themes layered over the single
+// "active" brand_theme row. Saving/applying a theme NEVER destroys the
+// previous look: every destructive write first archives the current config as
+// a bounded snapshot, and any saved theme can be restored with one call.
+async function ensureThemeLibraryTable() {
+  await pool.query(`CREATE TABLE IF NOT EXISTS theme_library (
+    id INT NOT NULL AUTO_INCREMENT,
+    name VARCHAR(120) NOT NULL,
+    kind VARCHAR(16) NOT NULL DEFAULT 'saved',
+    config_json MEDIUMTEXT NOT NULL,
+    parent_id INT DEFAULT NULL,
+    created_at BIGINT NOT NULL,
+    updated_at BIGINT NOT NULL,
+    updated_by VARCHAR(128) DEFAULT NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_theme_library_name (name)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+}
+// Normalized stored shape { preset, animations, colors } for exact compare.
+function normalizeStoredTheme(saved) {
+  const r = resolveBrandTheme(saved);
+  return { preset: r.preset, animations: r.animations, colors: r.colors };
+}
+async function readActiveThemeStored() {
+  await ensureBrandThemeTable();
+  const [rows] = await pool.query('SELECT config_json FROM brand_theme WHERE id=1');
+  if (!rows[0] || !rows[0].config_json) return null;
+  try { return JSON.parse(String(rows[0].config_json)); } catch (e) { return null; }
+}
+// Archive the currently-active config as a snapshot row BEFORE it is
+// overwritten. Consecutive identical snapshots are skipped, and history is
+// capped at the newest 50 snapshots.
+async function archiveActiveTheme(reason, adminUid, explicitConfig) {
+  try {
+    const stored = explicitConfig || await readActiveThemeStored();
+    if (!stored) return null;
+    await ensureThemeLibraryTable();
+    const json = JSON.stringify(normalizeStoredTheme(stored));
+    const [last] = await pool.query("SELECT config_json FROM theme_library WHERE kind='snapshot' ORDER BY id DESC LIMIT 1");
+    if (last[0] && String(last[0].config_json) === json) return null;
+    const name = (String(reason).slice(0, 70) + ' — ' + new Date().toISOString().slice(0, 19).replace('T', ' ')).slice(0, 120);
+    const now = Date.now();
+    const [ins] = await pool.query("INSERT INTO theme_library (name, kind, config_json, created_at, updated_at, updated_by) VALUES (?, 'snapshot', ?, ?, ?, ?)",
+      [name, json, now, now, adminUid || null]);
+    await pool.query("DELETE FROM theme_library WHERE kind='snapshot' AND id NOT IN (SELECT id FROM (SELECT id FROM theme_library WHERE kind='snapshot' ORDER BY id DESC LIMIT 50) t)");
+    return ins.insertId;
+  } catch (e) { return null; }
+}
+async function themeLibraryView() {
+  await ensureThemeLibraryTable();
+  const active = await readActiveThemeStored();
+  const activeJson = active ? JSON.stringify(normalizeStoredTheme(active)) : '';
+  const [rows] = await pool.query('SELECT id, name, kind, config_json, created_at, updated_at FROM theme_library ORDER BY kind DESC, id DESC');
+  const entries = rows.map(r => {
+    let cfg = null; try { cfg = JSON.parse(String(r.config_json)); } catch (e) { cfg = null; }
+    return {
+      id: Number(r.id), name: String(r.name), kind: String(r.kind),
+      createdAt: num(r.created_at) || 0, updatedAt: num(r.updated_at) || 0,
+      preset: cfg ? String(cfg.preset || 'custom') : null,
+      primary: cfg && cfg.colors ? String(cfg.colors.primary || '') : '',
+      isActive: cfg ? JSON.stringify(normalizeStoredTheme(cfg)) === activeJson : false
+    };
+  });
+  return { active: active ? normalizeStoredTheme(active) : null, entries };
+}
+function uniqueThemeName(base) {
+  return async (desired) => {
+    await ensureThemeLibraryTable();
+    let name = String(desired || base).trim().slice(0, 60) || 'Theme';
+    const [dup] = await pool.query('SELECT id FROM theme_library WHERE name=?', [name]);
+    if (!dup.length) return name;
+    for (let i = 2; i < 100; i++) {
+      const cand = (name + ' ' + i).slice(0, 60);
+      const [d2] = await pool.query('SELECT id FROM theme_library WHERE name=?', [cand]);
+      if (!d2.length) return cand;
+    }
+    return (name + ' ' + Date.now()).slice(0, 60);
+  };
+}
+
+// Library list (Main Admin): saved themes, snapshots, and which entry is
+// currently active. Configs of individual entries load through /entry below.
+app.get('/api/admin/brand-theme/library', requireMainAdmin, async (req, res) => {
+  try { res.json({ success: true, data: await themeLibraryView() }); }
+  catch (e) { res.status(500).json({ error: e.message || 'Theme library unavailable.' }); }
+});
+// Single entry config — used for client-side PREVIEW, which never touches
+// the active theme until the admin explicitly applies it.
+app.get('/api/admin/brand-theme/library/entry', requireMainAdmin, async (req, res) => {
+  try {
+    await ensureThemeLibraryTable();
+    const id = Number(req.query?.id);
+    if (!Number.isInteger(id)) return res.status(400).json({ error: 'id is required.' });
+    const [rows] = await pool.query('SELECT id, name, kind, config_json, created_at, updated_at FROM theme_library WHERE id=?', [id]);
+    if (!rows[0]) return res.status(404).json({ error: 'Theme not found.' });
+    let cfg = null; try { cfg = JSON.parse(String(rows[0].config_json)); } catch (e) {}
+    res.json({ success: true, data: { id, name: String(rows[0].name), kind: String(rows[0].kind), createdAt: num(rows[0].created_at) || 0, updatedAt: num(rows[0].updated_at) || 0, config: cfg ? normalizeStoredTheme(cfg) : null } });
+  } catch (e) { res.status(500).json({ error: e.message || 'Theme entry unavailable.' }); }
+});
+// Save the current (active) look as a NEW named theme. Never overwrites an
+// existing entry — duplicate names are auto-suffixed.
+app.post('/api/admin/brand-theme/library/save-as', requireMainAdmin, async (req, res) => {
+  try {
+    await ensureThemeLibraryTable();
+    const requested = String(req.body?.name || '').trim().slice(0, 60);
+    if (requested.length < 2) return res.status(400).json({ error: 'Theme name must be at least 2 characters.' });
+    let stored = await readActiveThemeStored();
+    if (!stored) { const r = resolveBrandTheme(null); stored = { preset: r.preset, animations: r.animations, colors: r.colors }; }
+    stored = normalizeStoredTheme(stored);
+    // Optional: snapshot a previewed preset/colors instead of the active row.
+    if (req.body?.preset !== undefined) {
+      const p = brandPresetById(String(req.body.preset));
+      if (!p) return res.status(400).json({ error: 'Unknown theme preset.' });
+      stored = normalizeStoredTheme({ preset: p.id, animations: stored.animations, colors: Object.assign({}, stored.colors, p.colors) });
+    }
+    const name = await uniqueThemeName(requested)(requested);
+    const now = Date.now();
+    const adminUid = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
+    const [ins] = await pool.query('INSERT INTO theme_library (name, kind, config_json, created_at, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?)',
+      [name, 'saved', JSON.stringify(stored), now, now, adminUid]);
+    await logAdminAction({ adminUid, action: 'theme_saved_as', targetUid: adminUid, referenceId: 'theme_library', amount: 0, metadata: { libraryId: ins.insertId, name } });
+    res.json({ success: true, data: Object.assign({ saved: { id: ins.insertId, name } }, await themeLibraryView()) });
+  } catch (e) { res.status(500).json({ error: e.message || 'Save theme failed.' }); }
+});
+// Apply a saved theme: the CURRENT active config is archived first, so
+// switching themes can never destroy the previous one.
+app.post('/api/admin/brand-theme/library/apply', requireMainAdmin, async (req, res) => {
+  try {
+    await ensureThemeLibraryTable();
+    const id = Number(req.body?.id);
+    if (!Number.isInteger(id)) return res.status(400).json({ error: 'id is required.' });
+    const [rows] = await pool.query('SELECT id, name, config_json FROM theme_library WHERE id=?', [id]);
+    if (!rows[0]) return res.status(404).json({ error: 'Theme not found.' });
+    const adminUid = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
+    await archiveActiveTheme('auto-before-apply ' + String(rows[0].name).slice(0, 40), adminUid);
+    await ensureBrandThemeTable();
+    await pool.query('INSERT INTO brand_theme (id, config_json, updated_at, updated_by) VALUES (1,?,?,?) ON DUPLICATE KEY UPDATE config_json=VALUES(config_json), updated_at=VALUES(updated_at), updated_by=VALUES(updated_by)',
+      [String(rows[0].config_json), Date.now(), adminUid]);
+    await logAdminAction({ adminUid, action: 'theme_applied', targetUid: adminUid, referenceId: 'theme_library', amount: 0, metadata: { libraryId: id, name: String(rows[0].name) } });
+    const out = await loadBrandTheme();
+    res.json({ success: true, data: Object.assign(brandThemeView(out.config, out.updatedAt), { library: await themeLibraryView() }) });
+  } catch (e) { res.status(500).json({ error: e.message || 'Apply theme failed.' }); }
+});
+// Update a saved theme with the CURRENT active config. The entry's previous
+// version is archived first — updating never loses the old look.
+app.post('/api/admin/brand-theme/library/update', requireMainAdmin, async (req, res) => {
+  try {
+    await ensureThemeLibraryTable();
+    const id = Number(req.body?.id);
+    if (!Number.isInteger(id)) return res.status(400).json({ error: 'id is required.' });
+    const [rows] = await pool.query('SELECT id, name, config_json FROM theme_library WHERE id=?', [id]);
+    if (!rows[0]) return res.status(404).json({ error: 'Theme not found.' });
+    const stored = await readActiveThemeStored();
+    if (!stored) return res.status(400).json({ error: 'No active theme configuration to save into this entry.' });
+    const adminUid = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
+    await archiveActiveTheme('pre-update ' + String(rows[0].name).slice(0, 50), adminUid, normalizeStoredTheme((() => { try { return JSON.parse(String(rows[0].config_json)); } catch (e) { return null; } })() || stored));
+    await pool.query('UPDATE theme_library SET config_json=?, updated_at=?, updated_by=? WHERE id=?',
+      [JSON.stringify(normalizeStoredTheme(stored)), Date.now(), adminUid, id]);
+    await logAdminAction({ adminUid, action: 'theme_updated', targetUid: adminUid, referenceId: 'theme_library', amount: 0, metadata: { libraryId: id, name: String(rows[0].name) } });
+    res.json({ success: true, data: await themeLibraryView() });
+  } catch (e) { res.status(500).json({ error: e.message || 'Update theme failed.' }); }
+});
+// Duplicate a theme before editing it (explicit requirement).
+app.post('/api/admin/brand-theme/library/duplicate', requireMainAdmin, async (req, res) => {
+  try {
+    await ensureThemeLibraryTable();
+    const id = Number(req.body?.id);
+    if (!Number.isInteger(id)) return res.status(400).json({ error: 'id is required.' });
+    const [rows] = await pool.query('SELECT id, name, kind, config_json FROM theme_library WHERE id=?', [id]);
+    if (!rows[0]) return res.status(404).json({ error: 'Theme not found.' });
+    const desired = String(req.body?.name || '').trim() || ('Copy of ' + String(rows[0].name));
+    const name = await uniqueThemeName('Copy')(desired);
+    const adminUid = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
+    const now = Date.now();
+    const [ins] = await pool.query('INSERT INTO theme_library (name, kind, config_json, created_at, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?)',
+      [name, String(rows[0].kind) === 'snapshot' ? 'saved' : String(rows[0].kind), String(rows[0].config_json), now, now, adminUid]);
+    await logAdminAction({ adminUid, action: 'theme_duplicated', targetUid: adminUid, referenceId: 'theme_library', amount: 0, metadata: { from: id, libraryId: ins.insertId, name } });
+    res.json({ success: true, data: Object.assign({ duplicated: { id: ins.insertId, name } }, await themeLibraryView()) });
+  } catch (e) { res.status(500).json({ error: e.message || 'Duplicate theme failed.' }); }
+});
+// Delete requires an explicit confirm token and refuses to remove the LAST
+// saved copy of any theme (never destroy the only recoverable version).
+app.post('/api/admin/brand-theme/library/delete', requireMainAdmin, async (req, res) => {
+  try {
+    await ensureThemeLibraryTable();
+    const id = Number(req.body?.id);
+    if (!Number.isInteger(id)) return res.status(400).json({ error: 'id is required.' });
+    if (req.body?.confirm !== 'DELETE') return res.status(400).json({ error: 'Confirmation required: send confirm="DELETE".' });
+    const [rows] = await pool.query('SELECT id, name FROM theme_library WHERE id=?', [id]);
+    if (!rows[0]) return res.status(404).json({ error: 'Theme not found.' });
+    const [[total]] = await pool.query('SELECT COUNT(*) c FROM theme_library');
+    if (Number(total.c) <= 1) return res.status(400).json({ error: 'Refusing to delete: this is the only remaining saved theme copy.' });
+    await pool.query('DELETE FROM theme_library WHERE id=?', [id]);
+    const adminUid = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
+    await logAdminAction({ adminUid, action: 'theme_deleted', targetUid: adminUid, referenceId: 'theme_library', amount: 0, metadata: { libraryId: id, name: String(rows[0].name) } });
+    res.json({ success: true, data: await themeLibraryView() });
+  } catch (e) { res.status(500).json({ error: e.message || 'Delete theme failed.' }); }
+});
+
 app.post('/api/admin/brand-theme/save', requireMainAdmin, async (req, res) => {
   try {
     await ensureBrandThemeTable();
@@ -7416,6 +7700,9 @@ app.post('/api/admin/brand-theme/save', requireMainAdmin, async (req, res) => {
     const stored = { preset: merged.preset, animations: merged.animations, colors: {} };
     for (const k of BRAND_COLOR_KEYS) if (BRAND_HEX6.test(String(merged[k] || ''))) stored.colors[k] = String(merged[k]).toLowerCase();
     const adminUid = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
+    // FIX C: archive the previous active config before overwriting it, so a
+    // save can always be rolled back to a recoverable snapshot.
+    await archiveActiveTheme('pre-update', adminUid);
     await pool.query('INSERT INTO brand_theme (id, config_json, updated_at, updated_by) VALUES (1,?,?,?) ON DUPLICATE KEY UPDATE config_json=VALUES(config_json), updated_at=VALUES(updated_at), updated_by=VALUES(updated_by)',
       [JSON.stringify(stored), Date.now(), adminUid]);
     await logAdminAction({ adminUid, action: 'brand_theme_updated', targetUid: adminUid, referenceId: 'brand_theme', amount: 0, metadata: { updated: changed } });
@@ -7428,8 +7715,10 @@ app.post('/api/admin/brand-theme/save', requireMainAdmin, async (req, res) => {
 app.post('/api/admin/brand-theme/reset', requireMainAdmin, async (req, res) => {
   try {
     await ensureBrandThemeTable();
-    await pool.query('DELETE FROM brand_theme WHERE id=1');
     const adminUid = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
+    // FIX C: archive the active config before the reset deletes it.
+    await archiveActiveTheme('pre-reset', adminUid);
+    await pool.query('DELETE FROM brand_theme WHERE id=1');
     await logAdminAction({ adminUid, action: 'brand_theme_reset', targetUid: adminUid, referenceId: 'brand_theme', amount: 0, metadata: {} });
     const out = await loadBrandTheme();
     res.json({ success: true, data: brandThemeView(out.config, out.updatedAt) });

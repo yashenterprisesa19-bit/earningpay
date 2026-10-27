@@ -1209,6 +1209,21 @@
                      animation controls). System Controls below keep their own
                      unrelated settings (toggles, RuPayX gateway, backups). -->
                 <div class="glass-card rounded-2xl border border-amber-500/20 p-5 shadow-2xl">
+                    <!-- FIX E: server-enforced LIVE/DEMO payment mode (Main Admin) -->
+                    <div class="p-4 rounded-xl bg-gray-900/60 border border-amber-500/40">
+                        <div class="flex flex-wrap items-center justify-between gap-3">
+                            <div class="min-w-[240px]">
+                                <div class="text-white font-bold text-sm">PAYMENT MODE</div>
+                                <div class="text-gray-500 text-[11px] mt-0.5">LIVE = real RuPayX gateway charges, verified server-side. DEMO = sandbox checkout, no real money moves. The mode is enforced on the backend and every switch is written to the admin audit log.</div>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <span id="sc-mode-pill" class="px-3 py-1.5 rounded-full text-[11px] font-black border border-gray-600 text-gray-300">…</span>
+                                <button type="button" onclick="epSetPaymentMode('demo')" id="sc-mode-demo" class="px-3 py-2 rounded-lg text-[11px] font-bold border border-amber-500/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20">Switch to DEMO</button>
+                                <button type="button" onclick="epSetPaymentMode('live')" id="sc-mode-live" class="px-3 py-2 rounded-lg text-[11px] font-bold border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20">Switch to LIVE</button>
+                            </div>
+                        </div>
+                        <div id="sc-mode-note" class="text-[11px] text-gray-500 mt-2"></div>
+                    </div>
                     <div id="sc-toggles" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
                 </div>
                 <div class="glass-card rounded-2xl border border-amber-500/20 p-5 shadow-2xl">
@@ -1258,8 +1273,25 @@
                         <span id="ts-compare-count" class="text-[11px] text-gray-500">Compare: 0/3</span>
                         <button type="button" onclick="epStudioCompareOpen()" id="ts-compare-btn" class="px-4 py-2 bg-gray-800 hover:bg-gray-700 text-gray-200 rounded-xl text-xs font-bold disabled:opacity-40" disabled>Compare Selected</button>
                     </div>
-                </div>
-                <div id="ts-status" class="text-[11px] text-gray-500"></div>
+                </div>                    <div id="ts-status" class="text-[11px] text-gray-500"></div>
+
+                    <!-- FIX C: permanent theme library — save / apply / restore /
+                         duplicate / preview. Saved themes are independent entries;
+                         applying one auto-snapshots the previous active look. -->
+                    <div class="glass-card rounded-2xl border border-amber-500/20 p-4 shadow-2xl mt-4" id="ts-library-card">
+                        <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+                            <div class="min-w-[260px]">
+                                <b class="text-sm text-white">Theme Library</b>
+                                <div class="text-[11px] text-gray-500">Every saved theme is its own recoverable entry — applying a theme snapshots the previous one first, previews never touch the active theme, and no action can silently overwrite another saved theme.</div>
+                            </div>
+                            <div class="flex gap-2">
+                                <button type="button" onclick="epTsSaveCurrentAs()" class="px-3 py-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-[11px] font-bold">Save current as theme…</button>
+                                <button type="button" onclick="epTsLoadLibrary()" class="px-3 py-2 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 text-[11px] font-bold">Refresh</button>
+                            </div>
+                        </div>
+                        <div id="ts-active-theme" class="text-[11px] text-emerald-300 mb-2"></div>
+                        <div id="ts-library-list" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3"><div class="text-[11px] text-gray-500">Loading library…</div></div>
+                    </div>
 
                 <div class="flex flex-col md:flex-row items-stretch md:items-center gap-3">
                     <input id="ts-search" type="search" placeholder="Search 100+ themes by name or style…" oninput="epTsFilter()" class="flex-1 px-4 py-2.5 bg-gray-900 border border-gray-800 rounded-xl text-white text-xs focus:outline-none focus:border-amber-500">
@@ -3265,6 +3297,68 @@
             if (el) el.innerHTML = rx
                 ? `<span class="text-amber-400 font-bold">Status: ${esc2(String(rcfg.status || 'blocked').toUpperCase())}</span> — ${esc2(rcfg.reason || 'No reason recorded.')} Live pay-in/pay-out sirf official documentation + credentials verify hone ke baad enable hoga.`
                 : 'Row missing — server boot par seed hota hai.';            window.epLoadRupayxSettings();
+            window.epLoadPaymentMode && window.epLoadPaymentMode();
+        };
+
+        // ---------------------------------------------------------------------
+        // FIX E — PAYMENT MODE (LIVE / DEMO). The switch itself is enforced by
+        // the server (/api/admin/payment-mode); this UI only reports the
+        // server's mode, requires a Main-Admin confirmation, and never holds
+        // authoritative state of its own.
+        window.epLoadPaymentMode = async function () {
+            try {
+                // The mode travels with the SAME /api/admin/all-data payload the
+                // System Controls tab already loads (the payment_options row
+                // `payment_mode`) — no dedicated request is issued, so opening a
+                // tab or switching language never fires an extra payment call.
+                let row = (epSystemOptions || []).find(o => String(o.method) === 'payment_mode');
+                if (!row) {
+                    const payload = await epFetch('/api/admin/all-data', { cache: 'no-store' });
+                    epSystemOptions = (payload && payload.data && payload.data.payment_options) || epSystemOptions;
+                    row = (epSystemOptions || []).find(o => String(o.method) === 'payment_mode');
+                }
+                let cfg = {};
+                try { cfg = row && row.config_json ? JSON.parse(row.config_json) : {}; } catch (e) { cfg = {}; }
+                const mode = String(cfg.mode || 'demo').toLowerCase() === 'live' ? 'live' : 'demo';
+                const pill = document.getElementById('sc-mode-pill');
+                if (pill) {
+                    pill.textContent = mode === 'live' ? '● LIVE PAYMENT MODE' : '● DEMO PAYMENT MODE';
+                    pill.className = 'px-3 py-1.5 rounded-full text-[11px] font-black border ' + (mode === 'live'
+                        ? 'text-emerald-300 border-emerald-500/40 bg-emerald-500/10'
+                        : 'text-amber-300 border-amber-500/40 bg-amber-500/10');
+                }
+                const note = document.getElementById('sc-mode-note');
+                if (note) note.textContent = mode === 'live'
+                    ? 'Active: real RuPayX gateway. Status verified server-side only; the demo checkout is refused for normal users.'
+                    : 'Active: sandbox. No real gateway charges — pay-ins/payouts are refused server-side and the checkout is clearly marked DEMO.';
+                const bD = document.getElementById('sc-mode-demo'), bL = document.getElementById('sc-mode-live');
+                if (bD) bD.style.opacity = mode === 'demo' ? '0.45' : '1';
+                if (bL) bL.style.opacity = mode === 'live' ? '0.45' : '1';
+            } catch (e) { /* status pill is best-effort */ }
+        };
+        window.epSetPaymentMode = async function (mode) {
+            if (typeof window.epIsMainAdmin === 'function' && !window.epIsMainAdmin()) {
+                alert('Yeh action sirf Main Admin ke li hai. (Main Admin only.)');
+                return;
+            }
+            const target = mode === 'live' ? 'LIVE' : 'DEMO';
+            const msg = mode === 'live'
+                ? 'Switch to LIVE Payment Mode?\n\nReal RuPayX gateway charges become available to users, and the demo checkout will be refused server-side. The switch is written to the admin audit log.'
+                : 'Switch to DEMO Payment Mode?\n\nAll real gateway pay-ins/payouts will be refused server-side; users get the clearly-marked demo checkout instead. The switch is written to the admin audit log.';
+            if (!(await epConfirm(msg))) return;
+            try {
+                const d = await epFetch('/api/admin/payment-mode', { method: 'POST', body: JSON.stringify({ mode, confirm: 'CONFIRM' }) });
+                const warn = d && d.data && d.data.warning;
+                // Refresh the cached all-data row so the pill shows the new mode
+                // without waiting for the next full panel reload.
+                const newMode = d && d.data && d.data.mode;
+                const cached = (epSystemOptions || []).find(o => String(o.method) === 'payment_mode');
+                if (cached && newMode) cached.config_json = JSON.stringify({ mode: newMode });
+                await window.epLoadPaymentMode();
+                alert('Payment mode is now ' + target + '.' + (warn ? '\n\nWarning: ' + warn : ''));
+            } catch (e) {
+                alert('Payment mode change failed: ' + ((e && e.message) || e));
+            }
         };
 
         // ---------------------------------------------------------------------
@@ -3677,9 +3771,123 @@
                 const btn = document.getElementById('ts-compare-btn');
                 if (btn) btn.disabled = window.__epStudio.compare.length < 2;
                 if (st) st.textContent = '✓ ' + ((t.presets || []).length) + ' complete themes loaded' + (t.updatedAt ? ' · last saved ' + new Date(t.updatedAt).toLocaleString() : ' · official defaults active') + '.';
+                // FIX C: keep the permanent Theme Library in sync with the studio.
+                window.epTsLoadLibrary && window.epTsLoadLibrary();
             } catch (e) {
                 if (st) st.textContent = 'Theme Studio load failed: ' + ((e && e.message) || e);
             }
+        };
+
+        // ---------------------------------------------------------------------
+        // FIX C — PERMANENT THEME LIBRARY (save / apply / restore / duplicate /
+        // preview / update / delete). Every mutation goes through the server's
+        // theme_library API, which archives the previous active config before
+        // any overwrite and refuses to delete the last remaining copy. Preview
+        // is client-side only and NEVER writes to the database.
+        window.__epTsLib = { entries: [] };
+        window.epTsLoadLibrary = async function () {
+            const list = document.getElementById('ts-library-list');
+            try {
+                const d = await epFetch('/api/admin/brand-theme/library');
+                const data = (d && d.data) || {};
+                const entries = Array.isArray(data.entries) ? data.entries : [];
+                window.__epTsLib.entries = entries;
+                // Refresh also cancels any client-side preview: re-apply the
+                // server's ACTIVE theme so the panel shows the truth again.
+                if (data.active) window.epApplyBrandTheme(Object.assign({}, data.active.colors || {}, { preset: data.active.preset, animations: data.active.animations }));
+                const activeEntry = entries.find(e => e.isActive && e.kind === 'saved');
+                const act = document.getElementById('ts-active-theme');
+                if (act) act.textContent = activeEntry
+                    ? 'Active theme: ' + activeEntry.name
+                    : 'Active theme: unsaved custom / official default — use "Save current as theme…" to make it restorable.';
+                if (!list) return;
+                list.innerHTML = entries.length ? entries.map(e => `
+                    <div class="p-3 rounded-xl border ${e.isActive ? 'border-emerald-500/50 bg-emerald-500/5' : 'border-gray-800 bg-gray-900/60'}">
+                        <div class="flex items-center justify-between gap-2 mb-1">
+                            <b class="text-white text-xs">${escapeHtmlValue(e.name)}</b>
+                            <span class="text-[9px] font-black uppercase ${e.kind === 'snapshot' ? 'text-cyan-300' : 'text-amber-300'}">${e.kind === 'snapshot' ? 'snapshot' : 'saved'}</span>
+                        </div>
+                        <div class="text-[10px] text-gray-500 mb-2">${escapeHtmlValue(e.preset || 'custom')}${e.primary ? ' · ' + escapeHtmlValue(e.primary) : ''} · ${new Date(e.updatedAt).toLocaleString()}${e.isActive ? ' · <span class="text-emerald-300 font-bold">ACTIVE</span>' : ''}</div>
+                        <div class="flex flex-wrap gap-1.5">
+                            <button type="button" onclick="epTsLibPreview(${e.id})" class="px-2 py-1 rounded bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-cyan-300 text-[10px] font-bold">Preview</button>
+                            <button type="button" onclick="epTsLibApply(${e.id})" class="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold">Apply / Restore</button>
+                            <button type="button" onclick="epTsLibDuplicate(${e.id})" class="px-2 py-1 rounded bg-gray-800 hover:bg-gray-700 text-gray-300 text-[10px] font-bold">Duplicate</button>
+                            <button type="button" onclick="epTsLibUpdate(${e.id})" class="px-2 py-1 rounded bg-gray-800 hover:bg-gray-700 text-gray-300 text-[10px] font-bold">Overwrite w/ current</button>
+                            <button type="button" onclick="epTsLibDelete(${e.id})" class="px-2 py-1 rounded bg-rose-900/40 hover:bg-rose-800/50 text-rose-300 text-[10px] font-bold">Delete</button>
+                        </div>
+                    </div>`).join('')
+                    : '<div class="text-[11px] text-gray-500">No saved themes yet — save the current look as a theme to make it restorable.</div>';
+            } catch (e) {
+                if (list) list.innerHTML = '<div class="text-[11px] text-rose-400">Library load failed: ' + escapeHtmlValue((e && e.message) || e) + '</div>';
+            }
+        };
+        window.epTsSaveCurrentAs = async function () {
+            if (typeof window.epIsMainAdmin === 'function' && !window.epIsMainAdmin()) { alert('Yeh action sirf Main Admin ke li hai. (Main Admin only.)'); return; }
+            const name = await epPrompt('Save the CURRENT active theme as a new named theme:', 'My Theme ' + new Date().toLocaleString());
+            if (!name) return;
+            try {
+                const d = await epFetch('/api/admin/brand-theme/library/save-as', { method: 'POST', body: JSON.stringify({ name }) });
+                await window.epTsLoadLibrary();
+                const saved = d && d.data && d.data.saved;
+                alert('Saved as "' + ((saved && saved.name) || name) + '". It stays restorable even if the active theme changes later.');
+            } catch (e) { alert('Save theme failed: ' + ((e && e.message) || e)); }
+        };
+        window.epTsLibApply = async function (id) {
+            if (typeof window.epIsMainAdmin === 'function' && !window.epIsMainAdmin()) { alert('Yeh action sirf Main Admin ke li hai. (Main Admin only.)'); return; }
+            const e0 = (window.__epTsLib.entries || []).find(x => x.id === id);
+            const name = e0 ? e0.name : 'theme';
+            if (!(await epConfirm('Apply "' + name + '" now?\n\nThe CURRENT active theme is snapshotted first, so you can switch back with one click. This saves to the database and affects the live website.'))) return;
+            try {
+                const d = await epFetch('/api/admin/brand-theme/library/apply', { method: 'POST', body: JSON.stringify({ id }) });
+                const view = (d && d.data) || {};
+                window.epApplyBrandTheme(view);
+                if (typeof window.epLoadThemeStudio === 'function') await window.epLoadThemeStudio();
+                await window.epTsLoadLibrary();
+                alert('Theme "' + name + '" applied. The previous theme is preserved as a snapshot in the library.');
+            } catch (err) { alert('Apply failed: ' + ((err && err.message) || err)); }
+        };
+        window.epTsLibPreview = async function (id) {
+            try {
+                const d = await epFetch('/api/admin/brand-theme/library/entry?id=' + encodeURIComponent(String(id)));
+                const cfg = d && d.data && d.data.config;
+                if (!cfg) { alert('This entry has no usable config.'); return; }
+                // CLIENT-ONLY preview — styles the panel in memory. Nothing is
+                // written; "Refresh" re-applies the server's active theme.
+                window.epApplyBrandTheme(Object.assign({}, cfg.colors || {}, { preset: cfg.preset, animations: cfg.animations }));
+                const stt = document.getElementById('ts-status');
+                if (stt) stt.textContent = 'Previewing "' + ((d.data && d.data.name) || 'theme') + '" — NOT applied. Use Apply / Restore to keep it, or Refresh to return to the active theme.';
+            } catch (e) { alert('Preview failed: ' + ((e && e.message) || e)); }
+        };
+        window.epTsLibUpdate = async function (id) {
+            if (typeof window.epIsMainAdmin === 'function' && !window.epIsMainAdmin()) { alert('Yeh action sirf Main Admin ke li hai. (Main Admin only.)'); return; }
+            const e0 = (window.__epTsLib.entries || []).find(x => x.id === id);
+            const name = e0 ? e0.name : 'theme';
+            if (!(await epConfirm('Overwrite "' + name + '" with the CURRENT active configuration?\n\nIts previous version is snapshotted first, so nothing is lost.'))) return;
+            try {
+                await epFetch('/api/admin/brand-theme/library/update', { method: 'POST', body: JSON.stringify({ id }) });
+                await window.epTsLoadLibrary();
+                alert('"' + name + '" updated from the current theme (previous version kept as a snapshot).');
+            } catch (e) { alert('Update failed: ' + ((e && e.message) || e)); }
+        };
+        window.epTsLibDuplicate = async function (id) {
+            if (typeof window.epIsMainAdmin === 'function' && !window.epIsMainAdmin()) { alert('Yeh action sirf Main Admin ke li hai. (Main Admin only.)'); return; }
+            try {
+                const d = await epFetch('/api/admin/brand-theme/library/duplicate', { method: 'POST', body: JSON.stringify({ id }) });
+                await window.epTsLoadLibrary();
+                const dup = d && d.data && d.data.duplicated;
+                alert('Duplicated as "' + ((dup && dup.name) || 'copy') + '" — edit the copy without touching the original.');
+            } catch (e) { alert('Duplicate failed: ' + ((e && e.message) || e)); }
+        };
+        window.epTsLibDelete = async function (id) {
+            if (typeof window.epIsMainAdmin === 'function' && !window.epIsMainAdmin()) { alert('Yeh action sirf Main Admin ke li hai. (Main Admin only.)'); return; }
+            const e0 = (window.__epTsLib.entries || []).find(x => x.id === id);
+            const name = e0 ? e0.name : 'theme';
+            if (!(await epConfirm('Delete "' + name + '" from the library?\n\nThis cannot be undone. The server refuses if it is the only remaining saved copy.'))) return;
+            try {
+                await epFetch('/api/admin/brand-theme/library/delete', { method: 'POST', body: JSON.stringify({ id, confirm: 'DELETE' }) });
+                await window.epTsLoadLibrary();
+                alert('"' + name + '" deleted.');
+            } catch (e) { alert('Delete refused/failed: ' + ((e && e.message) || e)); }
         };
         // ---- Theme search + category filter (100+ gallery) ----------------
         window.epTsRenderThemeChips = function () {
@@ -4739,7 +4947,7 @@
         function renderDepositsHistory(depositsData) {
             const body=document.getElementById('deposits-table-body'); if(!body)return; body.innerHTML='';
             if(!depositsData||!depositsData.length){body.innerHTML='<tr><td colspan="6" class="p-8 text-center text-gray-500 font-medium">No deposit transactions found in the payment records.</td></tr>';return;}
-            const depRowsHtml=[];depositsData.forEach(dep=>{const currency=String(dep.currency||dep.currency_type||'INR').toUpperCase();const amount=Number(dep.package_amount ?? dep.packageAmount ?? dep.amount ?? dep.total ?? dep.depositAmount ?? dep.deposit_amount ?? 0);const uid=dep.user_id||dep.uid||dep.userUid||'N/A';const user=(globalUsersCache||[]).find(u=>String(u.id)===String(uid)||String(u.uid||'')===String(uid)||String(getCustomUID(u))===String(uid));const name=user?getUserName(user):'Unknown User';const time=dep.processedAt??dep.processed_at??dep.timestamp??dep.createdAt??dep.created_at;const _d=(()=>{if(time==null||time==='')return null;if(time instanceof Date)return isNaN(time.getTime())?null:time;const s=String(time).trim();if(/^\d+(\.\d+)?$/.test(s)){const n=Number(s);const dd=new Date(n<1e12?n*1000:n);return isNaN(dd.getTime())?null:dd;}const dd=new Date(s);return isNaN(dd.getTime())?null:dd;})();const date=_d?_d.toLocaleString():'—';const status=String(dep.status||dep.paymentStatus||dep.payment_status||'Successful');depRowsHtml.push(`<tr class="hover:bg-gray-800/35 transition"><td class="p-4 font-mono text-xs text-amber-400 font-bold">${escapeHtmlValue(dep.id)}</td><td class="p-4"><div class="font-bold text-white">${escapeHtmlValue(name)}</div><div class="text-gray-500 font-mono text-[10px]">${escapeHtmlValue(uid)}</div></td><td class="p-4 font-bold ${currency==='USDT'?'text-cyan-400':'text-emerald-400'}">${currency==='USDT'?'$':'₹'}${amount}</td><td class="p-4 text-xs text-gray-300 uppercase font-semibold">${escapeHtmlValue(currency)}</td><td class="p-4 text-xs text-gray-300">${escapeHtmlValue(status)}</td><td class="p-4 text-xs text-gray-500">${escapeHtmlValue(date)}</td></tr>`);});body.innerHTML=depRowsHtml.join('');
+            const depRowsHtml=[];depositsData.forEach(dep=>{const currency=String(dep.currency||dep.currency_type||'INR').toUpperCase();const amount=Number(dep.package_amount ?? dep.packageAmount ?? dep.amount ?? dep.total ?? dep.depositAmount ?? dep.deposit_amount ?? 0);const uid=dep.user_id||dep.uid||dep.userUid||'N/A';const user=(globalUsersCache||[]).find(u=>String(u.id)===String(uid)||String(u.uid||'')===String(uid)||String(getCustomUID(u))===String(uid));const name=user?getUserName(user):'Unknown User';const time=dep.processedAt??dep.processed_at??dep.timestamp??dep.createdAt??dep.created_at;const _d=(()=>{if(time==null||time==='')return null;if(time instanceof Date)return isNaN(time.getTime())?null:time;const s=String(time).trim();if(/^\d+(\.\d+)?$/.test(s)){const n=Number(s);const dd=new Date(n<1e12?n*1000:n);return isNaN(dd.getTime())?null:dd;}const dd=new Date(s);return isNaN(dd.getTime())?null:dd;})();const date=_d?_d.toLocaleString():'—';const status=String(dep.status||dep.paymentStatus||dep.payment_status||'Successful');const isDemoTx=/^(PAYPAL_DEMO_|DEMO_)/i.test(String(dep.id||''))||String(dep.mode||dep.source||'').toLowerCase()==='demo';const demoBadge=isDemoTx?' <span class="px-1.5 py-0.5 rounded text-[9px] font-black bg-amber-500/15 text-amber-300 border border-amber-500/40">DEMO</span>':'';depRowsHtml.push(`<tr class="hover:bg-gray-800/35 transition"><td class="p-4 font-mono text-xs text-amber-400 font-bold">${escapeHtmlValue(dep.id)}</td><td class="p-4"><div class="font-bold text-white">${escapeHtmlValue(name)}</div><div class="text-gray-500 font-mono text-[10px]">${escapeHtmlValue(uid)}</div></td><td class="p-4 font-bold ${currency==='USDT'?'text-cyan-400':'text-emerald-400'}">${currency==='USDT'?'$':'₹'}${amount}</td><td class="p-4 text-xs text-gray-300 uppercase font-semibold">${escapeHtmlValue(currency)}</td><td class="p-4 text-xs text-gray-300">${escapeHtmlValue(status)}${demoBadge}</td><td class="p-4 text-xs text-gray-500">${escapeHtmlValue(date)}</td></tr>`);});body.innerHTML=depRowsHtml.join('');
         }
 
 
@@ -7343,7 +7551,7 @@
                     : 'bg-amber-500/15 text-amber-300';
                 return '<tr class="border-b border-gray-800/60 hover:bg-gray-800/30">' +
                     '<td class="py-3 px-3 text-gray-300 font-mono text-xs">' + escapeHtmlValue(String(s.id ?? '')) + '</td>' +
-                    '<td class="py-3 px-3 text-gray-300 font-mono text-xs">' + escapeHtmlValue(String(s.payment_id ?? '')) + '</td>' +
+                    '<td class="py-3 px-3 text-gray-300 font-mono text-xs">' + escapeHtmlValue(String(s.payment_id ?? '')) + (/^(PAYPAL_DEMO_|DEMO_)/i.test(String(s.payment_id ?? '')) ? ' <span class="px-1.5 py-0.5 rounded text-[9px] font-black bg-amber-500/15 text-amber-300 border border-amber-500/40">DEMO</span>' : '') + '</td>' +
                     '<td class="py-3 px-3 text-cyan-300 font-mono text-xs">' + escapeHtmlValue(String(s.buyer_uid ?? '')) + '</td>' +
                     '<td class="py-3 px-3 text-right text-white font-semibold">' + sym + epNum(s.package_amount) + '</td>' +
                     '<td class="py-3 px-3"><span class="px-2 py-0.5 rounded-lg text-[10px] font-bold ' + (cur === 'USDT' ? 'bg-cyan-500/15 text-cyan-300' : 'bg-blue-500/15 text-blue-300') + '">' + cur + '</span></td>' +

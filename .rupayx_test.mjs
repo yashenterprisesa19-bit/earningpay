@@ -160,6 +160,17 @@ r = await j('GET', '/api/admin/rupayx/connectivity', null, TOK);
 check(r.status === 503, 'connectivity probe while disabled -> 503 blocked (no gateway call)', r.status);
 await j('POST', '/api/admin/rupayx/settings', { liveEnabled: true }, TOK);
 
+// FIX E: the platform now has a server-wide LIVE/DEMO payment-mode master
+// switch that defaults to DEMO. While DEMO is active it must block the
+// gateway even when the token + live switch are fully configured…
+r = await j('POST', '/api/rupayx/create-order', { amount: 100, packageName: 'Starter Pack' }, SUP.token);
+check(r.status === 503 && /Demo Payment Mode/i.test(r.d.error || ''),
+  'payment-mode: DEMO mode blocks the configured live gateway (server-enforced)', r.d);
+r = await j('POST', '/api/admin/payment-mode', { mode: 'live' }, TOK);
+check(r.status === 400 && /Confirmation required/i.test(r.d.error || ''), 'payment-mode: switch without confirm token -> 400', r.d);
+r = await j('POST', '/api/admin/payment-mode', { mode: 'live', confirm: 'CONFIRM' }, TOK);
+check(r.status === 200 && r.d.data && r.d.data.mode === 'live', 'payment-mode: main admin switches to LIVE for the gateway contract tests', r.d);
+
 // ===========================================================================
 // 3. CREATE-ORDER — validation + real adapter call to the mock
 // ===========================================================================
@@ -198,6 +209,10 @@ check(String(ob.order_id) === String(orderId) && String(ob.order_id).startsWith(
   'docs: order_id = RUPAYX_ + timestamp, same value returned to client', ob.order_id);
 check(String(ob.customer_mobile) === '9812345678', 'docs: customer_mobile = 10-digit mobile with 91 prefix stripped (live gateway contract)', { sent: ob.customer_mobile, stored: BUY.phone });
 check(String(ob.redirect_url).endsWith('/Product.html'), 'docs: redirect_url targets the trusted Product.html return page', ob.redirect_url);
+// FIX A: the EXACT requested INR figure reaches the gateway — never a
+// discounted/paise-shifted/derived value.
+check(Number(ob.amount) === 100, 'FIX A: ₹100 order sends EXACTLY 100 to the gateway (amount preserved)', { sent: ob.amount, requested: 100 });
+check(Number(r.d.data.amount) === 100 && Number(r.d.data.requestedAmount) === 100, 'FIX A: client response echoes the exact ₹100 amount', { amount: r.d.data.amount, requestedAmount: r.d.data.requestedAmount });
 // An unusable stored number must be OMITTED, never sent raw (the live
 // gateway rejects it with an HTML login page instead of a JSON error).
 const RAW = await registerUser('RAW');
@@ -269,6 +284,7 @@ check(r.status === 403, "order-status: another user's order -> 403", r.status);
 r = await j('POST', '/api/rupayx/create-order', { amount: 200, packageName: 'Basic' }, BUY.token);
 const failId = r.d.data && r.d.data.orderId;
 check(r.status === 200 && !!failId, 'second order created (amount200)', r.d.data);
+check(Number((mockState.lastOrderBody || {}).amount) === 200, 'FIX A: ₹200 order sends EXACTLY 200 to the gateway (amount preserved)', mockState.lastOrderBody && mockState.lastOrderBody.amount);
 await setMock('FAILED');
 r = await j('GET', `/api/rupayx/order-status?order_id=${failId}`, null, BUY.token);
 check(r.status === 200 && r.d.data.settled === false && r.d.data.gatewayStatus === 'FAILED', 'failed payment: not settled', r.d.data);
@@ -280,6 +296,48 @@ r = await j('GET', '/api/admin/registration-deposit-report?range=today', null, T
 const rowF = ((r.d.data || {}).rows || []).find(x => x.uid === BUY.uid);
 check(!!rowF && rowF.depositCount === 1, 'failed payment NOT counted in report', rowF);
 await setMock('SUCCESS');
+
+// ===========================================================================
+// 6b. FIX B — USD $10 / $20 FLOWS THROUGH THE REAL GATEWAY CONTRACT
+// RuPayX charges INR only, so a USD pack becomes a REAL INR order for
+// amount × USDT_TO_INR while the payment row, wallet credit, commission and
+// history keep the original USD/USDT amount (existing business rules).
+// ===========================================================================
+const USD10 = await registerUser('U10');
+r = await j('POST', '/api/rupayx/create-order', { amount: 10, packageType: 'USDT', packageName: 'USDT Starter' }, USD10.token);
+const usd10Id = r.d.data && r.d.data.orderId;
+check(r.status === 200 && !!usd10Id && r.d.data.currency === 'USDT', 'FIX B: $10 order created through the gateway contract', r.d.data);
+check(Number(r.d.data.requestedAmount) === 10, 'FIX B: $10 pack keeps its requested value', r.d.data && r.d.data.requestedAmount);
+check(Number(r.d.data.amount) === 1000, 'FIX B: $10 pack -> real INR order of 1000 (10 × USDT_TO_INR)', r.d.data && r.d.data.amount);
+check(Number((mockState.lastOrderBody || {}).amount) === 1000, 'FIX B: gateway body carries the converted INR amount 1000', mockState.lastOrderBody && mockState.lastOrderBody.amount);
+const usd10Row = await one('SELECT * FROM payments WHERE payment_id=?', [usd10Id]);
+check(!!usd10Row && String(usd10Row.currency) === 'USDT' && Number(usd10Row.package_amount) === 10,
+  'FIX B: payment row records the ORIGINAL $10 value in USDT', usd10Row && { currency: usd10Row.currency, amount: Number(usd10Row.package_amount) });
+const u10Bal0 = await one('SELECT `totaldeposit`, `balance` FROM users WHERE uid=?', [USD10.uid]);
+r = await j('GET', `/api/rupayx/order-status?order_id=${usd10Id}`, null, USD10.token);
+check(r.status === 200 && r.d.data.settled === true && r.d.data.gatewayStatus === 'SUCCESS', 'FIX B: $10 order settles after a genuine SUCCESS poll', r.d.data);
+const u10Bal1 = await one('SELECT `totaldeposit`, `balance`, activation_package, activation_currency FROM users WHERE uid=?', [USD10.uid]);
+check(Number(u10Bal1.totaldeposit) === Number(u10Bal0.totaldeposit) + 1000, 'FIX B: $10 settlement credits the documented INR value (1000)', { was: u10Bal0.totaldeposit, now: u10Bal1.totaldeposit });
+check(String(u10Bal1.activation_currency) === 'USDT' && Number(u10Bal1.activation_package) === 10,
+  'FIX B: activation records the $10 USDT package per existing rules', { c: u10Bal1.activation_currency, p: u10Bal1.activation_package });
+
+const USD20 = await registerUser('U20');
+r = await j('POST', '/api/rupayx/create-order', { amount: 20, packageType: 'USD', packageName: 'USD Pro' }, USD20.token);
+const usd20Id = r.d.data && r.d.data.orderId;
+check(r.status === 200 && !!usd20Id && r.d.data.currency === 'USDT', 'FIX B: $20 order created (USD alias maps to USDT pack)', r.d.data);
+check(Number(r.d.data.amount) === 2000 && Number((mockState.lastOrderBody || {}).amount) === 2000,
+  'FIX B: $20 pack -> real INR order of 2000', { resp: r.d.data && r.d.data.amount, sent: mockState.lastOrderBody && mockState.lastOrderBody.amount });
+const u20Bal0 = await one('SELECT `totaldeposit` FROM users WHERE uid=?', [USD20.uid]);
+r = await j('GET', `/api/rupayx/order-status?order_id=${usd20Id}`, null, USD20.token);
+check(r.status === 200 && r.d.data.settled === true, 'FIX B: $20 order settles after a genuine SUCCESS poll', r.d.data);
+const u20Bal1 = await one('SELECT `totaldeposit`, activation_package FROM users WHERE uid=?', [USD20.uid]);
+check(Number(u20Bal1.totaldeposit) === Number(u20Bal0.totaldeposit) + 2000 && Number(u20Bal1.activation_package) === 20,
+  'FIX B: $20 settlement credits 2000 INR and activates the $20 package', { was: u20Bal0.totaldeposit, now: u20Bal1.totaldeposit });
+// Invalid USD amounts are rejected by the same package rules as before.
+r = await j('POST', '/api/rupayx/create-order', { amount: 15, packageType: 'USDT', packageName: 'Bad' }, USD20.token);
+check(r.status === 400 && /Unsupported package amount/i.test(r.d.error || ''), 'FIX B: invalid USD amount ($15) rejected -> 400', r.d);
+r = await j('POST', '/api/rupayx/create-order', { amount: 0, packageType: 'USDT' }, USD20.token);
+check(r.status === 400, 'FIX B: non-positive amount rejected -> 400', r.status);
 
 // ===========================================================================
 // 7. PAYOUT ADAPTER — validation, success, audit without credentials
@@ -360,8 +418,11 @@ const rxCard = w.document.getElementById('sc-rupayx')?.innerHTML || '';
 check(rxCard.includes('BLOCKED') || rxCard.includes('blocked'), 'UI: RuPayX status card still renders', rxCard.slice(0, 160));
 env.dom.window.close();
 
-// leave the shared test DB in the safe default (live OFF)
+// leave the shared test DB in the safe default (live OFF, DEMO mode)
 await j('POST', '/api/admin/rupayx/settings', { liveEnabled: false }, TOK);
+await j('POST', '/api/admin/payment-mode', { mode: 'demo', confirm: 'CONFIRM' }, TOK);
+const modeLeft = await j('GET', '/api/payment-mode');
+check(modeLeft.status === 200 && modeLeft.d.data && modeLeft.d.data.mode === 'demo', 'cleanup: test DB left in DEMO payment mode', modeLeft.d);
 
 console.log(`\nRESULT: ${pass} passed, ${fail} failed`);
 mock.close();

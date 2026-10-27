@@ -635,7 +635,8 @@ function renderPaymentRows(rows){
     const color=(st==='settled'||st==='success'||st==='completed'||st==='approved'||st==='paid')?'#34d399':((st==='pending'||st==='processing')?'#f5c542':'#f87171');
     const id=p.payment_id||p.transaction_id||'';
     const date=formatPaymentDate(p.created_at||p.settled_at);
-    return `<div class="history-item"><div><strong>${paymentPackageLabel(p)} — ${amt} ${cur}</strong><p style="font-size:10px;color:#aaa">${date}${id?' • '+id:''}</p></div><div class="history-status" style="color:${color}">${status}</div></div>`;
+    const demoBadge=/^(PAYPAL_DEMO_|DEMO_)/i.test(String(id))?' <span style="font-size:9px;background:#3b2f0b;color:#f5c542;border:1px solid rgba(245,197,66,.4);border-radius:4px;padding:1px 5px;vertical-align:middle;">DEMO</span>':'';
+    return `<div class="history-item"><div><strong>${paymentPackageLabel(p)} — ${amt} ${cur}</strong>${demoBadge}<p style="font-size:10px;color:#aaa">${date}${id?' • '+id:''}</p></div><div class="history-status" style="color:${color}">${status}</div></div>`;
   }).join(''):'<p style="font-size:12px;text-align:center;color:#888;padding:15px">No payment history found.</p>';
 }
 function renderPaymentHistory(){

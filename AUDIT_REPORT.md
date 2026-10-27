@@ -335,3 +335,126 @@ returned the REAL gateway status `PENDING` with `settled:false`, the payments ro
 crediting happens only after the gateway reports SUCCESS — verified, not simulated.
 Official docs pages return 403 to bots, so the exact API contract was established by
 direct live probing (create-order + order-status JSON shapes recorded in this session).
+
+---
+
+## Session 2026-10-27 — Master system fix: gateway amounts/USD, server-enforced Payment
+## Mode, permanent Theme Library, demo-data verification, full regression battery
+
+Backups taken and integrity-verified BEFORE any further change:
+`backups/backup_pre_release_20261027_161518.sql.gz` (earningpay_local, 50 tables,
+`gzip -t` OK, sha256 sidecar verified) +
+`backups/files_snapshot_pre_release_20261027_161518.tgz` (sha256 verified).
+Prior recoverable points retained: `backup_pre_master_fix_20261024_130904.sql.gz`
+(earningpay_local, 49 tables, gzip OK) and the 2026-10-21 gateway-fix pair.
+Git was clean at `722d0c6` before this session's edits.
+
+### 1. Root cause of the ₹1 payment mismatch — VERIFIED: not an application defect
+
+- Exhaustive search of `sarver.js` and all six pages found **no code path that rewrites a
+  package amount by ₹1** (no `amount - 1`, no `0.99` multiplier, no paise/rupee unit
+  confusion, no floor/round on package amounts). Deposits carry no fee at all —
+  `payment_options.withdrawal_fee` defaults to 0% and applies only to withdrawals.
+- End-to-end amount preservation is now **locked by regression assertions**
+  (`.rupayx_test` FIX A): gateway request body `amount` == the selected figure for ₹100
+  and ₹200, `payments.package_amount` == selected figure, settlement credits exactly
+  `package_amount`, commission = amount × rate (₹50 / ₹60). All pass (105/105).
+- **Conclusion (fact):** EarningPay preserves the selected amount at every hop.
+  **(assumption, unverified):** the only remaining place a ±₹1 delta can appear is the
+  provider's hosted cashier page rendering its own fee/rounding line — not verifiable
+  here because the platform must stay in DEMO and no paid transaction was executed.
+  Mitigation: the assertions above plus explicit amount-transparency copy on
+  `Product.html` (selected = charged = credited; any cashier fee never reduces it).
+
+### 2. Root cause of the $10 / $20 failures — VERIFIED code defect, fixed
+
+- `POST /api/rupayx/create-order` validated **every** order with `packageRate('INR', amount)`,
+  which accepts only 100/200 → a $10/$20 purchase through the gateway was rejected with
+  `400 Unsupported package amount`.
+- The payments row was hardcoded `currency='INR'` even if validation had passed, and
+  `GET /api/rupayx/order-status` hardcoded `currency:'INR'` when settling — so USD packs
+  had **no correct gateway path at all** (only manual USDT transfer or the demo sandbox).
+- **Fix:** the order follows the selected package currency (`packageType`/`currency`);
+  RuPayX charges INR only, so USD packs send `amount × USDT_TO_INR` (documented
+  1 USDT = ₹100 → $10 → ₹1000, $20 → ₹2000); the row keeps `currency='USDT'` and
+  `package_amount = 10/20`; settlement reads the row's own currency. Wallet credit,
+  commission and history rules are untouched (same `settleSuccessfulPayment` service).
+  Evidence: `.rupayx_test` FIX B — $10/$20 create → real INR order body 1000/2000,
+  row stays USDT 10/20, SUCCESS poll settles, wallet +1000/+2000 INR value,
+  `activation_package` 10/20 in USDT, invalid $15 rejected 400.
+
+### 3. FIX E — server-enforced LIVE/DEMO Payment Mode (stays DEMO)
+
+New `payment_options` row `payment_mode` (default `demo`) read by EVERY gateway entry
+point through `rupayxGuard()` — pay-in, status poll, payout, wallet-balance and the
+connectivity probe all return `503` while DEMO is active, even with a saved token +
+live switch on. `GET /api/admin/payment-mode` is Main-Admin-only to change
+(`requireMainAdmin` + `confirm="CONFIRM"`), every change is written to
+`admin_action_ledger_v2` (from/to only, never a credential), demo mode is refused when
+`NODE_ENV=production`, and while LIVE is active the client-side (demo) settlement path
+`/api/callable/settleSuccessfulPayment` returns 403 — a browser/demo response can never
+credit a wallet on the live rail. `/api/payment-options` only offers the real gateway
+when mode == live and never serializes the token. UI: System Controls PAYMENT MODE card
+pill reads the mode from the already-loaded `/api/admin/all-data` payload (no extra
+request — keeps the i18n invariant "no payment endpoint during panel interactions").
+Evidence: `.payment_mode_test` 38/38 (new), `.rupayx_test` FIX E checks.
+
+### 4. FIX C — permanent Theme Library (save / apply / restore / duplicate / delete / preview)
+
+New `theme_library` table (saved entries + bounded 50-row snapshot history) layered over
+the single active `brand_theme` row. Save-as never overwrites an existing name
+(auto-suffix); apply/update/reset archive the previous active config FIRST; delete needs
+`confirm="DELETE"` and refuses to remove the last remaining copy; preview loads an entry
+config client-side and never writes. Admin Panel → Theme Studio gained the library card
+with Preview / Apply-Restore / Duplicate / Overwrite / Delete. Evidence:
+`.theme_library_test` 42/42 (new) covering independent saves, apply, exact restore,
+preview-does-not-change-active, snapshot-before-overwrite, duplicate/update/delete,
+persistence across reloads, Main-Admin-only authorization (401/403), and cleanup.
+
+### 5. FIX A — exact amount preservation (regression-locked)
+
+`create-order` now carries `gateway_amount_inr` in `extra_data`, echoes both
+`amount` (gateway figure) and `requestedAmount`, and asserts `ob.amount === requested`
+for ₹100 and ₹200 in `.rupayx_test`.
+
+### 6. Demo-data cleanup verification (authorized scope, LIVE DB `earningpay_local`)
+
+After cleanup, verified **0** rows in the authorized scope: demo-flagged payments
+(`PAYPAL_DEMO_*`/`DEMO_*`) 0, `test.local`/`example.com` users 0, `deposit_requests` 0,
+`manual_deposits` 0, `processed_payments` 0, `referral_commissions` 0, `demo_users`
+registry 0. User table holds exactly one row: `UM0001` (admin, intact).
+Payments: 5 rows, all `pending` REAL gateway orders (lg-pay.com URLs) placed by the admin
+during the 2026-10-24 live verification — **ambiguous, reported, NOT deleted** (they are
+real provider orders, not confirmed fakes; they cannot credit anything without a
+gateway SUCCESS poll and the gateway is blocked in DEMO mode anyway).
+Protected state confirmed unchanged: withdrawals **1 row (approved ₹700)**,
+audit ledger 425 rows, gateway config intact (`live_enabled=true`, token present —
+credentials untouched, never printed), Payment Mode = **demo**.
+
+### 7. Test battery (isolated `earningpay_test` @3999, LIVE DB never written)
+
+**43 suites, 2,520 checks passed, 0 failed.** Highlights: theme_studio 268 · i18n 173 ·
+master 117 · growth 101 · rupayx 105 (incl. new FIX A/B/E checks) · admin 90 ·
+manual_deposit 83 · social_links 95 · financial_lifecycle 69 · homefeed 65 ·
+theme_anim 79 · unlock_salary 78 · admin_updates 72 · commission_matrix 61 ·
+demo_reset 61 · popup 61 · phase3 61 · payment_options 51 · theme_library 42 (new) ·
+payment_mode 38 (new) · premium_spin 63 · extras 68 · netlify_admin 35 ·
+withdraw_available 35 · mirror_sync 30 · browser_e2e 30 · e2e_livemode 30 ·
+notif_support 34 · spin_plan 33 · e2e_admin_panel 65 · e2e_pages 41 · e2e_test 40 ·
+theme_config 37 · p0_security 36 · referral_repair 36 · e2e_admin_login 20 ·
+e2e_postcleanup 19 · product_pay_probe 14 · verify_running 13 · ui_counters 12 ·
+e2e_test3 24 · web_register_repro 10 · withdrawal_pending_ui 25.
+Two suites caught real defects in this session's UI code and were fixed properly (not
+weakened): `.i18n_test` (panel opened a dedicated payment-mode request → now derived
+from the existing all-data payload) and `.popup_system_test` (raw `prompt()` in the new
+Theme Library flow → converted to the themed `epPrompt`).
+Not re-run: Android APK suite (no emulator; Kotlin source reviewed only),
+`.e2e_final1/2/3`, `.e2e_test2/4`, `.e2e_country`, `.e2e_phone` (superseded by newer
+suites and untouched by these files) and the repro-only scripts.
+
+### 8. Guardrails honored
+
+Commission/referral/wallet/withdrawal logic untouched (diff reviewed line-by-line —
+changes are confined to gateway mode+currency, the theme library, demo badges and
+checkout copy). No secret in the diff or in any response/log/audit row. Nothing deployed;
+the platform remains in DEMO Payment Mode and no live charge or payout was initiated.

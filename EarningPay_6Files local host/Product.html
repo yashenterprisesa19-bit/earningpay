@@ -736,6 +736,7 @@
                     headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
                     body: JSON.stringify({
                         amount: Number(amount),
+                        packageType: type || "INR",
                         packageName,
                         redirectUrl: location.origin + "/Product.html"
                     })
@@ -860,10 +861,11 @@
                 if (type !== "USDT") {
                     // INR packages: the REAL RuPayX gateway is offered first;
                     // the demo sandbox only appears when it is actually enabled
-                    // (development/testing) — never in production.
+                    // (development/testing) — never in production. The server
+                    // only reports RuPayX enabled when LIVE mode is active.
                     const choices = [];
                     if (rxOn) choices.push({ id: "rupayx", label: "Pay with RuPayX — UPI / Netbanking / Cards", color: "#111827", text: "#ffffff" });
-                    if (demoOn) choices.push({ id: "demo", label: "Instant Checkout (Demo)", color: "#ffc439", text: "#111111" });
+                    if (demoOn) choices.push({ id: "demo", label: "Instant Checkout (DEMO — no real charge)", color: "#ffc439", text: "#111111" });
                     if (!choices.length) {
                         if (usdtOn) {
                             alert("INR online checkout is currently unavailable. Please buy the USDT package instead, or contact support.");
@@ -885,20 +887,31 @@
                     return;
                 }
 
-                if (type === "USDT" && usdtOn) {
-                    if (demoOn) {
-                        // Both enabled (independent switches) — let the user pick.
-                        const choice = await chooseCheckoutMethod(amount + " USDT", [
-                            { id: "demo", label: "Instant Checkout (Demo)", color: "#ffc439", text: "#111111" },
-                            { id: "usdt", label: "USDT Transfer (TRC20)", color: "#26a17b", text: "#ffffff" }
-                        ]);
+                if (type === "USDT") {
+                    // FIX B: USD packs can pay through the REAL gateway — the
+                    // server converts with the platform's documented rate, so
+                    // the choice shows the exact INR value the gateway charges
+                    // (never labelled as an INR pack). Manual USDT transfer and
+                    // the DEMO sandbox stay available per the admin switches.
+                    const usdtToInr = Number(payOptions.usdtToInr) || 100;
+                    const choices = [];
+                    if (rxOn) choices.push({ id: "rupayx", label: "Pay ₹" + (amount * usdtToInr) + " via RuPayX ($" + amount + " pack — INR at platform rate)", color: "#111827", text: "#ffffff" });
+                    if (usdtOn) choices.push({ id: "usdt", label: "USDT Transfer (TRC20)", color: "#26a17b", text: "#ffffff" });
+                    if (demoOn) choices.push({ id: "demo", label: "Instant Checkout (DEMO — no real charge)", color: "#ffc439", text: "#111111" });
+                    if (!choices.length) {
+                        alert("Payments are temporarily unavailable. Please try again later or contact support.");
+                        return;
+                    }
+                    if (choices.length > 1) {
+                        const choice = await chooseCheckoutMethod("$" + amount + " USDT", choices);
                         if (choice === "cancel") return;
-                        if (choice === "usdt") {
-                            await openUsdtManualCheckout(packageName, amount, type);
-                            return;
-                        }
+                        if (choice === "rupayx") { await openRuPayXCheckout(packageName, amount, type); return; }
+                        if (choice === "usdt") { await openUsdtManualCheckout(packageName, amount, type); return; }
                         // "demo" falls through to the instant checkout below.
-                    } else {
+                    } else if (choices[0].id === "rupayx") {
+                        await openRuPayXCheckout(packageName, amount, type);
+                        return;
+                    } else if (choices[0].id === "usdt") {
                         await openUsdtManualCheckout(packageName, amount, type);
                         return;
                     }
@@ -1530,6 +1543,12 @@
                 </div>
             </div>
         </div>
+
+        <p style="margin-top:18px;font-size:11px;line-height:1.6;color:#9aa0a6;text-align:center;border-top:1px solid rgba(255,255,255,.08);padding-top:12px;">
+            Amount transparency: the amount you select is the amount you pay and the amount credited to your wallet after the payment is verified.
+            The RuPayX cashier page may display a small processing fee separately — it never reduces your selected amount, and there is no hidden ₹1 deduction.
+            USD pack purchases are charged through RuPayX in INR at the platform's published rate (1 USDT = ₹100) and credited in USD.
+        </p>
 
     </div>
 

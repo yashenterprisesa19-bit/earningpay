@@ -27,7 +27,12 @@ Status values: `VERIFIED_COMPLETE` (actual test evidence recorded) · `IMPLEMENT
 | `.payment_options_test.mjs` | **51/51** | U009, U011 payment options + fees |
 | `.i18n_test.mjs` | **173/173** | U019/U043 language + persistence |
 | `.theme_anim_test.mjs` | **79/79** | U019, U020, U043 themes/animations |
+| `.payment_mode_test.mjs` | **38/38** | FIX E — default DEMO, Main-Admin+confirm switch, audit row, DEMO blocks gateway, LIVE refuses demo settlement |
+| `.theme_library_test.mjs` | **42/42** | FIX C — independent saves, apply/restore, preview no-write, snapshot-before-overwrite, auth 401/403 |
 | **Total** | **1024/1024** | 0 failures |
+
+**2026-10-27 full battery (supersedes the total above): 43 suites · 2,520 checks · 0 failures**
+(includes `.rupayx_test` at **105/105** with the new FIX A/B/E amount, USD and mode checks).
 
 Additional recorded evidence: `.e2e_withdraw_repro.mjs` (₹60-class withdrawal UI repro, exit 0),
 `.demo_cleanup.mjs` (dry-run + execute logs in `.testlogs/cleanup_*.log`), live Main Admin
@@ -430,3 +435,46 @@ commission rules strictly locked.
   e2e_test 40, e2e_test3 24, referral_repair 36, product_pay_probe 14. Baseline-before
   captured (rupayx 82, manual_deposit 83, commission_matrix 61, financial 69,
   withdrawal 25, master 117).
+
+## Session 2026-10-27 — Master system fix: amounts/USD, Payment Mode, Theme Library, cleanup verification
+
+- **Backups first (verified):** `backups/backup_pre_release_20261027_161518.sql.gz`
+  (earningpay_local, 50 tables, `gzip -t` OK + sha256 verified) and
+  `backups/files_snapshot_pre_release_20261027_161518.tgz` (sha256 verified);
+  pre-existing `backup_pre_master_fix_20261024_130904.sql.gz` (49 tables, gzip OK)
+  retained. Git clean at `722d0c6` before edits.
+- **Root cause ₹1 mismatch (fact):** no amount-rewriting code exists anywhere in
+  `sarver.js`/the six pages — exact preservation is now regression-locked
+  (`.rupayx_test` FIX A: gateway body `amount` == ₹100/₹200 requested, row == requested,
+  settlement credits exactly, commission ₹50/₹60). Provider-cashier fee line remains an
+  **unverified assumption** (DEMO mode kept; no paid transaction executed).
+- **Root cause $10/$20 failures (fact):** `create-order` validated every order with
+  `packageRate('INR', …)` (only 100/200) and hardcoded `currency='INR'` (also in
+  `order-status` settlement) → USD packs got `400 Unsupported package amount` and had no
+  gateway path. **Fixed:** currency-aware order → gateway INR figure `amount×USDT_TO_INR`
+  (1000/2000), row stays `USDT 10/20`, settlement uses the row's currency; credit/
+  commission rules unchanged. `.rupayx_test` FIX B proves $10/$20 create→settle.
+- **FIX E Payment Mode (server-enforced, stays DEMO):** `payment_options.payment_mode`
+  default `demo`; `rupayxGuard()` blocks pay-in/poll/payout/probes with 503 in DEMO;
+  switch is Main-Admin + `confirm="CONFIRM"` + audit-ledger row (no credentials), demo
+  refused in production, and LIVE mode refuses the client-side demo settlement (403) so
+  a demo callback can never credit a wallet. UI pill reads the existing all-data payload
+  (no extra request — preserves the i18n "no payment endpoint during panel use" rule).
+  New `.payment_mode_test` **38/38**.
+- **FIX C Theme Library:** new `theme_library` table (saved + 50-snapshot history);
+  save-as/apply/update/reset archive first, delete needs confirm + refuses the last copy,
+  preview never writes; Theme Studio card with Preview/Apply-Restore/Duplicate/Overwrite/
+  Delete. New `.theme_library_test` **42/42**.
+- **FIX D cleanup verification (LIVE DB):** 0 demo-flagged payments, 0 `test.local`
+  users, 0 `deposit_requests`, 0 `manual_deposits`, 0 `processed_payments`, 0
+  `referral_commissions`, 0 `demo_users`; users table = `UM0001` only. **Ambiguous,
+  reported not deleted:** 5 pending REAL gateway orders (lg-pay.com) from the 2026-10-24
+  live verification. Protected: withdrawals **1 × approved ₹700**, audit ledger 425,
+  gateway credentials untouched, Payment Mode = demo.
+- **Full battery AFTER: 43 suites / 2,520 checks / 0 failures** (admin_2-dependent
+  suites re-run after the panel edit). Two real defects this session's UI code introduced
+  were caught and fixed properly: `.i18n_test` (dedicated payment-mode request → derived
+  from all-data instead) and `.popup_system_test` (raw `prompt()` → `epPrompt`).
+- **Diff guardrail:** line-by-line review confirms no commission, referral, wallet or
+  withdrawal logic changed; no secret in the diff, responses, logs or audit rows.
+  Nothing pushed to production; DEMO mode preserved.
