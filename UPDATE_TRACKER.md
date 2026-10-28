@@ -34,6 +34,12 @@ Status values: `VERIFIED_COMPLETE` (actual test evidence recorded) · `IMPLEMENT
 **2026-10-27 full battery (supersedes the total above): 43 suites · 2,520 checks · 0 failures**
 (includes `.rupayx_test` at **105/105** with the new FIX A/B/E amount, USD and mode checks).
 
+**2026-10-28 backup-retention fix (FIX G):** `.retention_scoped_test` **12/12** (new —
+production dumps never evicted by another database's retention) · `.extras_test` **69/69**
+(retention block modernized to the per-database contract) · `.demo_reset_test` **61/61** ·
+`.post_cleanup_verify` **10/10** · `.smoke_extras` exit 0 (backup create/verify/restore) ·
+`.db_backup_verify` **5/5 twice** against the live preview — 0 failures.
+
 Additional recorded evidence: `.e2e_withdraw_repro.mjs` (₹60-class withdrawal UI repro, exit 0),
 `.demo_cleanup.mjs` (dry-run + execute logs in `.testlogs/cleanup_*.log`), live Main Admin
 `panel-login` → **200, token issued, role=main** after cleanup.

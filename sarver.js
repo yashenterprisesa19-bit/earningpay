@@ -6608,8 +6608,13 @@ async function createBackup(adminUid, source) {
   try { const opt = await paymentOption('auto_backup'); keep = Math.max(1, num(opt && opt.config && opt.config.keep) || 14); } catch (e) {}
   try {
     const cur = path.basename(gz);
+    // Retention is scoped to THIS database's own backups. The shared backups/
+    // directory also holds dumps of every other database (the isolated test DB
+    // earns ~13 dumps per regression battery); counting/evicting those pushed
+    // real production recovery points out of the keep-window and deleted them.
+    const mine = (f) => f.endsWith('.sql.gz') && f !== cur && f.startsWith(`earningpay_${DB_NAME}_`);
     const files = fs.readdirSync(BACKUP_DIR)
-      .filter(f => f.endsWith('.sql.gz') && f !== cur)
+      .filter(mine)
       .map(f => ({ f, m: (() => { try { return fs.statSync(path.join(BACKUP_DIR, f)).mtimeMs; } catch (e) { return 0; } })() }))
       .sort((a, b) => a.m - b.m)
       .map(x => x.f);

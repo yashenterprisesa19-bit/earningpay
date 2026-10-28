@@ -458,3 +458,56 @@ Commission/referral/wallet/withdrawal logic untouched (diff reviewed line-by-lin
 changes are confined to gateway mode+currency, the theme library, demo badges and
 checkout copy). No secret in the diff or in any response/log/audit row. Nothing deployed;
 the platform remains in DEMO Payment Mode and no live charge or payout was initiated.
+
+---
+
+## Session 2026-10-28 — backup-retention defect (FIX G): test dumps evicting production recovery points
+
+**Discovery.** While reconstructing before/after cleanup counts from the 2026-10-24
+pre-session dump, the file was found MISSING, along with the 2026-10-20 pre-reset and
+2026-10-21 pre-gateway-fix dumps referenced in §10. Only file snapshots (.tgz) survived.
+
+**Root cause (verified, product defect).** `createBackup()` retention kept the newest
+`keep` (14) `*.sql.gz` files **across the whole shared `backups/` directory**, which also
+holds every dump of the isolated test database. Each regression battery creates ~13 test
+dumps; as they filled the 14-file window, the oldest files — the production recovery
+dumps — were evicted first (mtime order). The 2026-10-27 `backup_pre_release_*` dump was
+then lost the same way on 2026-10-28 11:07 because the live preview process (started
+02:31, before the fix was written) still ran the old code when `.db_backup_verify` ran
+against it — proof that the fix only governs processes that load it.
+
+**Fix (minimal, `sarver.js` only — one filter):** retention now counts and evicts **only
+this database's own dumps** (`earningpay_${DB_NAME}_*.sql.gz`); dumps of any other
+database and manually-named snapshots (`backup_pre_*`) are never touched. Eviction is
+still oldest-first by mtime within the database's own pool, the just-created file stays
+exempt, and the keep-window behavior for a single database is unchanged.
+
+**Evidence:**
+- New `.retention_scoped_test.mjs` **12/12**: with production-named and test-named decoys
+  planted (production decoy deliberately made the globally-oldest file), one real backup
+  through the app endpoint leaves every production dump + `backup_pre_release_*` intact,
+  evicts only the oldest same-DB dumps, keeps this DB's count ≤ `keep`, and removes every
+  file the suite created.
+- Modernized `.extras_test.mjs` retention block (it previously *asserted* the cross-DB
+  eviction — i.e. encoded the defect): now scopes counts to same-DB dumps and asserts
+  foreign/production dumps are never evicted. **69/0** (was 66/2 after the fix landed).
+- Regressions on every suite that creates backups: `.demo_reset_test` **61/0**,
+  `.post_cleanup_verify` **10/0**, `.smoke_extras` exit 0 (create + checksum + scratch
+  restore + traversal), `.db_backup_verify` **5/0 twice** — the second run on the
+  restarted preview proves two production dumps now coexist instead of one evicting the
+  other (`keep=14`, 16 files on disk).
+- Preview restarted (`freebuff-preview restart`) so the live process loads the fix;
+  `/api/payment-mode` healthy afterwards (`{"mode":"demo"}`).
+
+**Recovery-point status (honest accounting).** Lost to the defect before the fix:
+`backup_pre_reset_20261020*`, `backup_pre_gateway_fix_20261021*`,
+`backup_pre_master_fix_20261024*`, `backup_pre_release_20261027_161518.sql.gz` —
+replaced by fresh, integrity-verified production dumps of the current state:
+`earningpay_earningpay_local_2026-10-28T11-07-20-545Z.sql.gz` and
+`...T11-11-35-515Z.sql.gz` (checksum OK, scratch-restore OK, counts
+users=1 · payments=5 · withdrawals=1 · referral_commissions=0 — matching the state
+recorded in §6 above, i.e. no business data changed
+in between; this session performed zero writes to `earningpay_local` business tables —
+only login/audit rows and backup snapshots). All three file
+snapshots (`pre_gateway_fix`, `pre_master_fix`, `pre_release`) remain intact with their
+sha256 sidecars. Restore path unchanged (scratch-DB first; no restore was performed).
