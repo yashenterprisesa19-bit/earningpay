@@ -4855,6 +4855,14 @@
                                 🔓 Unlock Principal
                             </button>
 
+                            <button
+                                onclick="epMainOnlyAdmin('openResetUserDataModal', '${safeUserId}', '${safeName}')"
+                                title="Preview and reset this user's financial data (Main Admin only)"
+                                class="mt-1.5 px-3 py-2 bg-fuchsia-600/20 hover:bg-fuchsia-600 text-fuchsia-300 hover:text-white border border-fuchsia-500/30 rounded-xl text-xs font-bold transition shadow-sm w-full"
+                            >
+                                ♻️ Reset User Data
+                            </button>
+
                         </td>
 
 
@@ -5441,6 +5449,131 @@
 
         window.closePrincipalUnlockModal = function() {
             document.getElementById('unlock-principal-modal').classList.add('hidden');
+        };
+
+        /*
+         * ============================================================
+         * MANAGE USERS → RESET USER DATA (Main Admin, server-enforced)
+         * Server: GET /api/admin/users/reset-preview (read-only preview +
+         * one-time token) then POST /api/admin/users/reset-data
+         * (confirm="RESET" + token; verified backup first; one DB
+         * transaction; gzip archive of deleted rows; audit row with
+         * before/after totals). The backend independently refuses the main
+         * admin account, the acting admin and stale/duplicate submissions.
+         * ============================================================
+         */
+        let urInFlight = false;
+        const urEsc = s => (typeof escapeHtmlValue === 'function' ? escapeHtmlValue(String(s ?? '')) : String(s ?? ''));
+        const urMoney = v => '₹' + Number(v || 0).toFixed(2);
+        function urTableRows(tables) {
+            const rows = [];
+            const push = (label, t) => {
+                if (!t) return;
+                const del = Number(t.delete || 0), ret = Number(t.retain || 0), pen = Number(t.pendingNeverDeleted || 0);
+                if (!del && !ret && !pen) return;
+                rows.push(`<tr class="border-b border-gray-800/60"><td class="p-1.5">${label}</td>` +
+                    `<td class="p-1.5 text-right ${del ? 'text-rose-400 font-bold' : 'text-gray-600'}">${del}</td>` +
+                    `<td class="p-1.5 text-right ${ret ? 'text-emerald-400' : 'text-gray-600'}">${ret}</td>` +
+                    `<td class="p-1.5 text-right ${pen ? 'text-amber-400' : 'text-gray-600'}">${pen}</td></tr>`);
+            };
+            push('Payments (orders)', tables.payments);
+            push('Processed payments', tables.processed_payments);
+            push('Settlement guard', tables.payment_settlement_guard);
+            push('Deposits', tables.deposits);
+            push('Deposit requests', tables.deposit_requests);
+            push('Manual deposits', tables.manual_deposits);
+            push('Withdrawals', tables.withdrawals);
+            push('Withdrawal requests v2', tables.withdrawal_requests_v2);
+            push('Commission (as buyer)', tables.referral_commissions_as_buyer);
+            push('Commission (as referrer)', tables.referral_commissions_as_referrer);
+            push('Agent daily stats', tables.agent_daily_stats);
+            if (!rows.length) rows.push('<tr><td colspan="4" class="p-2 text-center text-gray-500">Nothing to reset — this user is already clean.</td></tr>');
+            return rows.join('');
+        }
+        function urCompensationHtml(list) {
+            if (!list || !list.length) return '';
+            return `<div class="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg p-2"><b>Referrer adjustments:</b><br>` +
+                list.map(c => `${urEsc(c.referrerName)} (${urEsc(c.referrerUid)}) — commission ${urMoney(c.commission)} from this user's deleted test payments will be deducted (current balance ${urMoney(c.currentBalance)}).`).join('<br>') +
+                '</div>';
+        }
+        window.openResetUserDataModal = async function(userId, userName) {
+            if (urInFlight) return;
+            urInFlight = true;
+            let pv;
+            try {
+                pv = await epFetch('/api/admin/users/reset-preview?uid=' + encodeURIComponent(userId));
+            } catch (e) {
+                urInFlight = false;
+                await epAlert('Reset preview failed: ' + (e && e.message ? e.message : e));
+                return;
+            }
+            urInFlight = false;
+            const d = (pv && pv.data) || {};
+            const old = document.getElementById('reset-user-modal');
+            if (old) old.remove();
+            const overlay = document.createElement('div');
+            overlay.id = 'reset-user-modal';
+            overlay.className = 'fixed inset-0 z-[9999] flex items-center justify-center p-4';
+            overlay.innerHTML = `
+                <div class="absolute inset-0 bg-black/70" data-ur-close></div>
+                <div class="relative w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-gray-950 border border-fuchsia-500/40 rounded-2xl p-5 space-y-3 shadow-2xl">
+                    <div class="text-lg font-extrabold text-fuchsia-300">♻️ Reset User Data — Preview</div>
+                    <div class="text-sm text-gray-200">User: <b>${urEsc(d.name || userName || '')}</b> (${urEsc(d.uid || userId)})</div>
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                        <div class="p-2 rounded-lg bg-gray-900 border border-gray-800"><div class="text-gray-500">Wallet balance</div><div class="text-white font-bold">${urMoney(d.before && d.before.balance)}</div></div>
+                        <div class="p-2 rounded-lg bg-gray-900 border border-gray-800"><div class="text-gray-500">Total deposit</div><div class="text-white font-bold">${urMoney(d.before && d.before.totaldeposit)}</div></div>
+                        <div class="p-2 rounded-lg bg-gray-900 border border-gray-800"><div class="text-gray-500">Total earnings</div><div class="text-white font-bold">${urMoney(d.before && d.before.total_earning)}</div></div>
+                        <div class="p-2 rounded-lg bg-gray-900 border border-gray-800"><div class="text-gray-500">Total withdrawals</div><div class="text-white font-bold">${urMoney(d.before && d.before.total_withdrawals)}</div></div>
+                    </div>
+                    <div class="text-xs text-gray-300">
+                        <div class="font-bold text-gray-200 mb-1">Records affected (test rows deleted · real rows kept · pending never deleted):</div>
+                        <table class="w-full text-[11px] border border-gray-800">
+                            <thead><tr class="bg-gray-900 text-gray-400"><th class="p-1.5 text-left border-b border-gray-800">Table</th><th class="p-1.5 text-right border-b border-gray-800">Deleted</th><th class="p-1.5 text-right border-b border-gray-800">Kept (real)</th><th class="p-1.5 text-right border-b border-gray-800">Pending kept</th></tr></thead>
+                            <tbody>${urTableRows(d.tables || {})}</tbody>
+                        </table>
+                    </div>
+                    ${urCompensationHtml(d.referrerCompensation || [])}
+                    <div class="text-[11px] text-gray-400 bg-gray-900 border border-gray-800 rounded-lg p-2">${urEsc(d.policy || '')} A verified backup is taken first; every deleted row is gzip-archived before removal; all totals are audit-logged.</div>
+                    <label class="flex items-start gap-2 text-xs text-gray-200"><input type="checkbox" id="ur-ack" class="mt-0.5"> I understand — reset <b>${urEsc(d.uid || userId)}</b> permanently (balances, earnings, deposit/withdrawal counters and test records). This cannot be undone except from the archive.</label>
+                    <div class="flex justify-end gap-2">
+                        <button data-ur-close class="px-4 py-2 text-xs font-bold text-gray-300 border border-gray-700 rounded-lg">Cancel</button>
+                        <button id="ur-confirm" disabled class="px-4 py-2 text-xs font-extrabold text-white bg-fuchsia-600 hover:bg-fuchsia-500 rounded-lg disabled:opacity-40">Reset User Data</button>
+                    </div>
+                </div>`;
+            document.body.appendChild(overlay);
+            const ack = overlay.querySelector('#ur-ack');
+            const btn = overlay.querySelector('#ur-confirm');
+            ack.addEventListener('change', () => { btn.disabled = !ack.checked; });
+            overlay.querySelectorAll('[data-ur-close]').forEach(el => el.addEventListener('click', () => overlay.remove()));
+            btn.addEventListener('click', async () => {
+                if (btn.dataset.busy) return;
+                const ok = await epConfirm(`FINAL CONFIRMATION\n\nReset user ${d.uid} (${d.name})?\n• Wallet balance, deposits and earnings counters → 0\n• Test/demo records → deleted (archived first)\n• Real-money history, pending withdrawals and referral/team structure → kept\n• An audit log entry with before/after totals is written.`);
+                if (!ok) return;
+                btn.dataset.busy = '1';
+                btn.disabled = true;
+                btn.textContent = 'Resetting…';
+                try {
+                    const out = await epFetch('/api/admin/users/reset-data', {
+                        method: 'POST',
+                        body: JSON.stringify({ uid: String(d.uid || userId), confirm: 'RESET', token: d.token })
+                    });
+                    const rd = (out && out.data) || {};
+                    overlay.remove();
+                    await epAlert('User data reset complete.\n\nUID: ' + rd.uid +
+                        '\nRows deleted (archived): ' + rd.deletedCount +
+                        '\nBackup: ' + (rd.backup ? rd.backup.file : 'n/a') +
+                        '\nArchive id: ' + rd.archiveId +
+                        '\n\nBalance ' + urMoney(rd.after && rd.after.balance) +
+                        ' · Total deposit ' + urMoney(rd.after && rd.after.totaldeposit) +
+                        ' · Total earnings ' + urMoney(rd.after && rd.after.total_earning));
+                    if (typeof fetchAllData === 'function') await fetchAllData();
+                } catch (e2) {
+                    btn.dataset.busy = '';
+                    btn.disabled = false;
+                    btn.textContent = 'Reset User Data';
+                    await epAlert('Reset failed: ' + (e2 && e2.message ? e2.message : e2));
+                }
+            });
         };
 
         document.addEventListener('DOMContentLoaded', () => {

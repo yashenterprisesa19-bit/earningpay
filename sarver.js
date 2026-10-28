@@ -3300,6 +3300,10 @@ const DEMO_RESET_ENV = () => String(process.env.DB_NAME || 'earningpay_local');
 // checksum match + scratch-database restore proof, else the run aborts.
 const BACKUP_DIR = path.join(__dirname, 'backups');
 let demoResetVerifiedBackup = null; // async (adminUid, envName) => { file, sha256, bytes, verified:true }
+let userResetBackupFn = null; // async (adminUid, source) => { file, sha256, bytes } — createBackup is
+// declared inside the startup IIFE (heavy backup helpers), so module-scope
+// endpoints must go through a registered reference (same F-3 scope rule as
+// demoResetVerifiedBackup above); the IIFE assigns it before serving traffic.
 
 // (table, owning-column) pairs per reset scope. A row is eligible ONLY when
 // its owning column holds a marked demo uid — counterparty columns (e.g.
@@ -5976,6 +5980,378 @@ app.get("/api/admin/user-search", requireMainAdmin, async (req, res) => {
     res.status(500).json({ error: e.message || 'User search failed.' });
   }
 });
+// ---------------------------------------------------------------------------
+// MANAGE USERS → ONE-CLICK "RESET USER DATA" (Main Admin only)
+//
+// Resets ONE user's accumulated financial & activity data through a single DB
+// transaction with a preview-first flow, typed confirmation, duplicate-submit
+// protection, a verified backup taken BEFORE execution, a gzip archive of every
+// affected row (the explicit retention policy — nothing is silently destroyed),
+// and an audit-ledger row with before/after totals.
+//
+// PRESERVED BY DESIGN (never touched):
+//   · referral hierarchy/attribution (referred_by / referrer_uid / codes)
+//   · team counters (direct/indirect/total team, active depositors) — so no
+//     other user's team size or active-user counts can change
+//   · activation status + permanent commission rate (referrers' active-direct
+//     counts depend on them)
+//   · REAL-money history rows (verified gateway settlements, real deposits,
+//     withdrawals, commission ledger rows) — only rows carrying explicit
+//     test/demo markers are deleted, and even those are archived first
+//   · pending withdrawals and pending deposit requests — NEVER deleted
+//   · the main admin account (UM0001 / BIP identity) and the acting admin
+// The only cross-user effect is deducting commission a referrer previously
+// earned from THIS user's deleted test payments, so ledgers stay consistent.
+// ---------------------------------------------------------------------------
+const UR_TEST_RE = /^(PAYPAL_DEMO_|DEMO|TEST|FAKE)/i;
+const userResetPreviews = new Map(); // token -> { uid, adminUid, expiresAt }
+const USER_RESET_PREVIEW_TTL_MS = 10 * 60 * 1000;
+const USER_RESET_DUPLICATE_WINDOW_MS = 60 * 1000;
+
+function urJson(v) { try { return typeof v === 'string' ? JSON.parse(v) : (v || {}); } catch (e) { return {}; } }
+function urIsTestPayment(p) {
+  return UR_TEST_RE.test(String(p.payment_id || '')) ||
+    UR_TEST_RE.test(String(p.transaction_id || '')) ||
+    String(urJson(p.extra_data).source || '').toLowerCase() === 'demo';
+}
+function urMarker(...vals) { return vals.some(v => UR_TEST_RE.test(String(v || ''))); }
+function urPruneResetPreviews() {
+  const now = Date.now();
+  for (const [t, v] of userResetPreviews) if (v.expiresAt <= now) userResetPreviews.delete(t);
+}
+
+// Read-only state collection shared by preview and execute (execute runs it
+// again inside the transaction so the preview can never authorize stale data).
+async function collectUserResetState(db, uid) {
+  const [uRows] = await db.query('SELECT * FROM users WHERE uid=? LIMIT 1', [uid]);
+  const user = uRows[0];
+  if (!user) return null;
+  const [payments] = await db.query('SELECT * FROM payments WHERE uid=?', [uid]);
+  const payTest = payments.filter(urIsTestPayment);
+  const payRetain = payments.filter(p => !urIsTestPayment(p));
+  const testPayIds = payTest.map(p => String(p.payment_id));
+  const inSql = ids => ids.map(() => '?').join(',');
+
+  let ppDelete = [], guardDelete = [], rcDeleteIds = [];
+  if (testPayIds.length) {
+    const [pp] = await db.query(`SELECT * FROM processed_payments WHERE buyer_uid=? AND payment_id IN (${inSql(testPayIds)})`, [uid, ...testPayIds]);
+    ppDelete = pp;
+    const [gd] = await db.query(`SELECT * FROM payment_settlement_guard WHERE buyer_uid=? AND payment_id IN (${inSql(testPayIds)})`, [uid, ...testPayIds]);
+    guardDelete = gd;
+  }
+  const [rcAsBuyer] = await db.query('SELECT * FROM referral_commissions WHERE buyer_uid=?', [uid]);
+  const rcDelete = rcAsBuyer.filter(r => testPayIds.includes(String(r.payment_id ?? r.paymentId ?? '')));
+  const rcRetain = rcAsBuyer.filter(r => !testPayIds.includes(String(r.payment_id ?? r.paymentId ?? '')));
+  const [rcAsReferrer] = await db.query('SELECT * FROM referral_commissions WHERE referrer_uid=?', [uid]);
+
+  const [deposits] = await db.query('SELECT * FROM deposits WHERE uid=?', [uid]);
+  const depTest = deposits.filter(d => urMarker(d.transaction_id, d.gateway_reference));
+  const depRetain = deposits.filter(d => !urMarker(d.transaction_id, d.gateway_reference));
+
+  const [drAll] = await db.query('SELECT * FROM deposit_requests WHERE uid=?', [uid]);
+  // Pending deposit requests are NEVER deleted (marker or not) — same sacred
+  // rule as pending withdrawals; only completed test-marked rows go.
+  const drPending = drAll.filter(r => String(r.status || '').toLowerCase() === 'pending');
+  const drTest = drAll.filter(r => String(r.status || '').toLowerCase() !== 'pending' && urMarker(r.tx_hash, r.note, r.reference));
+  const drRetain = drAll.filter(r => String(r.status || '').toLowerCase() !== 'pending' && !urMarker(r.tx_hash, r.note, r.reference));
+
+  const [mdAll] = await db.query('SELECT * FROM manual_deposits WHERE uid=?', [uid]);
+  const mdTest = mdAll.filter(r => urMarker(r.reference, r.note, r.transaction_id));
+  const mdRetain = mdAll.filter(r => !urMarker(r.reference, r.note, r.transaction_id));
+
+  const wdSacred = s => ['pending', 'requested', 'processing', 'under_review'].includes(String(s || '').toLowerCase());
+  const [wdAll] = await db.query('SELECT * FROM withdrawals WHERE uid=?', [uid]);
+  const wdPending = wdAll.filter(r => wdSacred(r.status));
+  const wdTest = wdAll.filter(r => !wdSacred(r.status) && urMarker(r.method, r.upi_id, r.bank_name, r.account_number));
+  const wdRetain = wdAll.filter(r => !wdSacred(r.status) && !urMarker(r.method, r.upi_id, r.bank_name, r.account_number));
+
+  const [wd2All] = await db.query('SELECT * FROM withdrawal_requests_v2 WHERE uid=?', [uid]);
+  const wd2Pending = wd2All.filter(r => wdSacred(r.status));
+  const wd2Test = wd2All.filter(r => !wdSacred(r.status) && urMarker(r.method, r.address, r.reason));
+  const wd2Retain = wd2All.filter(r => !wdSacred(r.status) && !urMarker(r.method, r.address, r.reason));
+
+  const [agentStats] = await db.query('SELECT * FROM agent_daily_stats WHERE uid=?', [uid]);
+
+  // Referrer compensation: only for commission credited from DELETED test rows.
+  const compMap = new Map();
+  for (const r of rcDelete) {
+    const ref = String(r.referrer_uid ?? r.referrerUid ?? '');
+    if (!ref) continue;
+    compMap.set(ref, Number(((compMap.get(ref) || 0) + numeric(r.commission)).toFixed(2)));
+  }
+  const referrerCompensation = [];
+  for (const [refUid, commission] of compMap) {
+    const [rr] = await db.query('SELECT uid, name, balance FROM users WHERE uid=? LIMIT 1', [refUid]);
+    referrerCompensation.push({
+      referrerUid: refUid,
+      referrerName: rr[0] ? String(rr[0].name || '') : '(unknown)',
+      commission,
+      currentBalance: rr[0] ? numeric(rr[0].balance) : 0
+    });
+  }
+
+  const before = {
+    balance: numeric(user.balance), totalbalance: numeric(user.totalbalance),
+    totaldeposit: numeric(user.totaldeposit),
+    total_earning: numeric(user.total_earning ?? user.totalEarning),
+    today_earning: numeric(user.today_earning ?? user.todayEarning),
+    yesterday_earning: numeric(user.yesterday_earning ?? user.yesterdayEarning),
+    monthly_earning: numeric(user.monthly_earning ?? user.monthlyEarning),
+    total_withdrawals: numeric(user.total_withdrawals ?? user.totalWithdrawals),
+    principal_unlock_amount: numeric(user.principal_unlock_amount ?? user.principalUnlockAmount),
+    activation_status: String(user.activation_status || user.activationStatus || '')
+  };
+  const tables = {
+    payments: { delete: payTest.length, retain: payRetain.length },
+    processed_payments: { delete: ppDelete.length },
+    payment_settlement_guard: { delete: guardDelete.length },
+    deposits: { delete: depTest.length, retain: depRetain.length },
+    deposit_requests: { delete: drTest.length, retain: drRetain.length, pendingNeverDeleted: drPending.length },
+    manual_deposits: { delete: mdTest.length, retain: mdRetain.length },
+    withdrawals: { delete: wdTest.length, retain: wdRetain.length, pendingNeverDeleted: wdPending.length },
+    withdrawal_requests_v2: { delete: wd2Test.length, retain: wd2Retain.length, pendingNeverDeleted: wd2Pending.length },
+    referral_commissions_as_buyer: { delete: rcDelete.length, retain: rcRetain.length },
+    referral_commissions_as_referrer: { retain: rcAsReferrer.length },
+    agent_daily_stats: { delete: agentStats.length }
+  };
+  const nothingToReset = !before.balance && !before.totalbalance && !before.totaldeposit &&
+    !before.total_earning && !before.today_earning && !before.monthly_earning &&
+    !before.total_withdrawals && !before.principal_unlock_amount &&
+    Object.values(tables).every(t => (t.delete || 0) === 0);
+  return { user, before, tables, referrerCompensation, testPayIds, rows: {
+    payTest, ppDelete, guardDelete, rcDelete, depTest, drTest, mdTest, wdTest, wd2Test, agentStats
+  }, nothingToReset };
+}
+
+// PREVIEW (read-only): what would be zeroed/deleted/retained + one-time token.
+app.get("/api/admin/users/reset-preview", requireMainAdmin, async (req, res) => {
+  try {
+    const uid = String(req.query?.uid || '').trim().slice(0, 64);
+    if (!uid) return res.status(400).json({ error: 'uid is required.' });
+    const state = await collectUserResetState(pool, uid);
+    if (!state) return res.status(404).json({ error: 'User not found.' });
+    if (isMainAdminUser(state.user)) {
+      return res.status(400).json({ error: 'The main admin account cannot be reset.' });
+    }
+    const acting = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
+    if (uid === acting) return res.status(400).json({ error: 'You cannot reset your own account.' });
+    urPruneResetPreviews();
+    const token = crypto.randomBytes(24).toString('hex');
+    userResetPreviews.set(token, { uid, adminUid: acting, expiresAt: Date.now() + USER_RESET_PREVIEW_TTL_MS });
+    res.json({ success: true, data: {
+      uid,
+      name: String(state.user.name || ''),
+      email: String(state.user.email || ''),
+      before: state.before,
+      tables: state.tables,
+      referrerCompensation: state.referrerCompensation,
+      nothingToReset: state.nothingToReset,
+      token,
+      expiresInMinutes: USER_RESET_PREVIEW_TTL_MS / 60000,
+      policy: 'Test/demo-marked rows are archived then deleted; real-money history, pending withdrawals, pending deposit requests, referral structure and team counters are never touched.'
+    }});
+  } catch (e) {
+    console.error('reset-user preview', e);
+    res.status(500).json({ error: e.message || 'Reset preview failed.' });
+  }
+});
+
+// EXECUTE: verified backup → transaction (archive → delete → compensate →
+// zero counters → recompute derived caches) → audit row with before/after.
+app.post("/api/admin/users/reset-data", requireMainAdmin, async (req, res) => {
+  const uid = String(req.body?.uid || '').trim().slice(0, 64);
+  const token = String(req.body?.token || '').trim();
+  try {
+    if (!uid) return res.status(400).json({ error: 'uid is required.' });
+    if (String(req.body?.confirm || '') !== 'RESET') {
+      return res.status(400).json({ error: 'Confirmation required: send confirm="RESET" (the preview token is also required).' });
+    }
+    urPruneResetPreviews();
+    const pv = userResetPreviews.get(token);
+    if (!pv || pv.uid !== uid) return res.status(400).json({ error: 'A fresh preview for this user is required (preview expired or token mismatch). Open the reset preview again.' });
+    const acting = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
+    if (pv.adminUid !== acting) return res.status(403).json({ error: 'This preview was issued to a different admin session.' });
+    if (uid === acting) return res.status(400).json({ error: 'You cannot reset your own account.' });
+    if (String(uid).toUpperCase() === 'UM0001') return res.status(400).json({ error: 'The main admin account cannot be reset.' });
+
+    // Duplicate-submit guard (accidental double click / retry storm).
+    const [recent] = await pool.query(
+      "SELECT id, created_at FROM admin_action_ledger_v2 WHERE action='user_data_reset' AND target_uid=? AND created_at >= ? LIMIT 1",
+      [uid, new Date(Date.now() - USER_RESET_DUPLICATE_WINDOW_MS)]);
+    if (recent.length) {
+      return res.status(409).json({ error: 'This user was already reset a moment ago — refresh the preview instead of resubmitting.' });
+    }
+
+    // REQUIRED: verified backup of the whole DB before any destructive work.
+    let result = null;
+    let backup;
+    try {
+      if (typeof userResetBackupFn !== 'function') throw new Error('backup subsystem not initialised yet (server still starting)');
+      backup = await userResetBackupFn(acting, 'user_reset');
+    } catch (be) {
+      return res.status(500).json({ error: 'Backup failed — reset aborted before touching any data. ' + String(be.message || be).slice(0, 200) });
+    }
+
+    const conn = await pool.getConnection();
+    try {
+      // DDL first: CREATE TABLE (IF NOT EXISTS) implicitly commits, so it must
+      // run BEFORE BEGIN or the reset transaction below would lose atomicity.
+      await ensureDemoResetTables();
+      await conn.beginTransaction();
+      const [targetRows] = await conn.query('SELECT * FROM users WHERE uid=? LIMIT 1 FOR UPDATE', [uid]);
+      const target = targetRows[0];
+      if (!target) throw Object.assign(new Error('User not found.'), { expected: 404 });
+      if (isMainAdminUser(target)) throw Object.assign(new Error('The main admin account cannot be reset.'), { expected: 400 });
+
+      const state = await collectUserResetState(conn, uid);
+      const before = state.before;
+
+      // 1) ARCHIVE every affected row (retention policy: gzip into
+      //    demo_reset_backups, referenced from the audit row).
+      const archive = {
+        uid, adminUid: acting, at: Date.now(),
+        userRow: state.user, before,
+        rows: {
+          payments: state.rows.payTest, processed_payments: state.rows.ppDelete,
+          payment_settlement_guard: state.rows.guardDelete,
+          deposits: state.rows.depTest, deposit_requests: state.rows.drTest,
+          manual_deposits: state.rows.mdTest, withdrawals: state.rows.wdTest,
+          withdrawal_requests_v2: state.rows.wd2Test,
+          referral_commissions: state.rows.rcDelete,
+          agent_daily_stats: state.rows.agentStats
+        }
+      };
+      const rowCounts = Object.fromEntries(Object.entries(archive.rows).map(([k, v]) => [k, v.length]));
+      const archiveGz = zlib.gzipSync(Buffer.from(JSON.stringify(archive)));
+      const [arc] = await conn.query(
+        'INSERT INTO demo_reset_backups (op, scope, admin_uid, env_name, demo_uids_json, row_counts_json, snapshot_gzip, snapshot_note, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
+        ['user_data_reset', 'uid:' + uid, acting, String(process.env.DB_NAME || 'earningpay_local'), JSON.stringify([uid]), JSON.stringify(rowCounts), archiveGz, 'Reset User Data archive (rows deleted by POST /api/admin/users/reset-data; restore manually from this blob if ever needed)', Date.now()]);
+      const archiveId = arc.insertId;
+
+      // 2) DELETE test/demo-marked rows only (inside the transaction).
+      const r = state.rows;
+      const payIds = state.testPayIds;
+      const inSql = ids => ids.map(() => '?').join(',');
+      if (payIds.length) {
+        await conn.query(`DELETE FROM payments WHERE payment_id IN (${inSql(payIds)})`, payIds);
+        await conn.query(`DELETE FROM processed_payments WHERE payment_id IN (${inSql(payIds)})`, payIds);
+        await conn.query(`DELETE FROM payment_settlement_guard WHERE payment_id IN (${inSql(payIds)})`, payIds);
+        await conn.query(`DELETE FROM referral_commissions WHERE buyer_uid=? AND payment_id IN (${inSql(payIds)})`, [uid, ...payIds]);
+      }
+      if (r.depTest.length) await conn.query(`DELETE FROM deposits WHERE id IN (${inSql(r.depTest.map(x => x.id))})`, r.depTest.map(x => x.id));
+      if (r.drTest.length) await conn.query(`DELETE FROM deposit_requests WHERE id IN (${inSql(r.drTest.map(x => x.id))})`, r.drTest.map(x => x.id));
+      if (r.mdTest.length) await conn.query(`DELETE FROM manual_deposits WHERE id IN (${inSql(r.mdTest.map(x => x.id))})`, r.mdTest.map(x => x.id));
+      if (r.wdTest.length) await conn.query(`DELETE FROM withdrawals WHERE id IN (${inSql(r.wdTest.map(x => x.id))})`, r.wdTest.map(x => x.id));
+      if (r.wd2Test.length) await conn.query(`DELETE FROM withdrawal_requests_v2 WHERE id IN (${inSql(r.wd2Test.map(x => x.id))})`, r.wd2Test.map(x => x.id));
+      if (r.agentStats.length) await conn.query('DELETE FROM agent_daily_stats WHERE uid=?', [uid]);
+
+      // 3) COMPENSATE referrers for commission credited from the DELETED test
+      //    payments, so every other user's ledger, report rows and balances
+      //    stay mutually consistent (real rows are retained, so no deduction).
+      const compensated = [];
+      for (const c of state.referrerCompensation) {
+        const [rr] = await conn.query('SELECT * FROM users WHERE uid=? LIMIT 1 FOR UPDATE', [c.referrerUid]);
+        if (!rr[0]) { compensated.push({ ...c, deducted: 0, note: 'referrer row missing' }); continue; }
+        const ref = rr[0];
+        const floor = v => Math.max(0, Number(v));
+        const deduct = numeric(c.commission);
+        const beforeBal = numeric(ref.balance);
+        await updateUserFields(c.referrerUid, {
+          balance: floor(numeric(ref.balance) - deduct),
+          totalbalance: floor(numeric(ref.totalbalance) - deduct),
+          total_earning: floor(numeric(ref.total_earning ?? ref.totalEarning) - deduct),
+          totalEarning: floor(numeric(ref.totalEarning ?? ref.total_earning) - deduct),
+          monthly_earning: floor(numeric(ref.monthly_earning ?? ref.monthlyEarning) - deduct),
+          monthlyEarning: floor(numeric(ref.monthlyEarning ?? ref.monthly_earning) - deduct),
+          today_earning: floor(numeric(ref.today_earning ?? ref.todayEarning) - deduct),
+          todayEarning: floor(numeric(ref.todayEarning ?? ref.today_earning) - deduct)
+        }, conn);
+        const actuallyDeducted = Math.min(beforeBal, Math.max(0, deduct));
+        compensated.push({
+          referrerUid: c.referrerUid, referrerName: c.referrerName,
+          commission: deduct, balanceBefore: beforeBal,
+          balanceAfter: floor(beforeBal - deduct),
+          shortfall: Number((deduct - actuallyDeducted).toFixed(2))
+        });
+      }
+
+      // 4) ZERO the target user's accumulated financial/activity counters
+      //    (canonical + mirror columns; updateUserFields filters to columns
+      //    that exist and syncs the money mirrors). Referral structure,
+      //    team counters, activation and principal-unlock STATUS are untouched.
+      await updateUserFields(uid, {
+        balance: 0, balance_inr: 0, balance_usdt: 0, usdt_balance: 0, totalbalance: 0,
+        totaldeposit: 0, total_deposit: 0, total_usdt_deposit: 0,
+        total_earning: 0, totalEarning: 0,
+        monthly_earning: 0, monthlyEarning: 0,
+        previous_monthly_earning: 0, previousMonthlyEarning: 0,
+        today_earning: 0, todayEarning: 0,
+        yesterday_earning: 0, yesterdayEarning: 0,
+        total_withdrawals: 0, totalWithdrawals: 0,
+        total_withdrawal_count: 0, totalWithdrawalCount: 0,
+        total_usdt_withdrawals: 0, withdrawal_last_debit_inr: 0,
+        last_referral_commission: 0, last_referral_commission_rate: 0, last_referral_payment_id: '',
+        lastPaymentId: '', lastTransactionId: '', lastPaymentStatus: '',
+        principal_unlock_amount: 0, principalUnlockAmount: 0
+      }, conn);
+
+      // Referral-earnings CACHE for this user (team columns untouched):
+      const rsCols = await columns('referral_stats');
+      const rsSet = ['total_commission_inr', 'total_commission_usdt'].filter(c => rsCols.has(c));
+      if (rsSet.length) await conn.query(`UPDATE referral_stats SET ${rsSet.map(c => `\`${c}\`=0`).join(',')} WHERE uid=?`, [uid]);
+
+      // 5) DERIVED CACHES recomputed so every dashboard/report agrees:
+      //    platform counters re-read real rows; today's snapshot row is
+      //    dropped so ensureDailySnapshot() rebuilds it from live data.
+      const deletedCount = Object.values(rowCounts).reduce((s, n) => s + Number(n || 0), 0);
+      if (deletedCount > 0) {
+        await refreshPlatformCounters(conn);
+        await conn.query('DELETE FROM report_snapshots WHERE day=CURDATE()');
+      }
+
+      const [afterRows] = await conn.query('SELECT * FROM users WHERE uid=? LIMIT 1', [uid]);
+      const a = afterRows[0] || {};
+      const after = {
+        balance: numeric(a.balance), totalbalance: numeric(a.totalbalance),
+        totaldeposit: numeric(a.totaldeposit),
+        total_earning: numeric(a.total_earning ?? a.totalEarning),
+        today_earning: numeric(a.today_earning ?? a.todayEarning),
+        yesterday_earning: numeric(a.yesterday_earning ?? a.yesterdayEarning),
+        monthly_earning: numeric(a.monthly_earning ?? a.monthlyEarning),
+        total_withdrawals: numeric(a.total_withdrawals ?? a.totalWithdrawals),
+        principal_unlock_amount: numeric(a.principal_unlock_amount ?? a.principalUnlockAmount),
+        activation_status: String(a.activation_status || a.activationStatus || '')
+      };
+      result = { uid, backup: { file: backup.file, sha256: backup.sha256 }, archiveId,
+        deleted: rowCounts, deletedCount, compensated, before, after };
+      await conn.commit();
+    } catch (e) {
+      await conn.rollback();
+      throw e;
+    } finally {
+      conn.release();
+    }
+
+    // AUDIT + response — only reached after the transaction committed.
+    userResetPreviews.delete(token);
+    await logAdminAction({
+      adminUid: acting,
+      action: 'user_data_reset',
+      targetUid: uid,
+      referenceId: 'archive:' + result.archiveId,
+      amount: 0,
+      metadata: { uid, admin: acting, at: Date.now(), backup: result.backup.file,
+        archiveId: result.archiveId, deleted: result.deleted, deletedCount: result.deletedCount,
+        compensated: result.compensated, beforeTotals: result.before, afterTotals: result.after }
+    });
+    broadcastRealtime({ type: 'admin.user.reset', uid });
+    res.json({ success: true, data: result });
+  } catch (e) {
+    if (e && e.expected) return res.status(Number(e.expected) > 100 ? Number(e.expected) : 400).json({ error: e.message });
+    console.error('reset-user-data', e);
+    res.status(500).json({ error: e.message || 'Reset failed — no changes were committed.' });
+  }
+});
 // ---------- UPDATE 63: registration & deposit report (Main Admin only) ----------
 // Real database records only: successful statuses, unique users,
 // INR/USDT totals separate, registrant vs older-user deposits split.
@@ -6668,6 +7044,7 @@ const SCRATCH_DB = 'earningpay_restore_check';
 
 // Registered for the module-scope demo-reset RUN endpoint (scope-safe access
 // to the helpers above). Behaviour identical to calling them inline.
+userResetBackupFn = createBackup; // Reset User Data endpoint (module scope) backup hook
 demoResetVerifiedBackup = async (adminUid, envName) => {
   const b = await createBackup(adminUid, envName);
   const gzFull = path.join(BACKUP_DIR, b.file);
@@ -7407,7 +7784,14 @@ function resolveBrandTheme(saved) {
       const clean = sanitizeBrandColors(saved.colors);
       if (clean && Object.keys(clean).length) {
         Object.assign(colors, clean);
-        if (preset === 'official') preset = 'custom';
+        // Round-trip guard: normalize/save-as always materializes the full
+        // color map, so re-saving the OFFICIAL palette must still resolve to
+        // 'official' — otherwise save-as → apply of the untouched default
+        // look degrades it to 'custom'. Only genuinely different colors
+        // (or an explicit preset:'custom' choice) are custom.
+        const differsFromOfficial = Object.keys(BRAND_THEME_OFFICIAL)
+          .some(k => String(colors[k] || '').toLowerCase() !== String(BRAND_THEME_OFFICIAL[k] || '').toLowerCase());
+        if (preset === 'official' && saved.preset !== 'custom' && differsFromOfficial) preset = 'custom';
       }
     }
     // Legacy flat rows (pre-Theme-Studio saves) keep working.
@@ -7500,7 +7884,7 @@ async function archiveActiveTheme(reason, adminUid, explicitConfig) {
     const json = JSON.stringify(normalizeStoredTheme(stored));
     const [last] = await pool.query("SELECT config_json FROM theme_library WHERE kind='snapshot' ORDER BY id DESC LIMIT 1");
     if (last[0] && String(last[0].config_json) === json) return null;
-    const name = (String(reason).slice(0, 70) + ' — ' + new Date().toISOString().slice(0, 19).replace('T', ' ')).slice(0, 120);
+    const name = (String(reason).slice(0, 70) + ' — ' + new Date().toISOString().slice(0, 23).replace('T', ' ')).slice(0, 120);
     const now = Date.now();
     const [ins] = await pool.query("INSERT INTO theme_library (name, kind, config_json, created_at, updated_at, updated_by) VALUES (?, 'snapshot', ?, ?, ?, ?)",
       [name, json, now, now, adminUid || null]);

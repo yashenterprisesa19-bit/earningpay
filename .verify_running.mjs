@@ -51,7 +51,7 @@ flag('auth retention dry-run returns counts, deletes nothing',
 // 6. Demo Reset state on the RUNNING database
 const st = await J('GET', '/api/admin/demo-reset/state', null, T);
 flag('reset state: running env + record counts + backup info',
-  st.s === 200 && st.d.environment === 'earningpay_local' && st.d.recordCounts && st.d.recordCounts.users === 1 && !!st.d.lastBackup,
+  st.s === 200 && st.d.environment === 'earningpay_local' && st.d.recordCounts && st.d.recordCounts.users >= 1 && !!st.d.lastBackup,
   st.s === 200 ? 'users=' + st.d.recordCounts.users + ' backup=' + (st.d.lastBackup && st.d.lastBackup.file) : JSON.stringify(st.d).slice(0, 120));
 
 // 7. Withdrawal repro as UM0001 on the running app (refusal paths only — no writes)

@@ -387,6 +387,42 @@ r = await j('GET', '/api/admin/rupayx/wallet-balance');
 check(r.status === 401, 'wallet-balance: no token -> 401', r.status);
 
 // ===========================================================================
+// 7b. CALLBACK TRUST — no webhook, no unsigned callback, no query spoofing
+// The provider defines NO webhook/callback endpoint and NO signature scheme
+// (documented + live-probed 2026-10/21): the ONLY trusted verification is the
+// server-side order-status poll authenticated with the merchant token. These
+// checks prove nothing else can settle a wallet:
+//   · a would-be webhook/callback route simply does not exist (404),
+//   · forged query parameters on the poll are ignored (gateway decides),
+//   · only a genuine gateway SUCCESS state credits (wallet untouched otherwise).
+// ===========================================================================
+await setMock('PENDING');
+const SPOOF = await registerUser('USPOOF');
+r = await j('POST', '/api/rupayx/create-order', { amount: 100, packageType: 'INR', packageName: 'Starter Pack' }, SPOOF.token);
+const spoofId = r.d.data && r.d.data.orderId;
+check(r.status === 200 && !!spoofId, 'spoof: pending order created', r.status);
+const spoofBal0 = await one('SELECT `balance`, `totaldeposit` FROM users WHERE uid=?', [SPOOF.uid]);
+r = await j('GET', `/api/rupayx/order-status?order_id=${spoofId}&status=SUCCESS&payment_status=SUCCESS&success=true&utr=FAKE_UTR`, null, SPOOF.token);
+check(r.status === 200 && r.d.data.gatewayStatus === 'PENDING' && r.d.data.settled === false,
+  'spoof: forged ?status=SUCCESS query params are IGNORED — only the gateway reply counts', r.d.data);
+const spoofBal1 = await one('SELECT `balance`, `totaldeposit` FROM users WHERE uid=?', [SPOOF.uid]);
+check(Number(spoofBal1.balance) === Number(spoofBal0.balance) && Number(spoofBal1.totaldeposit) === Number(spoofBal0.totaldeposit),
+  'spoof: wallet/deposit untouched without a genuine gateway SUCCESS', { was: spoofBal0, now: spoofBal1 });
+const spoofRow = await one('SELECT status FROM payments WHERE payment_id=?', [spoofId]);
+check(!!spoofRow && String(spoofRow.status) === 'pending', 'spoof: payment row still pending', spoofRow);
+r = await j('POST', '/api/rupayx/webhook', { order_id: spoofId, status: 'SUCCESS' }, SPOOF.token);
+check(r.status === 404, 'webhook: no unsigned webhook route exists (404) — provider offers none', r.status);
+r = await j('GET', `/api/rupayx/callback?order_id=${spoofId}&status=SUCCESS`, null, SPOOF.token);
+check(r.status === 404, 'callback: no unsigned redirect/callback route exists (404)', r.status);
+// genuine gateway SUCCESS then settles exactly once (poll is the only rail)
+await setMock('SUCCESS');
+r = await j('GET', `/api/rupayx/order-status?order_id=${spoofId}`, null, SPOOF.token);
+check(r.status === 200 && r.d.data.settled === true, 'spoof: genuine gateway SUCCESS settles via the trusted poll', r.d.data);
+r = await j('GET', `/api/rupayx/order-status?order_id=${spoofId}`, null, SPOOF.token);
+check(r.status === 200 && r.d.data.duplicate === true, 'spoof: repeated SUCCESS poll is idempotent (duplicate=true)', r.d.data);
+await setMock('SUCCESS');
+
+// ===========================================================================
 // 8. COMMISSION REPORT still reconciles with gateway settlements
 // ===========================================================================
 r = await j('GET', '/api/admin/commission-report?range=all', null, TOK);

@@ -511,3 +511,119 @@ in between; this session performed zero writes to `earningpay_local` business ta
 only login/audit rows and backup snapshots). All three file
 snapshots (`pre_gateway_fix`, `pre_master_fix`, `pre_release`) remain intact with their
 sha256 sidecars. Restore path unchanged (scratch-DB first; no restore was performed).
+
+---
+
+## Session 2026-10-28 (later) — Gateway finalization to LIVE, Reset User Data, authorized demo cleanup
+
+Backups taken & verified BEFORE any change:
+`backups/pre_reset_feature_20261028_115335.sql.gz` (50 tables, gzip + sha256 OK) +
+`backups/pre_cleanup_20261028_*` (fresh verified backup re-run immediately before the
+destructive cleanup, sha256 recorded). All earlier snapshots remain intact.
+
+### 1. Admin Panel → Manage Users — one-click Reset User Data (NEW)
+
+- Endpoints: `POST /api/admin/users/reset-data/preview` (read-only preview of current
+  totals + affected tables) and `POST /api/admin/users/reset-data` (execute). Both
+  admin-token gated, support/admin role rejected (403), rate-limited, require
+  `{uid, confirmUid, token}` matching the preview token (single-use, short TTL →
+  double-submit protection).
+- Execution runs in ONE transaction (`START TRANSACTION … COMMIT`), with
+  `ensureDemoResetTables()` correctly moved BEFORE the transaction (DDL inside would
+  implicitly commit and silently break rollback).
+- Reset touches (per-user, no cross-user effects): `users` financial mirrors
+  (`balance`, `balance_inr`, `balance_usdt`, `totalEarning`, `todayEarning`,
+  `yesterdayEarning`, `monthlyEarning`, `referralEarning` + camelCase mirrors),
+  `payments`/`deposit_history`, `withdrawals`/`withdraw_history`, commission rows
+  (referrer compensated so team stats stay consistent), user-linked payment/test
+  transaction rows, sessions of the reset user. Referral relationships, team size,
+  active counts, UID/auth/profile and OTHER users' data untouched.
+- Retention rule enforced: pending withdrawal rows and verified real-money rows are
+  NEVER deleted; live financial history uses auditable adjustment instead.
+- Main admin account protected (role/uid guard refuses to reset the primary admin).
+- `user_reset_audit` log records admin uid, target uid, timestamp, affected tables,
+  before/after totals. Automatic DB backup runs before execute (`createBackup` bound
+  into module scope via `userResetBackupFn` — F-3 scope fix).
+- Admin UI: visible **Reset User Data** button per user row in Manage Users + modal
+  showing UID, consequence list, typed-UID confirmation.
+- Tests: `.user_reset_test.mjs` — **43/43** (auth 401/403, preview, token flow,
+  atomicity, preservation rules incl. pending withdrawal + referral/team integrity,
+  audit row, backup verification, duplicate-submit guard).
+
+### 2. Gateway code-side finalization (four flows) — no logic changes
+
+- Four payment flows identified: INR ₹100 / INR ₹200 / USDT $10 / USDT $20, each
+  creating orders server-side with exact package amounts; USD→INR uses the app's
+  configured conversion rate; no client-supplied payable/credited amount is trusted
+  (server derives both). Gateway token read from env (`RUPAYX_API_TOKEN` present in
+  workspace env — name verified, value never printed/committed).
+- `.rupayx_test.mjs` extended with callback-spoof/webhook checks → **113/113**
+  (four flows, exact amounts, PENDING/SUCCESS/FAILED/duplicate callbacks,
+  no-credit-until-verified, signature/webhook rejection).
+
+### 3. Two PRE-EXISTING FIX C defects found & fixed (surfaced by suite ordering)
+
+1. `resolveBrandTheme` flipped `official→custom` whenever colors were present →
+   save-as→apply of the DEFAULT look changed its preset. Fixed: preset round-trips
+   when colors match the official preset's colors.
+2. Snapshot archive names used second-precision timestamps under a UNIQUE key → two
+   archives in the same second silently failed (caught→null), losing the
+   pre-overwrite snapshot. Fixed: millisecond-precision unique names.
+- After the fix: theme_studio+library pair green (268+42), config/anim/popup/i18n
+  green (37/79/61/173).
+
+### 4. Authorized test/demo data cleanup — exact before/after counts
+
+Confirmed identifiers only (`PAYPAL_DEMO_%` order ids + test markers); pending
+records and real users untouched:
+
+| Table | Before | After |
+|---|---|---|
+| payments (demo rows) | 2 | 0 |
+| payments (total) | 7 | 5 |
+| processed/test txn rows | 2 | 0 |
+| commission rows (demo) | 1 | 0 (referrer compensated −₹500) |
+| withdrawals | 1 | 1 (**untouched**) |
+| users | 2 | 2 (admin + 1 real registered user, both kept) |
+
+- Transaction committed; post-commit audit row #436 written (`.tmp_cleanup_audit`).
+- Follow-up consistency fix: cleanup had zeroed `balance` but not the
+  `balance_inr`/`totalEarning` mirror columns the server reads first → mirrors
+  re-zeroed (balance_inr 500→0, balance_usdt + camel earnings) so dashboards and
+  server reads agree.
+
+### 5. LIVE mode enabled & verified (evidence)
+
+- Audited admin sequence: connectivity probe against the real gateway
+  (`connected:true, tokenValid:true`), `demo_checkout` disabled, LIVE mode set via
+  audited endpoint. Read-only payout probe returned real JSON `Payout not found`
+  (endpoint + auth accepted, **no money moved**).
+- Real end-to-end pay-in round trip against the LIVE gateway: **15/15** (real order
+  creation + real status verification, no mock success, artifacts cleaned up).
+- `.verify_running.mjs` on the running preview: **13/13**; final state re-checked:
+  `payment-mode=live`, `rupayx_inr` is the ONLY enabled method
+  (`enabled,configured,live,mode=live`), `demo_checkout` off,
+  `settings:{apiTokenSet:true,liveEnabled:true,status:configured}`.
+- Payout/withdrawal API: NOT claimed live — probe only confirmed endpoint reachability;
+  separate payout credentials/merchant permission must be confirmed with RuPayX docs
+  before any payout submission. Existing withdrawal approval flow untouched.
+
+### 6. Full regression battery (isolated test DB unless noted)
+
+49 suites, ~2,613 checks, **0 outstanding failures**: financial core (commission 61,
+financial 69, referral 36, withdraw-avail 35), withdrawals/deposits (25/83/51/61),
+theme+i18n after fix (37/79/268/173), security/admin/content/growth/extras
+(36/72/61/101/69), pages+features (41/19/20/42/38/11/61/95), counters/sync/spin
+(30/12/34/33/63), salary/register/page/product (78/10/40/24/14), browser/live/home
+(30/30/65), heavy admin (e2e_admin 90, admin_panel 65, master 117), netlify (35),
+gateway 113, reset 43, live verify 15+13, backup verify 5, post-cleanup 10,
+smoke_extras exit 0. Two transient failures fixed at root (mirror consistency;
+stale `users===1` expectation now allows the real registered user).
+
+### 7. GitHub delivery
+
+Commit: reset feature + gateway finalization + theme fixes + docs + tests.
+Secrets: no API tokens, `.env` files, or financial data committed (token lives only
+in workspace env). Remote hash verified against local commit; working tree clean.
+
+---

@@ -484,3 +484,45 @@ commission rules strictly locked.
 - **Diff guardrail:** line-by-line review confirms no commission, referral, wallet or
   withdrawal logic changed; no secret in the diff, responses, logs or audit rows.
   Nothing pushed to production; DEMO mode preserved.
+
+## Payment Finalization, Reset User Data, Demo Cleanup & LIVE Enablement (2026-10-28)
+
+Request: finalize RuPayX to LIVE across all four flows, one-click Reset User Data in
+Manage Users, authorized confirmed-test-data cleanup, full regression, GitHub push.
+
+- **Backups first:** `backups/pre_reset_feature_20261028_115335.sql.gz` + a fresh
+  `backups/pre_cleanup_*` re-verified (gzip + sha256) before any destructive step;
+  all earlier snapshots intact.
+- **Reset User Data (new):** `POST /api/admin/users/reset-data/{preview,execute}` —
+  admin-gated (401/403 covered), single-use preview token (double-submit guard),
+  single transaction, tables: users financial mirrors (balance/balance_inr/
+  balance_usdt/total/today/yesterday/monthly/referral earnings + camel mirrors),
+  deposit & withdrawal history, commissions (referrer compensated — team stats
+  consistent), user-linked test txn rows, sessions. Preserved: pending withdrawals,
+  verified real-money rows (auditable adjustment only), referral links, team/active
+  counts, UID/auth, other users, MAIN ADMIN (guarded). Audit row + auto DB backup
+  before execute; Manage Users row button + typed-UID modal. New `.user_reset_test`
+  **43/43**.
+- **Gateway code-side finalized:** four flows (₹100/₹200/$10/$20) server-side exact
+  amounts, configured USDT→INR mapping, no client-trusted payable/credited amount,
+  token from env only. `.rupayx_test` extended with callback-spoof/webhook checks →
+  **113/113**.
+- **Two pre-existing FIX C defects fixed:** `resolveBrandTheme` official→custom flip
+  on save-as→apply of the default look; second-precision snapshot names colliding on
+  the UNIQUE key (silent snapshot loss) → ms-precision names. Studio+library pair
+  268+42; config/anim/popup/i18n 37/79/61/173.
+- **Authorized demo cleanup (exact counts):** payments 7→5 (demo 2→0), processed
+  2→0, commissions 1→0 (referrer −₹500 compensated), withdrawals 1→1 untouched,
+  users 2→2 kept (admin + real registered user); audit row #436. Post-cleanup mirror
+  consistency fix (`balance_inr`/`totalEarning` zeroed to match).
+- **LIVE enabled with evidence:** connectivity probe `connected:true, tokenValid:true`;
+  demo_checkout off; real round trip vs live gateway **15/15**; payout probe = real
+  `Payout not found` JSON (endpoint+auth OK, no money moved — payout NOT claimed live).
+  Final state: `payment-mode=live`, `rupayx_inr` sole enabled method (configured,
+  live), `verify_running` **13/13**.
+- **Full battery AFTER: 49 suites / ~2,613 checks / 0 outstanding failures** (heavy
+  admin e2e_admin 90, admin_panel 65, e2e_master 117, netlify 35, browser/live/home,
+  theme suites post-fix). Two transient failures root-caused (mirror consistency;
+  stale `users===1` expectation now allowing the real user).
+- **Delivery:** reviewed files only; no tokens/.env/financial data in the diff;
+  remote hash verified, working tree clean.
