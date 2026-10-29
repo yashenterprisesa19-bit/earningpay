@@ -5659,10 +5659,181 @@ app.post("/api/rupayx/create-order", requireAuth, async (req, res) => {
   }
 });
 
+// ---- SHARED RECONCILIATION (user poll / admin sweep / background timer) ---
+// RuPayX defines no signed webhook: payment status is verified ONLY by
+// polling the documented order-status endpoint with the secret server-side
+// token. A gateway-confirmed payment can therefore outlive the payer's
+// browser session — if the buyer never returns to the redirect URL, the order
+// would stay PENDING forever. Reconciliation therefore also runs server-side
+// (admin sweep + background timer) through the exact same code path.
+//
+// Safety invariants for every path:
+//  - credit is derived from the LOCAL pending row (never client input, never
+    //    the gateway's echoed amount deciding the value);
+//  - settlement runs ONLY through the existing idempotent
+    //    settleSuccessfulPayment service (processed_payments guard);
+//  - a per-order in-process lock serialises concurrent runs, and row updates
+    //    are status-guarded, so repeated/concurrent runs can never double-credit;
+//  - a gateway-reported amount that does not match the amount the order was
+    //    created for is NEVER credited — it is flagged for manual review.
+const rupayxOrderLocks = new Map();
+function withRupayxOrderLock(orderId, fn) {
+  const prev = rupayxOrderLocks.get(orderId) || Promise.resolve();
+  const run = prev.then(fn, fn); // run after the predecessor settles either way
+  const guard = run.catch(() => {});
+  rupayxOrderLocks.set(orderId, guard);
+  guard.then(() => { if (rupayxOrderLocks.get(orderId) === guard) rupayxOrderLocks.delete(orderId); });
+  return run;
+}
+function rupayxRowExtra(row) {
+  try { return typeof row.extra_data === 'string' ? JSON.parse(row.extra_data) : (row.extra_data || {}); } catch (e) { return {}; }
+}
+// The INR figure this order was CREATED for (stored server-side at
+// creation). Used only to VERIFY the gateway's echo — the credited amount
+// always comes from the local row's package_amount via the existing service.
+function rupayxExpectedAmountInr(row) {
+  const extra = rupayxRowExtra(row);
+  const gwAmount = Number(extra.gateway_amount_inr);
+  if (Number.isFinite(gwAmount) && gwAmount > 0) return Math.round(gwAmount);
+  const amt = Number(row.package_amount) || 0;
+  return String(row.currency || 'INR').toUpperCase() === 'USDT' ? Math.round(amt * USDT_TO_INR) : Math.round(amt);
+}
+const RUPAYX_SUCCESS_STATES = ['SUCCESS', 'SUCCESSFUL', 'PAID', 'SETTLED', 'COMPLETED', 'CONFIRMED'];
+// FAILURE is the literal the live RuPayX order-status API actually returns
+// for unpaid/expired orders (verified against the real gateway 2026-10-29);
+// without it those rows fell through to 'pending' and could never leave
+// PENDING. The other literals are the documented/known aliases.
+const RUPAYX_FAILED_STATES = ['FAILED', 'FAILURE', 'FAIL', 'EXPIRED', 'CANCELLED', 'CANCELED', 'DECLINED'];
+// Applies ONE gateway answer to the local pending row. Ordinary gateway
+// states never throw; only infrastructure/settlement errors do.
+async function processRupayxGatewayStatus(row, d) {
+  const orderId = String(row.payment_id);
+  const st = String((d && (d.payment_status || d.status)) || '').toUpperCase();
+  const rowStatus = String(row.status || '').toLowerCase();
+  if (rowStatus === 'settled') {
+    return { orderId, gatewayStatus: st || 'UNKNOWN', action: 'already_settled', settled: true, duplicate: true, rowStatus: 'settled' };
+  }
+  if (RUPAYX_SUCCESS_STATES.includes(st)) {
+    const gwRaw = d && d.amount;
+    const hasGwAmount = gwRaw !== undefined && gwRaw !== null && gwRaw !== '';
+    const expected = rupayxExpectedAmountInr(row);
+    if (hasGwAmount && Number.isFinite(Number(gwRaw)) && Math.round(Number(gwRaw)) !== expected) {
+      await pool.query("UPDATE payments SET extra_data=? WHERE payment_id=? AND status<>'settled'",
+        [JSON.stringify({ source: 'rupayx', gateway_status: st, amount_mismatch: true, gateway_amount: Number(gwRaw), expected_amount: expected, review_required: true }), orderId]);
+      console.error('rupayx reconcile: amount mismatch on ' + orderId + ' (gateway=' + gwRaw + ' expected=' + expected + ') — NOT credited, flagged for review.');
+      return { orderId, gatewayStatus: st, action: 'amount_mismatch', settled: false, duplicate: false, gatewayAmount: Number(gwRaw), expectedAmount: expected, rowStatus: String(row.status) };
+    }
+    const rowExtra = rupayxRowExtra(row);
+    const settleCurrency = String(row.currency || 'INR').toUpperCase() === 'USDT' ? 'USDT' : 'INR';
+    const settlement = await settleSuccessfulPayment({
+      paymentId: orderId,
+      transactionId: String(d.utr || orderId).slice(0, 200),
+      paymentStatus: 'successful',
+      currency: settleCurrency,
+      packageAmount: Number(row.package_amount),
+      packageName: String(rowExtra.package_name || 'RuPayX package').slice(0, 120)
+    }, String(row.uid));
+    const duplicate = !!(settlement && settlement.duplicate);
+    if (!duplicate) {
+      // The pending order row already exists, so settlement did not insert a
+      // second payments row — mirror the settled values (incl. commission)
+      // onto it so dashboards and ledger reconciliation stay exact. The
+      // status guard makes the mirror write single-winner if two paths race.
+      await pool.query("UPDATE payments SET status='settled', transaction_id=?, settled_at=?, commission=?, commission_rate=?, deposit_value_inr=? WHERE payment_id=? AND status<>'settled'",
+        [String(d.utr || orderId).slice(0, 200), new Date(),
+         Number((settlement && settlement.commission) || 0), Number((settlement && settlement.referrerRate) || 0),
+         Number((settlement && settlement.depositValueInr) || Number(row.package_amount) || 0), orderId]);
+    }
+    return { orderId, gatewayStatus: st, action: duplicate ? 'already_credited' : 'settled', settled: true, duplicate, utr: d && d.utr ? String(d.utr) : null, rowStatus: 'settled', commission: Number((settlement && settlement.commission) || 0) };
+  }
+  if (RUPAYX_FAILED_STATES.includes(st)) {
+    if (rowStatus !== 'failed') {
+      await pool.query("UPDATE payments SET status='failed', extra_data=? WHERE payment_id=? AND status<>'settled'",
+        [JSON.stringify({ source: 'rupayx', gateway_status: st }), orderId]);
+    }
+    return { orderId, gatewayStatus: st, action: 'marked_failed', settled: false, duplicate: false, rowStatus: 'failed' };
+  }
+  return { orderId, gatewayStatus: st || 'UNKNOWN', action: 'pending', settled: false, duplicate: false, rowStatus: String(row.status) };
+}
+// Polls the gateway for ONE order and applies the verified result under the
+// per-order lock. Used by the user-facing poll, the admin sweep and the timer.
+async function reconcileRupayxOrder(row, cfg) {
+  const orderId = String(row.payment_id);
+  return withRupayxOrderLock(orderId, async () => {
+    // Docs request format: GET /api/order-status?user_token=xxx&order_id=xxx
+    const gw = await rupayxCall(cfg, 'GET', '/order-status?user_token=' + encodeURIComponent(cfg.apiToken) + '&order_id=' + encodeURIComponent(orderId));
+    const [rows] = await pool.query('SELECT * FROM payments WHERE payment_id=? LIMIT 1', [orderId]);
+    const fresh = rows[0];
+    if (!fresh) return { orderId, action: 'row_missing', settled: false, rowStatus: 'missing' };
+    return processRupayxGatewayStatus(fresh, gw.data || {});
+  });
+}
+// Reconciles pending (optionally also failed) RuPayX orders in one pass.
+// Read-only against the gateway; all writes go through the shared processor.
+let rupayxSweepRunning = false;
+async function rupayxReconcileSweep({ limit = 25, includeFailed = false } = {}) {
+  if (rupayxSweepRunning) return { skipped: 'already-running' };
+  rupayxSweepRunning = true;
+  try {
+    const cfg = await rupayxConfig();
+    if (!cfg.apiToken || !cfg.liveEnabled) return { skipped: 'gateway-not-configured' };
+    if ((await paymentMode()) !== 'live') return { skipped: 'demo-mode' };
+    const lim = Math.max(1, Math.min(100, Number(limit) || 25));
+    const statuses = includeFailed ? ['pending', 'failed'] : ['pending'];
+    const [rows] = await pool.query(
+      'SELECT * FROM payments WHERE gateway_reference=? AND status IN (' + statuses.map(() => '?').join(',') + ') ORDER BY id ASC LIMIT ' + lim,
+      ['rupayx', ...statuses]);
+    if (!rows.length) return { scanned: 0, settled: 0, alreadyCredited: 0, markedFailed: 0, stillPending: 0, mismatches: 0, errors: 0, results: [] };
+    const results = [];
+    for (const row of rows) {
+      try {
+        results.push(await reconcileRupayxOrder(row, cfg));
+      } catch (e) {
+        // Never leak the token through an error message (it is a query param).
+        const raw = String((e && e.message) || e);
+        const msg = (cfg.apiToken ? raw.split(cfg.apiToken).join('[redacted]') : raw).slice(0, 200);
+        results.push({ orderId: row.payment_id, action: 'error', settled: false, error: msg });
+      }
+    }
+    const count = a => results.filter(x => x.action === a).length;
+    return {
+      scanned: rows.length,
+      settled: count('settled'),
+      alreadyCredited: count('already_credited') + count('already_settled'),
+      markedFailed: count('marked_failed'),
+      stillPending: count('pending'),
+      mismatches: count('amount_mismatch'),
+      errors: count('error') + count('row_missing'),
+      results
+    };
+  } finally { rupayxSweepRunning = false; }
+}
+// Background reconciliation timer: the gateway sends NO webhook, so server-
+// side polling is the only way a completed payment settles when the payer
+// never returns. LIVE mode + configured token only; no gateway calls when no
+// pending orders exist; every run is idempotent. Disabled in the isolated
+// test environment (RUPAYX_SWEEP_DISABLED) so suites keep deterministic state.
+let rupayxSweepTimer = null;
+function startRupayxReconciliation() {
+  if (rupayxSweepTimer) return;
+  rupayxSweepTimer = setInterval(async () => {
+    try {
+      const out = await rupayxReconcileSweep({ limit: 25 });
+      if (out && !out.skipped && (out.settled || out.mismatches || out.errors)) {
+        console.log('[rupayx-reconcile] scanned=' + out.scanned + ' settled=' + out.settled + ' markedFailed=' + out.markedFailed + ' mismatch=' + out.mismatches + ' errors=' + out.errors);
+      }
+    } catch (e) { console.error('rupayx reconcile sweep:', (e && e.message) || e); }
+  }, 60 * 1000);
+  try { if (typeof rupayxSweepTimer.unref === 'function') rupayxSweepTimer.unref(); } catch (e) {}
+}
+
 // ---- TRUSTED PAYMENT VERIFICATION (also the return/redirect target) -------
 // Status comes ONLY from polling the gateway with the secret token — the
 // redirect query string is never trusted (the provider defines no webhook
-// signature, and its own docs say to verify via the order-status API).
+// signature, and its own docs say to verify via the order-status API). The
+// handler below shares one reconciliation code path with the admin sweep and
+// the background timer, so every entry point settles identically and
+// exactly once.
 app.get("/api/rupayx/order-status", requireAuth, async (req, res) => {
   try {
     const orderId = String(req.query?.order_id || '').trim().slice(0, 80);
@@ -5673,45 +5844,61 @@ app.get("/api/rupayx/order-status", requireAuth, async (req, res) => {
     const me = String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || '');
     if (String(row.uid) !== me && !isAdminUser(req.auth.user)) return res.status(403).json({ error: 'This order belongs to another user.' });
     const cfg = await rupayxGuard();
-    // Docs request format: GET /api/order-status?user_token=xxx&order_id=xxx
-    const gw = await rupayxCall(cfg, 'GET', '/order-status?user_token=' + encodeURIComponent(cfg.apiToken) + '&order_id=' + encodeURIComponent(orderId));
-    const d = gw.data || {};
-    const st = String(d.payment_status || d.status || '').toUpperCase();
-    let settled = false, duplicate = false;
-    if (String(row.status).toLowerCase() === 'settled') {
-      settled = true; duplicate = true;
-    } else if (['SUCCESS', 'SUCCESSFUL', 'PAID', 'SETTLED', 'COMPLETED', 'CONFIRMED'].includes(st)) {
-      let rowExtra = {};
-      try { rowExtra = typeof row.extra_data === 'string' ? JSON.parse(row.extra_data) : (row.extra_data || {}); } catch (e) { rowExtra = {}; }
-      const settleCurrency = String(row.currency || 'INR').toUpperCase() === 'USDT' ? 'USDT' : 'INR';
-      const settlement = await settleSuccessfulPayment({
-        paymentId: orderId,
-        transactionId: String(d.utr || orderId).slice(0, 200),
-        paymentStatus: 'successful',
-        currency: settleCurrency,
-        packageAmount: Number(row.package_amount),
-        packageName: String(rowExtra.package_name || 'RuPayX package').slice(0, 120)
-      }, String(row.uid));
-      duplicate = !!(settlement && settlement.duplicate);
-      settled = true;
-      // The pending order row already exists, so settlement did not insert a
-      // second payments row — mirror the settled values (incl. commission)
-      // onto it so dashboards and ledger reconciliation stay exact.
-      if (!duplicate) {
-        await pool.query("UPDATE payments SET status='settled', transaction_id=?, settled_at=?, commission=?, commission_rate=?, deposit_value_inr=? WHERE payment_id=?",
-          [String(d.utr || orderId).slice(0, 200), new Date(),
-           Number(settlement?.commission || 0), Number(settlement?.referrerRate || 0),
-           Number(settlement?.depositValueInr || Number(row.package_amount) || 0), orderId]);
-      }
-    } else if (['FAILED', 'EXPIRED', 'CANCELLED', 'CANCELED', 'DECLINED'].includes(st)) {
-      await pool.query("UPDATE payments SET status='failed', extra_data=? WHERE payment_id=? AND status<>'settled'",
-        [JSON.stringify({ source: 'rupayx', gateway_status: st }), orderId]);
-    }
-    res.json({ success: true, data: { orderId, gatewayStatus: st || 'UNKNOWN', settled, duplicate, utr: d.utr ? String(d.utr) : null, orderStatus: String(row.status) } });
+    // Shared reconciliation path (see above): gateway-verified status only.
+    const out = await reconcileRupayxOrder(row, cfg);
+    res.json({ success: true, data: {
+      orderId,
+      gatewayStatus: out.gatewayStatus || 'UNKNOWN',
+      settled: !!out.settled,
+      duplicate: !!out.duplicate,
+      utr: out.utr || null,
+      orderStatus: out.rowStatus || String(row.status),
+      action: out.action
+    } });
   } catch (e) {
     if (e && e.expected) return res.status(Number(e.expected) > 100 ? Number(e.expected) : 400).json({ error: e.message });
     console.error('rupayx order-status', e && e.message ? e.message : e);
     res.status(502).json({ error: 'Could not verify the payment with RuPayX right now. Please try again.' });
+  }
+});
+
+// ---- MAIN-ADMIN RECONCILIATION SWEEP (fixes the PENDING-forever defect) ----
+// RuPayX confirms payment on ITS dashboard while EarningPay keeps showing
+// PENDING whenever the payer never returns to the redirect URL (there is no
+// webhook). This endpoint re-verifies every pending order against the
+// official order-status API and applies verified results through the existing
+// settlement service — updating the payment row, wallet, total deposit,
+// history and dashboard aggregates exactly once per payment, transactionally
+// via the existing service. Main Admin only; audit-logged; never returns or
+// logs credentials.
+app.post("/api/admin/rupayx/reconcile", requireMainAdmin, async (req, res) => {
+  try {
+    const out = await rupayxReconcileSweep({
+      limit: req.body?.limit,
+      // Default: re-verify failed orders too (a payment can complete at the
+      // gateway after a local FAILURE mark; the gateway is the source of
+      // truth). Callers can restrict to pending-only with includeFailed:false.
+      includeFailed: req.body?.includeFailed !== false
+    });
+    if (out.skipped) return res.json({ success: true, data: out });
+    await logAdminAction({
+      adminUid: String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || ''),
+      action: 'rupayx_reconcile_run',
+      targetUid: 'rupayx_pending',
+      referenceId: null,
+      amount: 0,
+      metadata: {
+        scanned: out.scanned, settled: out.settled, alreadyCredited: out.alreadyCredited,
+        markedFailed: out.markedFailed, stillPending: out.stillPending,
+        mismatches: out.mismatches, errors: out.errors
+        // Per-order results deliberately NOT copied into the audit row:
+        // financial detail stays out of logs beyond counts and order ids.
+      }
+    });
+    res.json({ success: true, data: out });
+  } catch (e) {
+    console.error('rupayx reconcile', e && e.message ? e.message : e);
+    res.status(500).json({ error: e.message || 'Reconciliation failed.' });
   }
 });
 
@@ -8242,6 +8429,11 @@ const autoBackupTimer = setInterval(async () => {
   finally { autoBackupRunning = false; }
 }, 60 * 60 * 1000);
 try { if (autoBackupTimer && typeof autoBackupTimer.unref === 'function') autoBackupTimer.unref(); } catch (e) {}
+// Server-side payment reconciliation: the gateway has no webhook, so verified
+// orders must settle even when the payer never returns from the redirect.
+// Idempotent, LIVE-mode only, token required. The isolated test environment
+// disables it (RUPAYX_SWEEP_DISABLED) to keep suite state deterministic.
+try { if (process.env.RUPAYX_SWEEP_DISABLED !== '1') startRupayxReconciliation(); } catch (e) { console.error('rupayx reconcile start:', e.message || e); }
 // -----------------------------------------------------------------------------
     app.listen(PORT,HOST,()=>console.log(`EarningPay Node.js + MySQL server running at http://${HOST}:${PORT}`));
   }catch(e){

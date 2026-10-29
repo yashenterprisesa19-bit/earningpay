@@ -101,7 +101,12 @@ export async function ensureServer() {
         DB_NAME: TEST_DB,
         PORT: String(TEST_PORT),
         FRONTEND_URL: TEST_BASE,
-        RESET_BASE_URL: TEST_BASE
+        RESET_BASE_URL: TEST_BASE,
+        // The background RuPayX reconciliation timer must never touch suite
+        // state: suites drive gateway status manually through the mock gateway
+        // and assert exact row states. Reconciliation is exercised directly
+        // through the admin endpoint instead.
+        RUPAYX_SWEEP_DISABLED: '1'
       });
       // Live gateway secrets must never reach the isolated test server: the
       // RuPayX suites assert the initial state is blocked/unconfigured and

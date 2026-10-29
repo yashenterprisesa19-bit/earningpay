@@ -627,3 +627,74 @@ Secrets: no API tokens, `.env` files, or financial data committed (token lives o
 in workspace env). Remote hash verified against local commit; working tree clean.
 
 ---
+
+## Session 2026-10-29 — RuPayX PENDING-forever root cause, live reconciliation, complete demo cleanup
+
+### 1. Root cause of "gateway PAID but EarningPay stays PENDING" — TWO defects
+
+1. **No webhook exists** — RuPayX defines no server-to-server callback (verified:
+   no unsigned callback/webhook route, provider offers none). Settlement depended
+   entirely on the payer's browser returning to the order-status redirect URL, so
+   any payment whose payer never returned stayed PENDING forever — while the
+   gateway dashboard showed the money received.
+2. **`FAILURE` literal not recognized** — the live order-status API returns
+   `payment_status: "FAILURE"` for unpaid orders, but `RUPAYX_FAILED_STATES` only
+   listed `FAILED/EXPIRED/CANCELLED/...`, so failed orders fell through to the
+   generic `pending` action and could never leave PENDING either. Fixed by adding
+   `FAILURE`/`FAIL` (verified against the real gateway on this date).
+
+### 2. Reconciliation mechanism (the fix)
+
+- Shared idempotent path `reconcileRupayxOrder()` used by (a) the user-facing
+  `/api/rupayx/order-status` poll, (b) `POST /api/admin/rupayx/reconcile`
+  (Main Admin, audit-logged counts only), and (c) a 60s background timer
+  (`RUPAYX_SWEEP_DISABLED=1` in isolated tests). Status comes ONLY from polling
+  the gateway with the secret token — redirect query strings are never trusted.
+- Exactly-once credit via `processed_payments` guard + `status<>'settled'`
+  single-winner UPDATE; amount echoed by the gateway must match the order's
+  stored `gateway_amount_inr` or the order is flagged `amount_mismatch` /
+  `review_required` and never credited. Existing settlement service (commissions,
+  activation, referral rules) untouched.
+
+### 3. Live reconciliation results (earningpay_local, preview :3000)
+
+Backups: `backups/pre_live_reconcile_20261029_121939.sql.gz` (+sha256 sidecar,
+50 tables, gzip verified) and earlier `pre_cleanup_*` / `pre_reset_feature_*`.
+
+- `RUPAYX_1793193823469de98ec35` ₹100 (UTR 2026-10-28 21:24:59): gateway SUCCESS
+  → **settled 2026-10-29T12:18:18Z** by the background timer 60s after restart
+  (no human action). `totaldeposit` 0→100, activation active, guard rows = 1
+  (credited exactly once). Wallet `balance` stays 0 BY DESIGN: in this app
+  deposits credit `totaldeposit` + activation; `balance` grows only from
+  earnings/commissions (existing business logic, unchanged).
+- 5 Oct-24 admin test orders: gateway `FAILURE` → all marked `failed`, credited 0.
+- Payment table after: 1 settled / 5 failed / **0 pending**; guard rows = 1.
+- Audit: `admin_action_ledger_v2` rows #444/#445 (`rupayx_reconcile_run`, counts only).
+- API verification (admin token): `/api/auth/me` totaldeposit=100 + active;
+  `/api/admin/all-data` 1 settled / 0 pending, exactly 1 user (UM0001 preserved);
+  `user-search` settledCount=1 settledInr=100; commission-report reconciled.
+
+### 4. Demo/test cleanup final state
+
+users = 1 (main admin `UM0001`, credentials/role untouched); demo markers = 0;
+processed/referral_commissions/agent_applications = 0; withdrawals = 1 approved
+(real record, untouched). Before/after tables are in audit rows #436 and §prior.
+
+### 5. Tests (this session)
+
+19 suites / **1,002 checks, 0 failures** after the changes: rupayx 145 (new
+reconciliation stages: pending / settle-once / repeat-no-double-credit /
+duplicate-poll / FAILED→marked / late-FAILED→settled / amount-mismatch / demo-mode
+skip / token-leak / audit), payment_mode 38, payment_options 51, livemode 30,
+financial 69, commission 61, referral 36, demo_reset 61, user_reset 43,
+withdraw 35, manual_deposit 83, e2e_master 117, e2e_admin 90, admin_panel 65,
+p0_security 36, register 10, postcleanup 19+10, verify_running 13. Two stale
+post-cleanup expectations updated to derive from verified settled rows instead of
+hardcoded zeros (the real ₹100 settlement legitimately made them nonzero).
+
+### 6. Blockers unchanged
+
+Payout API authorization still unconfirmed with RuPayX → withdrawals remain on
+the existing admin-approval flow; no production deploy performed.
+
+---

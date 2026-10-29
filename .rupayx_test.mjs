@@ -41,7 +41,7 @@ async function registerUser(tag) {
 }
 
 // ---------------- LOCAL MOCK GATEWAY (docs-shaped responses) ----------------
-const mockState = { payStatus: 'PENDING', lastToken: null, lastBodyToken: null, lastOrderBody: null, lastStatusQueryToken: null, lastPayoutBody: null, lastWalletCall: false, port: 0 };
+const mockState = { payStatus: 'PENDING', payAmount: null, lastToken: null, lastBodyToken: null, lastOrderBody: null, lastStatusQueryToken: null, lastPayoutBody: null, lastWalletCall: false, port: 0 };
 const mock = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://127.0.0.1');
   let body = '';
@@ -50,7 +50,13 @@ const mock = http.createServer((req, res) => {
     const send = (code, obj) => { res.statusCode = code; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(obj)); };
     if (u.pathname === '/__set') {
       if (u.searchParams.get('pay')) mockState.payStatus = u.searchParams.get('pay');
-      return send(200, { ok: true, payStatus: mockState.payStatus });
+      // Optional amount echo (the LIVE gateway echoes `amount` on order-status).
+      // amt=none clears it so responses keep their original shape.
+      if (u.searchParams.has('amt')) {
+        const a = u.searchParams.get('amt');
+        mockState.payAmount = (a === '' || a === 'none') ? null : Number(a);
+      }
+      return send(200, { ok: true, payStatus: mockState.payStatus, payAmount: mockState.payAmount });
     }
     const tok = req.headers['x-api-token'];
     mockState.lastToken = tok === undefined ? null : String(tok);
@@ -71,7 +77,9 @@ const mock = http.createServer((req, res) => {
       // nonexistent order returns 404 {"message":"Order not found."} — this
       // is exactly what the documented connectivity probe relies on.
       if (String(oid || '').startsWith('RUPAYX_PROBE_')) return send(404, { status: false, message: 'Order not found.' });
-      return send(200, { payment_status: mockState.payStatus, utr: 'MOCKUTR-' + String(oid).slice(-8) + '-' + Date.now(), method: 'UPI' });
+      const statusBody = { payment_status: mockState.payStatus, utr: 'MOCKUTR-' + String(oid).slice(-8) + '-' + Date.now(), method: 'UPI' };
+      if (mockState.payAmount !== null && mockState.payAmount !== undefined && !Number.isNaN(mockState.payAmount)) statusBody.amount = mockState.payAmount;
+      return send(200, statusBody);
     }
     if (req.method === 'POST' && u.pathname === '/api/create-payout') {
       const b = JSON.parse(body || '{}');
@@ -100,6 +108,7 @@ await new Promise(res => mock.listen(0, '127.0.0.1', res));
 mockState.port = mock.address().port;
 const MOCK_BASE = `http://127.0.0.1:${mockState.port}/api`;
 const setMock = async pay => { await fetch(`http://127.0.0.1:${mockState.port}/__set?pay=${pay}`); };
+const setMockAmt = async amt => { await fetch(`http://127.0.0.1:${mockState.port}/__set?amt=${amt}`); };
 
 // ---------------- setup ----------------
 const al = await j('POST', '/api/admin/panel-login', { userId: ADMIN_CREDS.email, password: ADMIN_CREDS.password });
@@ -431,8 +440,138 @@ check(r.status === 200 && r.d.data.reconciliation && r.d.data.reconciliation.mat
 check((r.d.data.recent || []).some(x => x.paymentId === orderId), 'commission report: gateway commission row visible', r.d.data.recent && r.d.data.recent[0]);
 
 // ===========================================================================
-// 9. jsdom UI — config screen renders (token never present)
+// 8b. RECONCILIATION — the fix for "gateway PAID but EarningPay stays PENDING"
+// The provider defines NO webhook, so settlement used to depend entirely on
+// the payer's browser returning to the order-status URL. The admin sweep
+// re-verifies pending orders against the official order-status API and
+// applies verified results through the SAME settlement service — exactly once
+// per payment, never from redirect/frontend input, never on amount mismatch.
+// NOTE: a sweep processes EVERY scanned row, so each stage below leaves
+// exactly one order under test in the scanned pool.
 // ===========================================================================
+r = await j('POST', '/api/admin/rupayx/reconcile', {}, null);
+check(r.status === 401, 'reconcile: no token -> 401', r.status);
+r = await j('POST', '/api/admin/rupayx/reconcile', {}, SECTOK);
+check(r.status === 403, 'reconcile: support role -> 403', r.status);
+
+// a) gateway still PENDING -> stays pending, wallet + total deposit untouched
+await setMock('PENDING');
+await setMockAmt('none');
+r = await j('POST', '/api/rupayx/create-order', { amount: 100, packageName: 'Reconcile Pending' }, BUY.token);
+const recA = r.d.data && r.d.data.orderId;
+check(r.status === 200 && !!recA, 'reconcile: pending order created', r.status);
+const recBal0 = await one('SELECT `balance`, `totaldeposit` FROM users WHERE uid=?', [BUY.uid]);
+r = await j('POST', '/api/admin/rupayx/reconcile', { includeFailed: false }, TOK);
+check(r.status === 200 && !!r.d.success && !!r.d.data, 'reconcile: sweep runs as main admin', r.d.data && { scanned: r.d.data.scanned });
+check(!JSON.stringify(r.d).includes('SECRET_TOKEN_ABC'), 'reconcile: response never carries the token', null);
+const recResA = (r.d.data.results || []).find(x => x.orderId === recA);
+check(!!recResA && recResA.action === 'pending' && recResA.settled === false,
+  'reconcile: gateway PENDING -> left pending, not credited', recResA);
+const recRowA = await one('SELECT status FROM payments WHERE payment_id=?', [recA]);
+check(String(recRowA.status) === 'pending', 'reconcile: pending row unchanged', recRowA);
+const recBal1 = await one('SELECT `balance`, `totaldeposit` FROM users WHERE uid=?', [BUY.uid]);
+check(Number(recBal1.balance) === Number(recBal0.balance) && Number(recBal1.totaldeposit) === Number(recBal0.totaldeposit),
+  'reconcile: pending -> wallet/total-deposit unchanged', { was: recBal0, now: recBal1 });
+
+// b) gateway SUCCESS (amount echo matches) -> settles EXACTLY ONCE
+await setMock('SUCCESS');
+await setMockAmt('100');
+r = await j('POST', '/api/admin/rupayx/reconcile', { includeFailed: false }, TOK);
+const recResB = (r.d.data.results || []).find(x => x.orderId === recA);
+check(!!recResB && recResB.action === 'settled' && recResB.settled === true,
+  'reconcile: verified gateway SUCCESS settles the pending order', recResB);
+const recRowB = await one('SELECT * FROM payments WHERE payment_id=?', [recA]);
+check(String(recRowB.status) === 'settled' && !!recRowB.settled_at, 'reconcile: payment row settled with settled_at', { status: recRowB.status });
+const recBal2 = await one('SELECT `balance`, `totaldeposit` FROM users WHERE uid=?', [BUY.uid]);
+check(Number(recBal2.totaldeposit) === Number(recBal1.totaldeposit) + 100,
+  'reconcile: total deposit credited exactly +100 (existing credit rules)', { was: recBal1.totaldeposit, now: recBal2.totaldeposit });
+const recGuard1 = await one('SELECT COUNT(*) c FROM processed_payments WHERE payment_id=?', [recA]);
+check(Number(recGuard1.c) === 1, 'reconcile: exactly one settlement guard row', recGuard1.c);
+// repeat runs must never re-credit: the settled order leaves the pending pool
+r = await j('POST', '/api/admin/rupayx/reconcile', { includeFailed: false }, TOK);
+const recResR = (r.d.data.results || []).find(x => x.orderId === recA);
+check(!recResR, 'reconcile: repeat sweep does not re-process the settled order', recResR || 'absent from pending pool');
+const recBal3 = await one('SELECT `balance`, `totaldeposit` FROM users WHERE uid=?', [BUY.uid]);
+check(Number(recBal3.totaldeposit) === Number(recBal2.totaldeposit) && Number(recBal3.balance) === Number(recBal2.balance),
+  'reconcile: repeated sweeps never double-credit the wallet', { once: recBal2, twice: recBal3 });
+const recGuard2 = await one('SELECT COUNT(*) c FROM processed_payments WHERE payment_id=?', [recA]);
+check(Number(recGuard2.c) === 1, 'reconcile: still exactly one guard row after repeats', recGuard2.c);
+// the user-facing poll shares the same path -> duplicate=true, still no credit
+r = await j('GET', `/api/rupayx/order-status?order_id=${recA}`, null, BUY.token);
+check(r.status === 200 && r.d.data.settled === true && r.d.data.duplicate === true,
+  'reconcile: shared path — later poll of the settled order reports duplicate', r.d.data);
+
+// c) gateway FAILED -> marked failed, never credited (only this order pending).
+//    Uses the literal the LIVE gateway really returns (verified 2026-10-29).
+await setMock('FAILURE');
+await setMockAmt('none');
+r = await j('POST', '/api/rupayx/create-order', { amount: 100, packageName: 'Reconcile Fail' }, BUY.token);
+const recC = r.d.data && r.d.data.orderId;
+check(r.status === 200 && !!recC, 'reconcile: second order created (₹100)', r.status);
+r = await j('POST', '/api/admin/rupayx/reconcile', { includeFailed: false }, TOK);
+const recResC = (r.d.data.results || []).find(x => x.orderId === recC);
+check(!!recResC && recResC.action === 'marked_failed' && recResC.settled === false,
+  'reconcile: gateway FAILED -> marked failed', recResC);
+const recRowC = await one('SELECT status FROM payments WHERE payment_id=?', [recC]);
+check(String(recRowC.status) === 'failed', 'reconcile: failed row persisted', recRowC);
+const recBal4 = await one('SELECT `balance`, `totaldeposit` FROM users WHERE uid=?', [BUY.uid]);
+check(Number(recBal4.totaldeposit) === Number(recBal3.totaldeposit),
+  'reconcile: failed order credited NOTHING', { was: recBal3.totaldeposit, now: recBal4.totaldeposit });
+
+// d) includeFailed: a FAILED order the gateway later reports as PAID (amount
+//    matches) settles — the gateway is the source of truth, exactly once
+await setMock('SUCCESS');
+await setMockAmt('100');
+const recBal6 = await one('SELECT `balance`, `totaldeposit` FROM users WHERE uid=?', [BUY.uid]);
+r = await j('POST', '/api/admin/rupayx/reconcile', { includeFailed: true }, TOK);
+const recResE = (r.d.data.results || []).find(x => x.orderId === recC);
+check(!!recResE && recResE.action === 'settled' && recResE.settled === true,
+  'reconcile: gateway-verified SUCCESS settles a previously FAILED order', recResE);
+const recRowE = await one('SELECT status FROM payments WHERE payment_id=?', [recC]);
+check(String(recRowE.status) === 'settled', 'reconcile: late-paid order row settled', recRowE);
+const recBal7 = await one('SELECT `balance`, `totaldeposit` FROM users WHERE uid=?', [BUY.uid]);
+check(Number(recBal7.totaldeposit) === Number(recBal6.totaldeposit) + 100,
+  'reconcile: late-paid order credited exactly +100, once', { was: recBal6.totaldeposit, now: recBal7.totaldeposit });
+const recGuard3 = await one('SELECT COUNT(*) c FROM processed_payments WHERE payment_id=?', [recC]);
+check(Number(recGuard3.c) === 1, 'reconcile: late-paid order has exactly one guard row', recGuard3.c);
+await setMockAmt('none');
+
+// e) amount mismatch -> NEVER credited, flagged for manual review
+await setMock('SUCCESS');
+await setMockAmt('999');
+r = await j('POST', '/api/rupayx/create-order', { amount: 100, packageName: 'Reconcile Mismatch' }, BUY.token);
+const recD = r.d.data && r.d.data.orderId;
+check(r.status === 200 && !!recD, 'reconcile: third order created (₹100)', r.status);
+r = await j('POST', '/api/admin/rupayx/reconcile', { includeFailed: false }, TOK);
+const recResD = (r.d.data.results || []).find(x => x.orderId === recD);
+check(!!recResD && recResD.action === 'amount_mismatch' && recResD.settled === false && Number(recResD.gatewayAmount) === 999,
+  'reconcile: gateway amount 999 != ordered 100 -> amount_mismatch, NOT credited', recResD);
+const recRowD = await one('SELECT * FROM payments WHERE payment_id=?', [recD]);
+check(String(recRowD.status) === 'pending', 'reconcile: mismatched order stays pending for review', { status: recRowD.status });
+const recExtraD = (typeof recRowD.extra_data === 'string' ? JSON.parse(recRowD.extra_data) : recRowD.extra_data) || {};
+check(recExtraD.amount_mismatch === true && recExtraD.review_required === true && Number(recExtraD.expected_amount) === 100,
+  'reconcile: mismatch flagged in extra_data with expected amount', recExtraD);
+const recBal8 = await one('SELECT `balance`, `totaldeposit` FROM users WHERE uid=?', [BUY.uid]);
+check(Number(recBal8.totaldeposit) === Number(recBal7.totaldeposit) && Number(recBal8.balance) === Number(recBal7.balance),
+  'reconcile: mismatched amount credited NOTHING', { was: recBal7, now: recBal8 });
+await setMockAmt('none');
+
+// f) DEMO mode: the sweep refuses to touch the gateway (server-enforced)
+await j('POST', '/api/admin/payment-mode', { mode: 'demo', confirm: 'CONFIRM' }, TOK);
+r = await j('POST', '/api/admin/rupayx/reconcile', {}, TOK);
+check(r.status === 200 && r.d.data && r.d.data.skipped === 'demo-mode',
+  'reconcile: DEMO mode skips the sweep entirely (server-enforced)', r.d.data);
+await j('POST', '/api/admin/payment-mode', { mode: 'live', confirm: 'CONFIRM' }, TOK);
+
+// g) audit trail exists with counts only — no token, no customer financial data
+const recAud = await one("SELECT * FROM admin_action_ledger_v2 WHERE action='rupayx_reconcile_run' ORDER BY id DESC LIMIT 1");
+check(!!recAud && String(recAud.metadata_json || '').includes('scanned'), 'reconcile: audit row written with counts', recAud && String(recAud.metadata_json).slice(0, 200));
+check(!String((recAud && recAud.metadata_json) || '').includes('SECRET_TOKEN_ABC'), 'reconcile: audit row carries no token', null);
+await setMock('SUCCESS');
+
+// ===========================================================================
+// 9. jsdom UI — config screen renders (token never present)
+// ============================================================================
 const env = await loadPage('admin_2.html', { token: TOK, user: { uid: 'UM0001M' }, waitMs: 4000 });
 const w = env.window;
 check(!(env.pageErrors || []).some(e => /SyntaxError/.test(e)), 'UI: panel parses', (env.pageErrors || []).slice(0, 1));

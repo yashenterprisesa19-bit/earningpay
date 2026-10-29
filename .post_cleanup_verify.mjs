@@ -30,9 +30,18 @@ check(!/[0-9a-f]{32}/i.test(JSON.stringify(loginRest)), 'login response leaks no
 const me = await J('GET', '/api/admin/all-data', null, T);
 const users = (me.d.data && me.d.data.users) || [];
 const admin = users.find(u => (u.uid || u.custom_uid) === 'UM0001') || users[0] || {};
-check(Number(admin.balance || 0) === 0 && Number(admin.totalbalance || 0) === 0 && Number(admin.totaldeposit || 0) === 0,
-  'admin wallet/balance/deposit values are 0', { b: admin.balance, tb: admin.totalbalance, td: admin.totaldeposit });
-check(String(admin.activation_status || 'inactive') === 'inactive', 'admin activation_status = inactive', admin.activation_status);
+// Demo residue must be zeroed, but totaldeposit/activation legitimately match
+// verified gateway settlements: the real ₹100 RuPayX payment reconciled
+// 2026-10-29 (gateway-confirmed SUCCESS), so derive the expectation from the
+// actual settled payment rows instead of a hardcoded zero.
+const allPays = (me.d.data && me.d.data.payments) || [];
+const settledInr = allPays
+  .filter(p => String(p.status || '').toLowerCase() === 'settled' && String(p.currency || 'INR').toUpperCase() !== 'USDT')
+  .reduce((s, p) => s + Number(p.package_amount || 0), 0);
+check(Number(admin.balance || 0) === 0 && Number(admin.totalbalance || 0) === 0 && Number(admin.totaldeposit || 0) === settledInr,
+  'admin wallet 0; totaldeposit equals verified settled deposits', { b: admin.balance, tb: admin.totalbalance, td: admin.totaldeposit, settledInr });
+check(String(admin.activation_status || 'inactive') === (settledInr > 0 ? 'active' : 'inactive'),
+  'admin activation_status consistent with settled deposits', admin.activation_status);
 check(users.length === 1, 'exactly 1 user remains (admin; no real accounts deleted)', users.length);
 
 // 3. Protected withdrawal unchanged (status + amount), still visible to admin

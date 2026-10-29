@@ -66,9 +66,11 @@ if (ul.d.token) {
   const w3 = await wd(50001);
   const m = x => JSON.stringify(x.d);
   flag('699 refused by 700 minimum (running app)', /Minimum withdrawal|Minimum UPI/i.test(m(w1)), m(w1));
-  // Expected amount is derived from LIVE data — the owner-authorized DB
-  // cleanup zeroed the admin's wallet, so available = balance - totaldeposit
-  // is now 0. Assert the refusal family AND that the message carries the
+  // Expected amount is derived from LIVE data using the server's own
+  // principal-lock rule (available = max(0, balance - totaldeposit) while
+  // active directs < 30; the admin wallet is zeroed by cleanup, and the
+  // verified ₹100 gateway settlement sits in totaldeposit as locked
+  // principal). Assert the refusal family AND that the message carries the
   // true live available amount (never a hardcoded stale figure).
   const db = await mysql.createConnection({
     host: process.env.DB_HOST || '127.0.0.1', port: Number(process.env.DB_PORT || 3306),
@@ -77,7 +79,7 @@ if (ul.d.token) {
   });
   const [[av]] = await db.query('SELECT `balance`, `totaldeposit` FROM users WHERE uid=?', ['UM0001']);
   await db.end();
-  const avail = Number(av.balance || 0) - Number(av.totaldeposit || 0);
+  const avail = Math.max(0, Number(av.balance || 0) - Number(av.totaldeposit || 0));
   flag('700 refused by the available-balance rule, message carries the LIVE available amount (running app)',
     /Insufficient Available Balance/i.test(m(w2)) && m(w2).includes('\u20b9' + avail.toFixed(2)),
     m(w2) + '  [live available=\u20b9' + avail.toFixed(2) + ']');
