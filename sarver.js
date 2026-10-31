@@ -5814,11 +5814,23 @@ async function rupayxReconcileSweep({ limit = 25, includeFailed = false } = {}) 
 // pending orders exist; every run is idempotent. Disabled in the isolated
 // test environment (RUPAYX_SWEEP_DISABLED) so suites keep deterministic state.
 let rupayxSweepTimer = null;
+let rupayxLastSweepSkip = null;
 function startRupayxReconciliation() {
   if (rupayxSweepTimer) return;
+  console.log('[rupayx-reconcile] background timer armed (every 60s).');
   rupayxSweepTimer = setInterval(async () => {
     try {
       const out = await rupayxReconcileSweep({ limit: 25 });
+      if (out && out.skipped) {
+        // Safe operational signal: a skip reason (never credentials) so a
+        // silently stalled reconciliation loop is visible in server logs.
+        if (rupayxLastSweepSkip !== out.skipped) {
+          rupayxLastSweepSkip = out.skipped;
+          console.log('[rupayx-reconcile] sweep skipped: ' + out.skipped);
+        }
+      } else if (rupayxLastSweepSkip) {
+        rupayxLastSweepSkip = null;
+      }
       if (out && !out.skipped && (out.settled || out.mismatches || out.errors)) {
         console.log('[rupayx-reconcile] scanned=' + out.scanned + ' settled=' + out.settled + ' markedFailed=' + out.markedFailed + ' mismatch=' + out.mismatches + ' errors=' + out.errors);
       }
@@ -5904,50 +5916,160 @@ app.post("/api/admin/rupayx/reconcile", requireMainAdmin, async (req, res) => {
 
 // ---- PAYOUT ADAPTER (Main Admin, adapter only — withdrawal approval logic
 //      and limits stay exactly where they are today) ------------------------
+// ---- PAYOUT — official docs: https://rupayex.net/documentation ----------
+// POST /api/create-payout  (amount, method, beneficiary fields, optional
+// payout_id) · GET /api/payout-status?payout_id=…
+// Statuses documented: PENDING, APPROVED, PROCESSING, SUCCESS, REJECTED.
+// Safety model (no real transfer without explicit admin confirmation):
+//   · payout_id is DERIVED from the withdrawal id (EPWD_<id>) and is the
+//     idempotency key: a retry can never create a second transfer.
+//   · before any submit we refuse on (a) a stored payout_id, (b) an existing
+//     audit record, and (c) a gateway that already knows the payout id (a
+//     previous attempt may have landed despite a client timeout).
+//   · amount and beneficiary fields come from the WITHDRAWAL RECORD, never
+//     from client input beyond selecting the record.
+//   · withdrawal status becomes 'completed' ONLY after the gateway itself
+//     reports SUCCESS through GET /api/payout-status — never on submission.
+// Additive, backward-compatible columns on `withdrawals`:
+//   payout_id, payout_status, payout_updated_at (NULL on historic rows).
+async function ensureWithdrawalPayoutColumns() {
+  try {
+    const cols = await columns('withdrawals');
+    let changed = false;
+    if (!cols.has('payout_id')) { await pool.query('ALTER TABLE withdrawals ADD COLUMN payout_id VARCHAR(80) NULL'); changed = true; }
+    if (!cols.has('payout_status')) { await pool.query('ALTER TABLE withdrawals ADD COLUMN payout_status VARCHAR(32) NULL'); changed = true; }
+    if (!cols.has('payout_updated_at')) { await pool.query('ALTER TABLE withdrawals ADD COLUMN payout_updated_at BIGINT NULL'); changed = true; }
+    if (changed) { schemaCache.delete('withdrawals'); console.log('Added withdrawals.payout_id/payout_status/payout_updated_at columns for payout idempotency + verification.'); }
+  } catch (e) { console.error('withdrawal payout columns:', e.message || e); }
+}
+const RUPAYX_PAYOUT_SUCCESS = ['SUCCESS', 'SUCCESSFUL', 'COMPLETED', 'PAID'];
+const RUPAYX_PAYOUT_INFLIGHT = ['PENDING', 'APPROVED', 'PROCESSING'];
+// Gateway answers for “this payout id does not exist yet”.
+function rupayxPayoutNotFound(gw) {
+  if (!gw) return false;
+  if (gw.httpStatus === 404) return true;
+  const msg = String((gw.data && (gw.data.message || gw.data.error)) || '');
+  return /not found/i.test(msg);
+}
 app.post("/api/admin/rupayx/payout", requireMainAdmin, async (req, res) => {
   try {
-    const amount = Number(req.body?.amount);
-    const method = String(req.body?.method || '').toLowerCase();
-    if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: 'Payout amount must be positive.' });
-    if (!['bank', 'upi', 'crypto'].includes(method)) return res.status(400).json({ error: 'Method must be bank, upi or crypto.' });
-    // Official docs field names: bank = amount, method, account_holder,
-    // bank_name, account_number, ifsc_code (payout_id optional);
-    // UPI = amount, method, account_holder, upi_id — account_holder is
-    // required for UPI too.
+    // Live-mode gate FIRST: no gateway-bound work while disabled/demo.
+    const cfg = await rupayxGuard();
+    await ensureWithdrawalPayoutColumns();
+    const withdrawalId = String(req.body?.withdrawalId || '').trim().slice(0, 80);
+    if (!withdrawalId) return res.status(400).json({ error: 'withdrawalId is required — payouts may only be submitted against an existing withdrawal record.' });
+    const [wrows] = await pool.query('SELECT * FROM withdrawals WHERE id=? LIMIT 1', [withdrawalId]);
+    if (!wrows.length) return res.status(404).json({ error: 'Withdrawal request not found.' });
+    const w = wrows[0];
+    const wStatus = String(w.status || 'pending').toLowerCase();
+    if (wStatus !== 'approved') return res.status(409).json({ error: 'Only APPROVED withdrawals can be paid out (current status: ' + wStatus + '). Approve or reject the request first.' });
+    // Amount/fee/currency come from the record: the client can never change
+    // what gets transferred. Fee is withheld from the payout (existing rule:
+    // full amount leaves the user's balance; admin pays net = amount - fee).
+    const fee = Number(w.fee_amount) || 0;
+    const base = Number(w.net_amount) || (Number(w.amount) - fee);
+    const isUsdt = String(w.currency || 'INR').toUpperCase() === 'USDT';
+    const amount = isUsdt ? Math.round(base * USDT_TO_INR) : base; // docs: crypto amount is INR
+    if (!(amount > 0)) return res.status(400).json({ error: 'Payout amount must be positive.' });
+    if (req.body?.amount !== undefined && Number(req.body.amount) !== amount) {
+      return res.status(400).json({ error: 'Amount mismatch: the payable amount is determined server-side from the withdrawal record (₹' + amount + ').' });
+    }
+    const details = (() => { try { return w.details_json ? JSON.parse(w.details_json) : {}; } catch (e) { return {}; } })();
+    // Account holder is not stored on the withdrawal row — the registered
+    // user's name is the authoritative holder (never client input).
+    let holderName = '';
+    try { const [[uRow]] = await pool.query('SELECT `name`, `full_name`, `display_name` FROM users WHERE uid=? LIMIT 1', [w.uid]); holderName = String((uRow && (uRow.name || uRow.full_name || uRow.display_name)) || ''); } catch (e) { holderName = ''; }
+    const m = String(w.method || details.method || '').toLowerCase();
+    let method;
+    if (m.includes('upi')) method = 'upi';
+    else if (m.includes('usdt') || m.includes('crypto') || m.includes('trc')) method = 'crypto';
+    else method = 'bank';
     const payload = { amount, method };
     if (method === 'bank') {
-      const acc = String(req.body?.accountNumber || '').trim().slice(0, 34);
-      const ifsc = String(req.body?.ifsc || '').trim().slice(0, 20);
-      const bank = String(req.body?.bankName || '').trim().slice(0, 80);
-      const holder = String(req.body?.accountHolder || '').trim().slice(0, 120);
-      if (!acc || !ifsc || !holder || !bank) return res.status(400).json({ error: 'Bank payout needs accountNumber, ifsc, bankName and accountHolder.' });
+      const acc = String(w.account_number || details.account_number || '').trim().slice(0, 34);
+      const ifsc = String(w.ifsc || details.ifsc || '').trim().slice(0, 20);
+      const bank = String(w.bank_name || details.bank_name || '').trim().slice(0, 80);
+      const holder = String(details.account_holder || details.holder || details.name || holderName || '').trim().slice(0, 120);
+      if (!acc || !ifsc || !holder || !bank) return res.status(400).json({ error: 'Bank payout needs account number, IFSC, bank name and account holder on the withdrawal record.' });
       payload.account_number = acc; payload.ifsc_code = ifsc; payload.bank_name = bank; payload.account_holder = holder;
     } else if (method === 'upi') {
-      const upi = String(req.body?.upiId || '').trim().slice(0, 120);
-      const holder = String(req.body?.accountHolder || '').trim().slice(0, 120);
-      if (!upi || !holder) return res.status(400).json({ error: 'UPI payout needs upiId and accountHolder.' });
+      const upi = String(w.upi_id || details.upi_id || '').trim().slice(0, 120);
+      const holder = String(details.account_holder || details.holder || details.name || holderName || '').trim().slice(0, 120);
+      if (!upi || !holder) return res.status(400).json({ error: 'UPI payout needs a UPI id and account holder on the withdrawal record.' });
       payload.upi_id = upi; payload.account_holder = holder;
     } else {
-      const addr = String(req.body?.cryptoAddress || '').trim().slice(0, 200);
-      const net = String(req.body?.cryptoNetwork || 'TRC20').trim().slice(0, 20);
-      if (!addr) return res.status(400).json({ error: 'Crypto payout needs cryptoAddress.' });
+      const addr = String(w.usdt_address || details.address || details.crypto_address || '').trim().slice(0, 200);
+      const net = String(details.network || details.crypto_network || 'TRC20').trim().slice(0, 20);
+      if (!addr) return res.status(400).json({ error: 'Crypto payout needs a payout address on the withdrawal record.' });
       payload.crypto_address = addr; payload.crypto_network = net;
     }
-    if (req.body?.payoutId) payload.payout_id = String(req.body.payoutId).slice(0, 80);
-    const withdrawalId = req.body?.withdrawalId ? String(req.body.withdrawalId).slice(0, 80) : null;
-    const cfg = await rupayxGuard();
-    const gw = await rupayxCall(cfg, 'POST', '/create-payout', payload);
+    // Deterministic idempotency key.
+    const payoutId = ('EPWD_' + withdrawalId).slice(0, 80);
+    payload.payout_id = payoutId;
+    // Guard 1 — already submitted & stored on the row.
+    if (w.payout_id) {
+      return res.status(409).json({ error: 'A payout was already submitted for this withdrawal. Use Verify Payout Status instead — never submit twice.', data: { payoutId: String(w.payout_id), gatewayStatus: String(w.payout_status || '') } });
+    }
+    // Guard 2 — audit ledger from an earlier attempt (crash between submit & store).
+    const [lg] = await pool.query("SELECT reference_id FROM admin_action_ledger_v2 WHERE action='rupayx_payout_created' AND target_uid=? ORDER BY id DESC LIMIT 1", [withdrawalId]);
+    if (lg.length) {
+      return res.status(409).json({ error: 'A payout was already submitted for this withdrawal. Use Verify Payout Status instead — never submit twice.', data: { payoutId: String(lg[0].reference_id || payoutId), gatewayStatus: '' } });
+    }
+    // Guard 3 — ask the gateway whether it already knows this payout id
+    // (covers “submit succeeded but our write timed out”). Any answer other
+    // than an explicit NOT FOUND aborts: we never submit blind.
+    let pre = null;
+    try {
+      pre = await rupayxCall(cfg, 'GET', '/payout-status?user_token=' + encodeURIComponent(cfg.apiToken) + '&payout_id=' + encodeURIComponent(payoutId));
+    } catch (e) {
+      await logAdminAction({ adminUid: String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || ''), action: 'rupayx_payout_precheck_failed', targetUid: withdrawalId, referenceId: payoutId, amount, currency: 'INR', metadata: { phase: 'pre-check' } });
+      return res.status(502).json({ error: 'Could not verify with RuPayX whether this payout already exists — NOT submitting (duplicate risk). Retry when the gateway is reachable.' });
+    }
+    const preData = pre.httpStatus === 200 ? (pre.data || {}) : (pre.data || {});
+    const preStatus = String(preData.status || '').toUpperCase();
+    if (!rupayxPayoutNotFound(pre)) {
+      // Gateway knows this payout already — store it and refuse to resubmit.
+      if (preStatus || preData.payout_id) {
+        await pool.query('UPDATE withdrawals SET payout_id=?, payout_status=?, payout_updated_at=? WHERE id=? AND payout_id IS NULL', [payoutId, preStatus || 'UNKNOWN', Date.now(), withdrawalId]);
+        await logAdminAction({ adminUid: String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || ''), action: 'rupayx_payout_duplicate_blocked', targetUid: withdrawalId, referenceId: payoutId, amount, currency: 'INR', metadata: { gatewayStatus: preStatus } });
+        return res.status(409).json({ error: 'RuPayX already has this payout (status ' + (preStatus || 'unknown') + ') — duplicate submission blocked. Use Verify Payout Status.', data: { payoutId, gatewayStatus: preStatus || 'UNKNOWN' } });
+      }
+      // Unexpected answer shape — still refuse to guess.
+      await logAdminAction({ adminUid: String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || ''), action: 'rupayx_payout_precheck_failed', targetUid: withdrawalId, referenceId: payoutId, amount, currency: 'INR', metadata: { phase: 'pre-check-unparsed' } });
+      return res.status(502).json({ error: 'RuPayX returned an unexpected answer while checking for duplicates — NOT submitting. Retry later.' });
+    }
+    // Submit — the ONLY create-payout call in the codebase.
+    let gw;
+    try {
+      gw = await rupayxCall(cfg, 'POST', '/create-payout', payload);
+    } catch (e) {
+      // Outcome unknown (timeout/network after possible acceptance). Never
+      // mark paid, never retry blindly — the deterministic id lets Verify
+      // resolve what actually happened.
+      const safe = String((e && e.message) || 'gateway error').slice(0, 200);
+      await logAdminAction({ adminUid: String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || ''), action: 'rupayx_payout_submit_unverified', targetUid: withdrawalId, referenceId: payoutId, amount, currency: 'INR', metadata: { phase: 'create-payout', error: safe } });
+      return res.status(502).json({ error: 'Payout submission outcome is UNKNOWN (gateway/network). Do NOT resubmit manually — run Verify Payout Status with id ' + payoutId + ' to resolve it.' });
+    }
     const d = gw.data || {};
-    // Audit WITHOUT any bank/UPI/crypto credentials.
+    const createdStatus = String(d.status || 'PENDING').toUpperCase();
+    const ok = !!d.payout_id || (createdStatus && createdStatus !== 'FALSE' && createdStatus !== 'ERROR');
+    if (!ok) {
+      const msg = String(d.message || d.error || 'Gateway rejected the payout request.').slice(0, 200);
+      await logAdminAction({ adminUid: String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || ''), action: 'rupayx_payout_rejected', targetUid: withdrawalId, referenceId: payoutId, amount, currency: 'INR', metadata: { phase: 'create-payout' } });
+      return res.status(502).json({ error: 'RuPayX rejected the payout: ' + msg });
+    }
+    const gwPayoutId = String(d.payout_id || payoutId).slice(0, 80);
+    await pool.query('UPDATE withdrawals SET payout_id=?, payout_status=?, payout_updated_at=? WHERE id=? AND payout_id IS NULL', [gwPayoutId, createdStatus, Date.now(), withdrawalId]);
+    // Audit WITHOUT beneficiary credentials (no account/UPI/address data).
     await logAdminAction({
       adminUid: String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || ''),
       action: 'rupayx_payout_created',
-      targetUid: withdrawalId || 'rupayx',
-      referenceId: String(d.payout_id || payload.payout_id || '').slice(0, 80) || null,
+      targetUid: withdrawalId,
+      referenceId: gwPayoutId,
       amount, currency: 'INR',
-      metadata: { method, withdrawalId, gatewayPayoutId: d.payout_id ? String(d.payout_id) : null, gatewayStatus: String(d.status || ''), fee: d.fee !== undefined ? Number(d.fee) : null }
+      metadata: { method, withdrawalId, gatewayPayoutId: gwPayoutId, gatewayStatus: createdStatus, fee: d.fee !== undefined ? Number(d.fee) : null }
     });
-    res.json({ success: true, data: d });
+    res.json({ success: true, data: { payoutId: gwPayoutId, status: createdStatus, amount, method, note: 'Submitted — status is NOT final until the gateway confirms SUCCESS via verification.' } });
   } catch (e) {
     if (e && e.expected) return res.status(Number(e.expected) > 100 ? Number(e.expected) : 400).json({ error: e.message });
     console.error('rupayx payout', e && e.message ? e.message : e);
@@ -5965,6 +6087,56 @@ app.get("/api/admin/rupayx/payout-status", requireMainAdmin, async (req, res) =>
     if (e && e.expected) return res.status(Number(e.expected) > 100 ? Number(e.expected) : 400).json({ error: e.message });
     console.error('rupayx payout-status', e && e.message ? e.message : e);
     res.status(502).json({ error: 'Could not reach RuPayX payout status right now.' });
+  }
+});
+// ---- PAYOUT VERIFICATION — the ONLY place a withdrawal becomes 'completed'
+// for a gateway payout. Reads the official payout-status API and persists the
+// authoritative answer; transitions status to 'completed' ONLY on gateway
+// SUCCESS (single-winner WHERE guard), keeps 'approved' while in-flight, and
+// never changes anything on REJECTED/unknown (the admin decides next through
+// the existing approve/reject flow, whose reject path refunds once).
+app.post("/api/admin/rupayx/payout-verify", requireMainAdmin, async (req, res) => {
+  try {
+    await ensureWithdrawalPayoutColumns();
+    const withdrawalId = String(req.body?.withdrawalId || '').trim().slice(0, 80);
+    if (!withdrawalId) return res.status(400).json({ error: 'withdrawalId is required.' });
+    const [wrows] = await pool.query('SELECT * FROM withdrawals WHERE id=? LIMIT 1', [withdrawalId]);
+    if (!wrows.length) return res.status(404).json({ error: 'Withdrawal request not found.' });
+    const w = wrows[0];
+    const payoutId = String(req.body?.payout_id || w.payout_id || '').trim().slice(0, 80);
+    if (!payoutId) return res.status(400).json({ error: 'No payout was submitted for this withdrawal yet — nothing to verify.' });
+    const cfg = await rupayxGuard();
+    const gw = await rupayxCall(cfg, 'GET', '/payout-status?user_token=' + encodeURIComponent(cfg.apiToken) + '&payout_id=' + encodeURIComponent(payoutId));
+    const d = gw.data || {};
+    const gStatus = String(d.status || '').toUpperCase();
+    if (!gStatus) {
+      // Explicit NOT FOUND vs malformed answer — either way: no state change.
+      const nf = rupayxPayoutNotFound(gw);
+      await logAdminAction({ adminUid: String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || ''), action: 'rupayx_payout_verified', targetUid: withdrawalId, referenceId: payoutId, amount: Number(w.amount) || 0, currency: 'INR', metadata: { gatewayStatus: nf ? 'NOT_FOUND' : 'UNKNOWN' } });
+      return res.status(404).json({ error: nf ? 'The gateway does not know this payout id yet (submission may not have landed). Do not resubmit blindly — retry verification or contact RuPayX.' : 'RuPayX returned an unrecognized payout-status response — no changes made.' , data: { gatewayStatus: nf ? 'NOT_FOUND' : 'UNKNOWN' } });
+    }
+    const now = Date.now();
+    let transitioned = false;
+    if (RUPAYX_PAYOUT_SUCCESS.includes(gStatus) && String(w.status).toLowerCase() !== 'completed') {
+      // Single-winner: only the row still in an pre-completed state moves.
+      const [upd] = await pool.query("UPDATE withdrawals SET status='completed', payout_id=?, payout_status=?, payout_updated_at=? WHERE id=? AND status NOT IN ('completed','paid','rejected')", [payoutId, gStatus, now, withdrawalId]);
+      transitioned = !!(upd && upd.affectedRows);
+    } else {
+      await pool.query('UPDATE withdrawals SET payout_id=?, payout_status=?, payout_updated_at=? WHERE id=?', [payoutId, gStatus, now, withdrawalId]);
+    }
+    const note = RUPAYX_PAYOUT_SUCCESS.includes(gStatus)
+      ? (transitioned ? 'Gateway confirmed SUCCESS — withdrawal marked completed.' : 'Gateway confirmed SUCCESS; withdrawal already completed.')
+      : RUPAYX_PAYOUT_INFLIGHT.includes(gStatus)
+        ? 'Gateway reports the payout is still ' + gStatus + ' — withdrawal stays approved; verify again later.'
+        : gStatus === 'REJECTED'
+          ? 'Gateway REJECTED the payout — no money moved; the withdrawal stays approved. Decide via Approve/Reject (rejection refunds per existing rules).'
+          : 'Gateway status ' + gStatus + ' recorded — no status change (unrecognized state).';
+    await logAdminAction({ adminUid: String(req.auth.user.uid || req.auth.user.custom_uid || req.auth.user.id || ''), action: 'rupayx_payout_verified', targetUid: withdrawalId, referenceId: payoutId, amount: Number(w.amount) || 0, currency: 'INR', metadata: { gatewayStatus: gStatus, withdrawalStatus: String(w.status), transitioned, fee: d.fee !== undefined ? Number(d.fee) : null } });
+    res.json({ success: true, data: { payoutId, gatewayStatus: gStatus, withdrawalStatus: transitioned ? 'completed' : String(w.status), transitioned, fee: d.fee !== undefined ? Number(d.fee) : null, netAmount: d.net_amount !== undefined ? Number(d.net_amount) : null, note } });
+  } catch (e) {
+    if (e && e.expected) return res.status(Number(e.expected) > 100 ? Number(e.expected) : 400).json({ error: e.message });
+    console.error('rupayx payout-verify', e && e.message ? e.message : e);
+    res.status(502).json({ error: 'Payout verification failed — no changes were made.' });
   }
 });
 
@@ -7050,8 +7222,20 @@ app.get("/api/admin/profit-loss", requireMainAdmin, async (req, res) => {
     const wdStat = "LOWER(status) IN ('approved','completed','paid')";
     const wdInr = await g(`SELECT COALESCE(SUM(amount),0) c FROM withdrawals WHERE ${wdStat} AND currency<>'USDT' AND created_at>=?`, [start]);
     const wdUsdt = await g(`SELECT COALESCE(SUM(amount),0) c FROM withdrawals WHERE ${wdStat} AND currency='USDT' AND created_at>=?`, [start]);
-    const salInr = await g("SELECT COALESCE(SUM(salary),0) c FROM agent_salary_history WHERE currency<>'USDT' AND created_at>=?", [start]);
-    const salUsdt = await g("SELECT COALESCE(SUM(salary),0) c FROM agent_salary_history WHERE currency='USDT' AND created_at>=?", [start]);
+    // Salary has no created_at column (previously this query always threw and
+    // silently reported 0) — paid_at (ms epoch) is the payout timestamp.
+    const salInr = await g("SELECT COALESCE(SUM(salary),0) c FROM agent_salary_history WHERE currency<>'USDT' AND paid_at>=?", [start]);
+    const salUsdt = await g("SELECT COALESCE(SUM(salary),0) c FROM agent_salary_history WHERE currency='USDT' AND paid_at>=?", [start]);
+    // ---- Traceable breakdown (§8): every figure comes straight from ledger
+    // rows; confirmed test records are deleted by the authorized cleanup, never
+    // silently included or hidden here.
+    const depRupayx = await g("SELECT COALESCE(SUM(package_amount),0) c FROM payments WHERE status='settled' AND gateway_reference='rupayx' AND currency<>'USDT' AND settled_at>=?", [s]);
+    const paySettledCnt = await g("SELECT COUNT(*) c FROM payments WHERE LOWER(status)='settled' AND settled_at>=?", [s]);
+    const payPendingCnt = await g("SELECT COUNT(*) c FROM payments WHERE LOWER(status)='pending' AND created_at>=?", [start]);
+    const payFailedCnt = await g("SELECT COUNT(*) c FROM payments WHERE LOWER(status)='failed' AND created_at>=?", [start]);
+    const wdPendingCnt = await g("SELECT COUNT(*) c FROM withdrawals WHERE LOWER(status)='pending' AND created_at>=?", [start]);
+    const wdPendingAmt = await g("SELECT COALESCE(SUM(amount),0) c FROM withdrawals WHERE LOWER(status)='pending' AND created_at>=?", [start]);
+    const wdPaidCnt = await g(`SELECT COUNT(*) c FROM withdrawals WHERE ${wdStat} AND created_at>=?`, [start]);
     res.json({ success: true, data: {
       range, start,
       deposits: { inr: depInr, usdt: depUsdt },
@@ -7060,7 +7244,26 @@ app.get("/api/admin/profit-loss", requireMainAdmin, async (req, res) => {
       salaryPaid: { inr: salInr, usdt: salUsdt },
       netInr: Number((depInr - comInr - wdInr - salInr).toFixed(2)),
       netUsdt: Number((depUsdt - comUsdt - wdUsdt - salUsdt).toFixed(4)),
-      note: 'Net = settled deposits - commissions credited - approved withdrawal payouts - agent salary paid. USDT shown separately (not converted).'
+      // Traceable sub-totals (§8).
+      ruPayXVerifiedDeposits: { inr: depRupayx },
+      payments: {
+        settled: { count: paySettledCnt },
+        pending: { count: payPendingCnt },
+        failed: { count: payFailedCnt }
+      },
+      withdrawalsPending: { count: wdPendingCnt, inr: wdPendingAmt },
+      payoutsCompleted: { count: wdPaidCnt },
+      definitions: {
+        deposits: 'Sum of payments.package_amount where status=settled (credited deposits). Collected FUNDS — not profit.',
+        ruPayXVerifiedDeposits: 'Settled payments whose gateway_reference=rupayx (gateway-verified collection) — a subset of deposits.',
+        commissionsPaid: 'Sum of referral_commissions.commission in range (paid to referrers under existing rules).',
+        withdrawalsPaid: 'Sum of withdrawals.amount with status approved/completed/paid (money that left the platform).',
+        withdrawalsPending: 'Withdrawal REQUESTS still pending — not yet paid, never counted as payouts.',
+        payments: 'Lifecycle counts straight from the payments table: settled / pending / failed.',
+        netInr: 'Deposits - commissions - withdrawal payouts - agent salary (same range). Cash-flow view, not accounting profit.',
+        testRecords: 'Confirmed test/demo rows are permanently removed by the authorized cleanup (audit-logged) and are never part of these totals.'
+      },
+      note: 'Net = settled deposits - commissions credited - approved withdrawal payouts - agent salary paid. Deposits are collected funds, NOT company profit. USDT shown separately (not converted).'
     } });
   } catch (e) { res.status(500).json({ error: e.message || 'P&L failed.' }); }
 });
@@ -8433,7 +8636,10 @@ try { if (autoBackupTimer && typeof autoBackupTimer.unref === 'function') autoBa
 // orders must settle even when the payer never returns from the redirect.
 // Idempotent, LIVE-mode only, token required. The isolated test environment
 // disables it (RUPAYX_SWEEP_DISABLED) to keep suite state deterministic.
-try { if (process.env.RUPAYX_SWEEP_DISABLED !== '1') startRupayxReconciliation(); } catch (e) { console.error('rupayx reconcile start:', e.message || e); }
+try {
+  if (process.env.RUPAYX_SWEEP_DISABLED !== '1') startRupayxReconciliation();
+  else console.log('[rupayx-reconcile] background timer DISABLED by RUPAYX_SWEEP_DISABLED env.');
+} catch (e) { console.error('rupayx reconcile start:', e.message || e); }
 // -----------------------------------------------------------------------------
     app.listen(PORT,HOST,()=>console.log(`EarningPay Node.js + MySQL server running at http://${HOST}:${PORT}`));
   }catch(e){

@@ -698,3 +698,114 @@ Payout API authorization still unconfirmed with RuPayX → withdrawals remain on
 the existing admin-approval flow; no production deploy performed.
 
 ---
+
+## Session 2026-10-29 (later) — Final master: payout integration, complete demo
+## cleanup, traceable financial dashboard, Manage Users layout
+
+### 1. Payout integration (official docs: https://rupayex.net/documentation)
+
+Documented endpoints: `POST /api/create-payout` (amount, method=bank|upi|crypto,
+beneficiary fields, optional `payout_id`), `GET /api/payout-status?payout_id=`
+(statuses: PENDING, APPROVED, PROCESSING, SUCCESS, REJECTED). The research pass
+confirmed these are the documented paths; nothing was invented. Open with the
+provider: whether this merchant has payout ENABLED (docs don't say; requires a
+sanctioned verification transfer) — so no real payout was ever submitted here.
+
+Implemented (Admin Panel withdrawal modal: Send RuPayX Payout + Verify Payout):
+- Server derives everything from the WITHDRAWAL RECORD (amount = net_amount/fee
+  rule, beneficiary fields; account holder = registered user name). Client input
+  beyond selecting the record cannot change what transfers; amount mismatch → 400.
+- Deterministic idempotency key `EPWD_<withdrawalId>` + three guards:
+  (1) stored `payout_id`, (2) audit-ledger record, (3) gateway pre-check — a
+  payout the gateway already knows is NEVER resubmitted (409), and an unknown
+  answer aborts instead of guessing. Timeout/unknown → audited, instructed to
+  Verify, never a blind second submit.
+- `POST /api/admin/rupayx/payout-verify` is the ONLY path that can mark a
+  withdrawal `completed` — and only on gateway SUCCESS (single-winner UPDATE).
+  In-flight (PENDING/APPROVED/PROCESSING) stays approved; REJECTED records the
+  status and changes nothing (admin decides; existing reject flow refunds once).
+- Additive, backward-compatible migration: `withdrawals.payout_id`,
+  `payout_status`, `payout_updated_at` (NULL on historic rows) via the existing
+  SHOW-COLUMNS-then-ALTER pattern + schemaCache invalidation.
+- Audit rows for submit / duplicate-blocked / pre-check-failed / submit-
+  unverified / rejected / verified — counts and ids only, never beneficiary
+  credentials or tokens.
+
+### 2. Complete demo cleanup (owner-authorized) — exact before → after
+
+Backup first: `backups/pre_final_master_20261029_133914.sql.gz` (+sha256
+`b89aa446…`), gzip OK, **restore-tested into an isolated scratch DB: 50/50
+tables, zero row-count mismatches**, scratch then dropped.
+
+| table | before | after |
+|---|---|---|
+| users | 1 | 1 (admin UM0001 preserved) |
+| payments | 8 (1 settled + 7 gateway-FAILURE test) | **1 (the real ₹100 settled)** |
+| withdrawals | 1 (₹700 test, test UPI) | **0** |
+| company_settlements | 3 (PAYPAL_DEMO_*) | **0** |
+| referral_commissions / deposits / manual_deposits / deposit_requests / agent_applications | 0 | 0 |
+| processed_payments (₹100 guard) | 1 | 1 |
+
+Deleted rows were individually classified: the 7 payments all answered
+`FAILURE` from the live gateway (verified via official order-status), the ₹700
+withdrawal is owner-confirmed test, PAYPAL_DEMO_* is a definitive demo marker.
+Mirrors re-derived: `platform_stats.total_withdrawals` 700→0, count 1→0,
+`users.total_usdt_deposit` 1→0 (no settled USDT exists). Audit row
+`final_demo_cleanup` records before/after + backup path. The background
+reconciliation timer was re-verified end-to-end (probe order auto-marked from
+the gateway's FAILURE within one 60s cycle) and now logs arm/skip states.
+
+### 3. Financial dashboard (§8) — traceable totals + a real defect fixed
+
+`/api/admin/profit-loss` now also returns `ruPayXVerifiedDeposits`
+(settled ∧ gateway_reference=rupayx), payment lifecycle counts
+(settled/pending/failed), `withdrawalsPending` (count+₹, never counted as
+payouts), `payoutsCompleted` count, and a `definitions` map stating exactly
+which table/rule each figure comes from; note states deposits are collected
+funds, NOT company profit. **Defect fixed:** the salary term queried
+`agent_salary_history.created_at`, a column that does not exist — `g()`
+silently swallowed it and reported salary=0, so NET was wrong for every range;
+now uses the real `paid_at` payout timestamp. UI cards + definitions rendered
+in the Profit & Loss tab.
+
+### 4. Manage Users layout + Product page (§2, §7)
+
+Buttons now one left-aligned wrapping row in a single action cell, exact order
+Edit Balance → Unlock Principal → Reset User Data → Delete (Delete column
+merged, colspan 10→9). Product page: testing/amount-transparency paragraph
+removed; the required USD rate disclosure (1 USDT = ₹100) and all four package
+buttons (₹100/₹200/$10/$20) untouched.
+
+### 5. Tests — 28 suites, 1,860 checks, 0 failures
+
+New `.final_master_test` 34 (layout order/one-cell/responsive, Product page,
+P&L reconciled row-by-row against the DB, ₹100 integrity: 1 settled row,
+guard=1, admin preserved). `.rupayx_test` extended 145→163 with the full payout
+lifecycle against the mock gateway: authz, record-sourced amount/beneficiary,
+deterministic id, duplicate 409 without a second gateway call, PROCESSING
+stays approved, SUCCESS completes once, idempotent re-verify, gateway-known
+pre-check block, REJECTED recorded without transition, fixture cleanup.
+Regression: payment_mode 38, payment_options 51, livemode 30, p0_security 36,
+financial 69, withdraw 35+25+99(android), e2e_master 117, e2e_admin 90,
+admin_panel 65, demo_reset 61, user_reset 43, manual_deposit 83, commission 61,
+referral 36, pages 41, browser 30, netlify 35, postcleanup 19+10, verify_running
+13, product_probe 14, theme 42+268, growth 101. One stale expectation updated
+(`.post_cleanup_verify` asserted the ₹700 test withdrawal must SURVIVE — that
+policy was superseded by this session's owner-authorized deletion).
+
+### 6. Security
+
+Secret scan: token absent from all 153 tracked files AND from the entire git
+patch history (env-based comparison, value never printed). Only 32-hex literals
+are the APK SHA-256, a deliberately-wrong probe token and a test fixture hash.
+Bearer-auth admin endpoints (CSRF-immune), server-side authorization on every
+payout action, no secrets in logs/responses/audit rows. **Token rotation with
+RuPayX is still recommended** before production use since it was once shared in
+chat.
+
+### 7. Blockers
+
+Payout ENABLEMENT unverified (needs sanctioned provider-side test); production
+deploy not authorized (hosting will need `RUPAYX_API_TOKEN` via deploy env).
+
+---

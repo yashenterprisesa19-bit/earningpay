@@ -44,7 +44,9 @@ check(String(admin.activation_status || 'inactive') === (settledInr > 0 ? 'activ
   'admin activation_status consistent with settled deposits', admin.activation_status);
 check(users.length === 1, 'exactly 1 user remains (admin; no real accounts deleted)', users.length);
 
-// 3. Protected withdrawal unchanged (status + amount), still visible to admin
+// 3. The owner-confirmed ₹700 TEST withdrawal was permanently removed by the
+//    authorized final cleanup (audit: final_demo_cleanup, backup
+//    pre_final_master_20261029_133914). It must NOT reappear in any form.
 const w = await J('GET', '/api/admin/withdrawals?status=approved', null, T).catch(() => ({ s: 0, d: {} }));
 // direct DB read is authoritative for byte-identical check
 const db = await mysql.createConnection({
@@ -54,7 +56,7 @@ const db = await mysql.createConnection({
 });
 const [[wc]] = await db.query('SELECT COUNT(*) c FROM withdrawals');
 const [[wa]] = await db.query("SELECT COUNT(*) c FROM withdrawals WHERE status='approved' AND amount=700");
-check(Number(wc.c) === 1 && Number(wa.c) === 1, 'protected withdrawal row intact (1 approved, amount 700)', { total: wc.c, approved700: wa.c });
+check(Number(wc.c) === 0 && Number(wa.c) === 0, 'confirmed ₹700 test withdrawal removed (0 withdrawal rows)', { total: wc.c, approved700: wa.c });
 await db.end();
 
 // 4. Gateway still configured (no token echo)

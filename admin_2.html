@@ -199,7 +199,7 @@
 
             <div id="withdrawal-details-content" class="space-y-3 text-gray-300 text-sm bg-gray-900/60 p-4 rounded-xl border border-gray-800/80 break-all"></div>
 
-            <div id="withdrawal-actions" class="flex space-x-3 pt-2">
+            <div id="withdrawal-actions" class="flex flex-wrap gap-3 pt-2">
                 <button onclick="updateWithdrawalStatus('approved')" class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 rounded-xl text-sm transition shadow-lg shadow-emerald-600/20">
                     Approve Request
                 </button>
@@ -208,6 +208,9 @@
                 </button>
                 <button onclick="epRupayxPayoutForCurrent()" class="flex-1 bg-cyan-600 hover:bg-cyan-500 text-white font-bold py-3 rounded-xl text-sm transition shadow-lg shadow-cyan-600/20">
                     💸 Send RuPayX Payout
+                </button>
+                <button onclick="epRupayxPayoutVerifyCurrent()" title="Verify the submitted payout against RuPayX and update this withdrawal (Main Admin only)" class="flex-1 bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3 rounded-xl text-sm transition shadow-lg shadow-indigo-600/20">
+                    🔍 Verify Payout
                 </button>
             </div>
 
@@ -846,13 +849,12 @@
                                     <th class="p-4">Referrals Team</th>
                                     <th class="p-4">Balances</th>
                                     <th class="p-4">Quick Action</th>
-                                    <th class="p-4">Delete</th>
                                 </tr>
                             </thead>
 
                             <tbody id="users-table-body" class="text-sm divide-y divide-gray-800/60">
                                 <tr>
-                                    <td colspan="10" class="p-8 text-center text-gray-500 font-medium">
+                                    <td colspan="9" class="p-8 text-center text-gray-500 font-medium">
                                         No users found in the database.
                                     </td>
                                 </tr>
@@ -1394,7 +1396,7 @@
             <div id="tab-profit-loss" class="space-y-6 hidden max-w-7xl mx-auto">
                 <div class="border-b border-gray-800/80 pb-5">
                     <h2 class="text-3xl font-black tracking-tight text-white">Profit & <span class="text-gold">Loss</span></h2>
-                    <p class="text-gray-400 text-xs mt-1">Real ledger rows only — settled deposits minus commissions, withdrawal payouts and agent salary. INR aur USDT alag.</p>
+                    <p class="text-gray-400 text-xs mt-1">Real ledger rows only — settled deposits minus commissions, withdrawal payouts and agent salary. Deposits = collected funds (NOT profit). Har total niche uski calculation ke saath. INR aur USDT alag.</p>
                 </div>
                 <div class="flex gap-2">
                     <button onclick="loadProfitLoss('today')" class="px-4 py-2 bg-gold hover:bg-amber-600 text-gray-950 rounded-lg text-xs font-extrabold transition">Today</button>
@@ -4172,18 +4174,29 @@
                 const box = document.getElementById('pl-grid');
                 if (!box) return;
                 const card = (l, v, cls) => `<div class="p-5 rounded-2xl bg-gray-900/60 border border-gray-800"><div class="text-gray-500 text-[10px] uppercase tracking-wider">${l}</div><div class="text-2xl font-black mt-1 ${cls || 'text-white'}">${v}</div></div>`;
+                const pc = d.payments || {};
+                const def = d.definitions || {};
                 box.innerHTML = [
-                    card('Deposits (settled) INR', '₹' + Number(d.deposits && d.deposits.inr || 0).toLocaleString('en-IN'), 'text-emerald-400'),
+                    card('Deposits (settled) INR — collected funds, not profit', '₹' + Number(d.deposits && d.deposits.inr || 0).toLocaleString('en-IN'), 'text-emerald-400'),
                     card('Deposits (settled) USDT', '$' + Number(d.deposits && d.deposits.usdt || 0), 'text-cyan-400'),
+                    card('RuPayX verified collection INR', '₹' + Number(d.ruPayXVerifiedDeposits && d.ruPayXVerifiedDeposits.inr || 0).toLocaleString('en-IN'), 'text-emerald-400'),
+                    card('Payments settled / pending / failed',
+                        Number(pc.settled && pc.settled.count || 0) + ' / ' + Number(pc.pending && pc.pending.count || 0) + ' / ' + Number(pc.failed && pc.failed.count || 0), 'text-white'),
                     card('Commissions paid INR', '-₹' + Number(d.commissionsPaid && d.commissionsPaid.inr || 0).toLocaleString('en-IN'), 'text-amber-400'),
                     card('Commissions paid USDT', '-$' + Number(d.commissionsPaid && d.commissionsPaid.usdt || 0), 'text-amber-400'),
-                    card('Withdrawal payouts INR', '-₹' + Number(d.withdrawalsPaid && d.withdrawalsPaid.inr || 0).toLocaleString('en-IN'), 'text-rose-300'),
+                    card('Withdrawal payouts INR (verified, completed)', '-₹' + Number(d.withdrawalsPaid && d.withdrawalsPaid.inr || 0).toLocaleString('en-IN'), 'text-rose-300'),
                     card('Withdrawal payouts USDT', '-$' + Number(d.withdrawalsPaid && d.withdrawalsPaid.usdt || 0), 'text-rose-300'),
+                    card('Pending withdrawal requests (not paid)',
+                        Number(d.withdrawalsPending && d.withdrawalsPending.count || 0) + ' · ₹' + Number(d.withdrawalsPending && d.withdrawalsPending.inr || 0).toLocaleString('en-IN'), 'text-amber-300'),
                     card('Agent salary INR', '-₹' + Number(d.salaryPaid && d.salaryPaid.inr || 0).toLocaleString('en-IN'), 'text-rose-300'),
                     card('Agent salary USDT', '-$' + Number(d.salaryPaid && d.salaryPaid.usdt || 0), 'text-rose-300'),
-                    card('NET INR', (Number(d.netInr) >= 0 ? '+₹' : '-₹') + Math.abs(Number(d.netInr || 0)).toLocaleString('en-IN'), Number(d.netInr) >= 0 ? 'text-emerald-400' : 'text-rose-400'),
+                    card('NET INR (deposits − commissions − payouts − salary)', (Number(d.netInr) >= 0 ? '+₹' : '-₹') + Math.abs(Number(d.netInr || 0)).toLocaleString('en-IN'), Number(d.netInr) >= 0 ? 'text-emerald-400' : 'text-rose-400'),
                     card('NET USDT', (Number(d.netUsdt) >= 0 ? '+$' : '-$') + Math.abs(Number(d.netUsdt || 0)), Number(d.netUsdt) >= 0 ? 'text-emerald-400' : 'text-rose-400')
-                ].join('');
+                ].join('') + (Object.keys(def).length
+                    ? '<div class="col-span-full p-4 rounded-2xl bg-gray-950/60 border border-gray-800 text-[11px] leading-relaxed text-gray-400"><span class="text-gold font-bold uppercase tracking-wider text-[10px]">How each total is calculated:</span><ul class="mt-1.5 grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-1">'
+                      + Object.keys(def).map(k => '<li>• <span class="text-gray-300 font-semibold">' + escapeHtmlValue(k.replace(/([A-Z])/g, ' $1').replace(/^./, c => c.toUpperCase())) + ':</span> ' + escapeHtmlValue(String(def[k])) + '</li>').join('')
+                      + '</ul></div>'
+                    : '');
             } catch (e) { const box = document.getElementById('pl-grid'); if (box) box.textContent = 'P&L load failed: ' + (e && e.message); }
         };
 
@@ -4840,40 +4853,39 @@
 
                         <td class="p-4">
 
-                            <button
-                                onclick="epMainOnlyAdmin('openEditBalanceModal', '${safeUserId}', '${safeName}')"
-                                class="px-3 py-2 bg-gold hover:bg-amber-600 text-gray-950 rounded-xl text-xs font-extrabold transition shadow-md"
-                            >
-                                Edit Balance
-                            </button>
+                            <div class="flex flex-wrap items-center justify-start gap-2">
 
-                            <button
-                                onclick="epMainOnlyAdmin('openPrincipalUnlockModal', '${safeUserId}', '${safeName}')"
-                                title="Unlock locked package principal"
-                                class="mt-1.5 px-3 py-2 bg-emerald-600/20 hover:bg-emerald-600 text-emerald-400 hover:text-white border border-emerald-500/30 rounded-xl text-xs font-bold transition shadow-sm w-full"
-                            >
-                                🔓 Unlock Principal
-                            </button>
+                                <button
+                                    onclick="epMainOnlyAdmin('openEditBalanceModal', '${safeUserId}', '${safeName}')"
+                                    class="shrink-0 px-3 py-2 bg-gold hover:bg-amber-600 text-gray-950 rounded-xl text-xs font-extrabold transition shadow-md"
+                                >
+                                    Edit Balance
+                                </button>
 
-                            <button
-                                onclick="epMainOnlyAdmin('openResetUserDataModal', '${safeUserId}', '${safeName}')"
-                                title="Preview and reset this user's financial data (Main Admin only)"
-                                class="mt-1.5 px-3 py-2 bg-fuchsia-600/20 hover:bg-fuchsia-600 text-fuchsia-300 hover:text-white border border-fuchsia-500/30 rounded-xl text-xs font-bold transition shadow-sm w-full"
-                            >
-                                ♻️ Reset User Data
-                            </button>
+                                <button
+                                    onclick="epMainOnlyAdmin('openPrincipalUnlockModal', '${safeUserId}', '${safeName}')"
+                                    title="Unlock locked package principal"
+                                    class="shrink-0 px-3 py-2 bg-emerald-600/20 hover:bg-emerald-600 text-emerald-400 hover:text-white border border-emerald-500/30 rounded-xl text-xs font-bold transition shadow-sm"
+                                >
+                                    🔓 Unlock Principal
+                                </button>
 
-                        </td>
+                                <button
+                                    onclick="epMainOnlyAdmin('openResetUserDataModal', '${safeUserId}', '${safeName}')"
+                                    title="Preview and reset this user's financial data (Main Admin only)"
+                                    class="shrink-0 px-3 py-2 bg-fuchsia-600/20 hover:bg-fuchsia-600 text-fuchsia-300 hover:text-white border border-fuchsia-500/30 rounded-xl text-xs font-bold transition shadow-sm"
+                                >
+                                    ♻️ Reset User Data
+                                </button>
 
+                                <button
+                                    onclick="deleteUserRecord('${safeUserId}', '${safeName}')"
+                                    class="shrink-0 px-3 py-2 bg-rose-600/20 hover:bg-rose-600 text-rose-400 hover:text-white border border-rose-500/30 rounded-xl text-xs font-bold transition shadow-sm"
+                                >
+                                    Delete
+                                </button>
 
-                        <td class="p-4">
-
-                            <button
-                                onclick="deleteUserRecord('${safeUserId}', '${safeName}')"
-                                class="px-3 py-2 bg-rose-600/20 hover:bg-rose-600 text-rose-400 hover:text-white border border-rose-500/30 rounded-xl text-xs font-bold transition shadow-sm"
-                            >
-                                Delete
-                            </button>
+                            </div>
 
                         </td>
 
@@ -6843,6 +6855,37 @@
                 await fetchAllData();
             } catch (e) {
                 alert('RuPayX payout failed: ' + ((e && e.message) || e));
+            }
+        };
+
+        // VERIFY a submitted payout — the only path that can mark a withdrawal
+        // completed: the server re-reads the official RuPayX payout-status API
+        // and persists the authoritative answer (in-flight stays approved,
+        // REJECTED changes nothing, SUCCESS flips to completed exactly once).
+        window.epRupayxPayoutVerifyCurrent = async function () {
+            if (!window.epIsMainAdmin()) { alert('Yeh action sirf Main Admin ke li hai. (Main Admin only.)'); return; }
+            if (!currentSelectedWithdrawalId) return;
+            const req = (globalWithdrawalsCache || []).find(r => String(r.id) === String(currentSelectedWithdrawalId));
+            if (!req) { alert('Withdrawal request not found.'); return; }
+            if (!req.payout_id) {
+                alert('Is withdrawal ke liye abhi tak koi RuPayX payout submit nahi hua — pehle "Send RuPayX Payout" karo.');
+                return;
+            }
+            try {
+                const d = await epFetch('/api/admin/rupayx/payout-verify', {
+                    method: 'POST',
+                    body: JSON.stringify({ withdrawalId: String(currentSelectedWithdrawalId) })
+                });
+                const v = (d && d.data) || {};
+                const line = 'Payout verify — gateway: ' + String(v.gatewayStatus || 'UNKNOWN')
+                    + ' | withdrawal: ' + String(v.withdrawalStatus || req.status)
+                    + ' | ' + String(v.note || '');
+                const box = document.getElementById('withdrawal-details-content');
+                if (box) box.insertAdjacentHTML('beforeend', '<p class="mt-2 p-2 rounded-lg bg-indigo-500/10 border border-indigo-500/30 text-indigo-200 break-all">' + escapeHtmlValue(line) + '</p>');
+                alert(line);
+                await fetchAllData();
+            } catch (e) {
+                alert('Payout verification failed: ' + ((e && e.message) || e));
             }
         };
 

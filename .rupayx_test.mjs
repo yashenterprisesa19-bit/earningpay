@@ -41,7 +41,7 @@ async function registerUser(tag) {
 }
 
 // ---------------- LOCAL MOCK GATEWAY (docs-shaped responses) ----------------
-const mockState = { payStatus: 'PENDING', payAmount: null, lastToken: null, lastBodyToken: null, lastOrderBody: null, lastStatusQueryToken: null, lastPayoutBody: null, lastWalletCall: false, port: 0 };
+const mockState = { payStatus: 'PENDING', payAmount: null, lastToken: null, lastBodyToken: null, lastOrderBody: null, lastStatusQueryToken: null, lastPayoutBody: null, lastWalletCall: false, port: 0, payouts: {}, payoutCreates: 0, payoutStatusOverride: null };
 const mock = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://127.0.0.1');
   let body = '';
@@ -56,7 +56,13 @@ const mock = http.createServer((req, res) => {
         const a = u.searchParams.get('amt');
         mockState.payAmount = (a === '' || a === 'none') ? null : Number(a);
       }
-      return send(200, { ok: true, payStatus: mockState.payStatus, payAmount: mockState.payAmount });
+      // Payout lifecycle control: __set?payout=SUCCESS|REJECTED|PROCESSING…
+      // changes what GET /api/payout-status answers for KNOWN payouts.
+      if (u.searchParams.has('payout')) {
+        const p = u.searchParams.get('payout');
+        mockState.payoutStatusOverride = (p === '' || p === 'none') ? null : String(p).toUpperCase();
+      }
+      return send(200, { ok: true, payStatus: mockState.payStatus, payAmount: mockState.payAmount, payoutStatusOverride: mockState.payoutStatusOverride });
     }
     const tok = req.headers['x-api-token'];
     mockState.lastToken = tok === undefined ? null : String(tok);
@@ -84,12 +90,18 @@ const mock = http.createServer((req, res) => {
     if (req.method === 'POST' && u.pathname === '/api/create-payout') {
       const b = JSON.parse(body || '{}');
       mockState.lastPayoutBody = b;
+      mockState.payoutCreates++;
       // Docs: account_holder required for BOTH bank and UPI; bank also needs
       // bank_name + ifsc_code.
       if (!b.account_holder) return send(400, { status: 'error', message: 'account_holder required' });
       if (b.method === 'bank' && (!b.bank_name || !b.ifsc_code || !b.account_number)) return send(400, { status: 'error', message: 'bank fields required' });
-      if (b.method === 'upi' && !b.upi_id) return send(400, { status: 'error', message: 'upi_id required' });
-      return send(200, { payout_id: 'PO' + Date.now(), amount: b.amount, fee: 0, net_amount: b.amount, method: b.method, status: 'PENDING' });
+      if (b.method === 'upi' && (!b.upi_id || !b.account_holder)) return send(400, { status: 'error', message: 'upi_id required' });
+      if (!(Number(b.amount) > 0)) return send(400, { status: 'error', message: 'amount required' });
+      // Store the payout so GET /api/payout-status can find it (and 404s for
+      // ids it has never seen — mirroring the documented behaviour).
+      const pid = String(b.payout_id || ('PO' + Date.now()));
+      mockState.payouts[pid] = { payout_id: pid, amount: b.amount, fee: 0, net_amount: b.amount, method: b.method, status: 'PENDING', created_at: new Date().toISOString(), processed_at: null };
+      return send(200, { payout_id: pid, amount: b.amount, fee: 0, net_amount: b.amount, method: b.method, status: 'PENDING' });
     }
     // Owner-supplied READ-ONLY endpoint: GET /api/wallet-balance?user_token=
     // Doubles as the safe connectivity check — no money moves.
@@ -99,7 +111,14 @@ const mock = http.createServer((req, res) => {
       return send(200, { status: 'success', balance: 12345.67, currency: 'INR' });
     }
     if (req.method === 'GET' && u.pathname === '/api/payout-status') {
-      return send(200, { payout_id: u.searchParams.get('payout_id'), status: 'SUCCESS' });
+      const pid = String(u.searchParams.get('payout_id') || '');
+      const known = mockState.payouts[pid];
+      // Mirror the live gateway: unknown payout id -> 404 "Payout not found."
+      if (!known) return send(404, { status: false, message: 'Payout not found.' });
+      const st = mockState.payoutStatusOverride || known.status;
+      const out = Object.assign({}, known, { status: st });
+      if (st === 'SUCCESS') out.processed_at = out.processed_at || new Date().toISOString();
+      return send(200, out);
     }
     send(404, { status: 'error', message: 'not found' });
   });
@@ -109,6 +128,7 @@ mockState.port = mock.address().port;
 const MOCK_BASE = `http://127.0.0.1:${mockState.port}/api`;
 const setMock = async pay => { await fetch(`http://127.0.0.1:${mockState.port}/__set?pay=${pay}`); };
 const setMockAmt = async amt => { await fetch(`http://127.0.0.1:${mockState.port}/__set?amt=${amt}`); };
+const setPayout = async st => { await fetch(`http://127.0.0.1:${mockState.port}/__set?payout=${st}`); };
 
 // ---------------- setup ----------------
 const al = await j('POST', '/api/admin/panel-login', { userId: ADMIN_CREDS.email, password: ADMIN_CREDS.password });
@@ -349,34 +369,124 @@ r = await j('POST', '/api/rupayx/create-order', { amount: 0, packageType: 'USDT'
 check(r.status === 400, 'FIX B: non-positive amount rejected -> 400', r.status);
 
 // ===========================================================================
-// 7. PAYOUT ADAPTER — validation, success, audit without credentials
+// 7. PAYOUT — server-validated against the withdrawal record, idempotent,
+//    and 'completed' ONLY after an authoritative gateway SUCCESS verification.
+//    Official docs: POST /api/create-payout + GET /api/payout-status.
 // ===========================================================================
-r = await j('POST', '/api/admin/rupayx/payout', { amount: 500, method: 'upi' }, TOK);
-check(r.status === 400 && /upiId/i.test(r.d.error || ''), 'payout: missing upiId -> 400', r.d);
-r = await j('POST', '/api/admin/rupayx/payout', { amount: 500, method: 'upi', upiId: 'a@b' }, TOK);
-check(r.status === 400 && /accountHolder/i.test(r.d.error || ''), 'docs: UPI payout requires accountHolder -> 400', r.d);
-r = await j('POST', '/api/admin/rupayx/payout', { amount: 500, method: 'weird' }, TOK);
-check(r.status === 400, 'payout: unknown method -> 400', r.status);
-r = await j('POST', '/api/admin/rupayx/payout', { amount: 500, method: 'bank', accountNumber: '1234', ifsc: 'ABCD0001', accountHolder: 'X', bankName: 'HDFC' }, TOK);
-check(r.status === 200 && !!r.d.data.payout_id, 'payout: complete bank details accepted', r.d);
-r = await j('POST', '/api/admin/rupayx/payout', { amount: 500, method: 'bank', accountNumber: '1234', ifsc: 'ABCD0001', accountHolder: 'X' }, TOK);
-check(r.status === 400 && /bankName/i.test(r.d.error || ''), 'docs: bank payout requires bankName -> 400', r.d);
-r = await j('POST', '/api/admin/rupayx/payout', { amount: 700, method: 'upi', upiId: 'receiver@upi', accountHolder: 'Receiver Name', withdrawalId: 'WD-TEST-1' }, TOK);
-check(r.status === 200 && r.d.data.payout_id && r.d.data.status === 'PENDING', 'payout: adapter call succeeds against mock', r.d.data);
-check(mockState.lastPayoutBody && mockState.lastPayoutBody.account_holder === 'Receiver Name' && mockState.lastPayoutBody.upi_id === 'receiver@upi',
-  'docs: payload carries account_holder + upi_id with documented names', mockState.lastPayoutBody);
-const poId = r.d.data && r.d.data.payout_id;
-r = await j('GET', `/api/admin/rupayx/payout-status?payout_id=${poId}`, null, TOK);
-check(r.status === 200 && r.d.data.status === 'SUCCESS', 'payout-status: polled from gateway', r.d.data);
+const wNow = Date.now();
+const mkW = async (suffix, o) => {
+  const id = 'WD_PX_' + suffix + '_' + wNow;
+  await db.query(
+    'INSERT INTO withdrawals (id, uid, user_id, amount, currency, method, upi_id, bank_name, account_number, ifsc, status, balance_deducted, balance_refunded, created_at, updated_at, fee_amount, net_amount) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    [id, SUP.uid, SUP.uid, o.amount, 'INR', o.method, o.upi || null, o.bank || null, o.acc || null, o.ifsc || null, o.status, 1, 0, wNow, wNow, 0, o.amount]);
+  return id;
+};
+const wUpi = await mkW('U', { amount: 700, method: 'UPI', upi: 'receiver@upi', status: 'approved' });
+const wBank = await mkW('B', { amount: 500, method: 'Bank', bank: 'HDFC Bank', acc: '999988887777', ifsc: 'HDFC0001234', status: 'approved' });
+const wBank2 = await mkW('K', { amount: 450, method: 'Bank', bank: 'HDFC Bank', acc: '999988887777', ifsc: 'HDFC0001234', status: 'approved' });
+const wRej = await mkW('R', { amount: 300, method: 'UPI', upi: 'reject@upi', status: 'approved' });
+const wPend = await mkW('P', { amount: 400, method: 'UPI', upi: 'pending@upi', status: 'pending' });
+const wNoP = await mkW('N', { amount: 250, method: 'UPI', upi: 'nopayout@upi', status: 'approved' });
+await setPayout('none');
+
+// a) authorization — server-side, independent of the UI
+r = await j('POST', '/api/admin/rupayx/payout', { withdrawalId: wUpi }, SECTOK);
+check(r.status === 403, 'payout: support role -> 403', r.status);
+r = await j('POST', '/api/admin/rupayx/payout', { withdrawalId: wUpi });
+check(r.status === 401, 'payout: no token -> 401', r.status);
+r = await j('POST', '/api/admin/rupayx/payout-verify', { withdrawalId: wUpi }, SECTOK);
+check(r.status === 403, 'payout-verify: support role -> 403', r.status);
+
+// b) server-side validation against the RECORD (client cannot steer it)
+r = await j('POST', '/api/admin/rupayx/payout', {}, TOK);
+check(r.status === 400 && /withdrawalId/i.test(r.d.error || ''), 'payout: withdrawalId required -> 400', r.d);
+r = await j('POST', '/api/admin/rupayx/payout', { withdrawalId: 'WD_DOES_NOT_EXIST_123' }, TOK);
+check(r.status === 404, 'payout: unknown withdrawal -> 404', r.status);
+r = await j('POST', '/api/admin/rupayx/payout', { withdrawalId: wPend }, TOK);
+check(r.status === 409 && /APPROVED/i.test(r.d.error || ''), 'payout: pending withdrawal refused -> 409 (approve first)', r.d);
+r = await j('POST', '/api/admin/rupayx/payout', { withdrawalId: wUpi, amount: 600 }, TOK);
+check(r.status === 400 && /mismatch/i.test(r.d.error || ''), 'payout: client cannot change the payable amount -> 400', r.d);
+
+// c) submit an approved UPI payout — amount + fields come from the record
+r = await j('POST', '/api/admin/rupayx/payout', { withdrawalId: wUpi, amount: 700 }, TOK);
+check(r.status === 200 && r.d.data && r.d.data.payoutId === 'EPWD_' + wUpi && r.d.data.status === 'PENDING',
+  'payout: approved UPI withdrawal submitted with deterministic payout_id', r.d.data);
+const pb = mockState.lastPayoutBody;
+check(pb && pb.amount === 700 && pb.method === 'upi' && pb.upi_id === 'receiver@upi' && pb.payout_id === 'EPWD_' + wUpi,
+  'docs: create-payout payload uses documented field names + record values', pb);
+check(pb && pb.account_holder === 'RX SUP', 'payout: account holder derived server-side from the user record (never client input)', pb && pb.account_holder);
+check(!JSON.stringify(r.d).includes('SECRET_TOKEN_ABC'), 'payout: no token in response', null);
+const wUpiRow = await one('SELECT payout_id, payout_status, status FROM withdrawals WHERE id=?', [wUpi]);
+check(String(wUpiRow.payout_id) === 'EPWD_' + wUpi && String(wUpiRow.payout_status) === 'PENDING' && String(wUpiRow.status) === 'approved',
+  'payout: id + gateway status stored; NOT marked completed on submit', wUpiRow);
 const poAud = await one("SELECT * FROM admin_action_ledger_v2 WHERE action='rupayx_payout_created' ORDER BY id DESC LIMIT 1");
 check(!!poAud && String(poAud.metadata_json || '').includes('upi') && !String(poAud.metadata_json || '').includes('receiver@upi'),
   'payout audit: method recorded WITHOUT the UPI credential', poAud && String(poAud.metadata_json).slice(0, 200));
-r = await j('POST', '/api/admin/rupayx/payout', { amount: 100, method: 'upi', upiId: 'x@y', accountHolder: 'Y' }, SECTOK);
-check(r.status === 403, 'payout: support role -> 403', r.status);
-// bank payout full documented field set -> mock captures ifsc_code/bank_name
-r = await j('POST', '/api/admin/rupayx/payout', { amount: 900, method: 'bank', accountNumber: '999988887777', ifsc: 'HDFC0001234', bankName: 'HDFC Bank', accountHolder: 'Payee Name' }, TOK);
-check(r.status === 200 && mockState.lastPayoutBody && mockState.lastPayoutBody.ifsc_code === 'HDFC0001234' && mockState.lastPayoutBody.bank_name === 'HDFC Bank',
-  'docs: bank payload uses ifsc_code + bank_name field names', mockState.lastPayoutBody);
+
+// d) DUPLICATE submission is blocked — and never reaches the gateway
+const createsBefore = mockState.payoutCreates;
+r = await j('POST', '/api/admin/rupayx/payout', { withdrawalId: wUpi, amount: 700 }, TOK);
+check(r.status === 409 && /never submit twice/i.test(r.d.error || ''), 'payout: duplicate submit -> 409', r.d);
+check(mockState.payoutCreates === createsBefore, 'payout: duplicate never reached the gateway (no 2nd create-payout)',
+  { before: createsBefore, after: mockState.payoutCreates });
+
+// e) verification lifecycle: in-flight stays approved → SUCCESS completes once
+await setPayout('PROCESSING');
+r = await j('POST', '/api/admin/rupayx/payout-verify', { withdrawalId: wUpi }, TOK);
+check(r.status === 200 && r.d.data.gatewayStatus === 'PROCESSING' && r.d.data.transitioned === false && r.d.data.withdrawalStatus === 'approved',
+  'payout-verify: PROCESSING stays approved (never completed early)', r.d.data);
+await setPayout('SUCCESS');
+r = await j('GET', '/api/admin/rupayx/payout-status?payout_id=EPWD_' + wUpi, null, TOK);
+check(r.status === 200 && r.d.data.status === 'SUCCESS', 'payout-status: read-only poll from gateway', r.d.data);
+r = await j('POST', '/api/admin/rupayx/payout-verify', { withdrawalId: wUpi }, TOK);
+check(r.status === 200 && r.d.data.gatewayStatus === 'SUCCESS' && r.d.data.transitioned === true && r.d.data.withdrawalStatus === 'completed',
+  'payout-verify: gateway SUCCESS marks withdrawal completed exactly once', r.d.data);
+r = await j('POST', '/api/admin/rupayx/payout-verify', { withdrawalId: wUpi }, TOK);
+check(r.status === 200 && r.d.data.transitioned === false && r.d.data.withdrawalStatus === 'completed',
+  'payout-verify: repeated verification is idempotent', r.d.data);
+const wUpiDone = await one('SELECT status, payout_status FROM withdrawals WHERE id=?', [wUpi]);
+check(String(wUpiDone.status) === 'completed' && String(wUpiDone.payout_status) === 'SUCCESS', 'payout: withdrawal row reflects verified SUCCESS', wUpiDone);
+await setPayout('none');
+
+// f) guard 3 — the gateway already knows this payout id (earlier attempt
+//    landed but our write was lost): block resubmission, recover the id
+mockState.payouts['EPWD_' + wBank] = { payout_id: 'EPWD_' + wBank, amount: 500, fee: 0, net_amount: 500, method: 'bank', status: 'SUCCESS', created_at: new Date().toISOString(), processed_at: new Date().toISOString() };
+const createsPre = mockState.payoutCreates;
+r = await j('POST', '/api/admin/rupayx/payout', { withdrawalId: wBank }, TOK);
+check(r.status === 409 && /already has this payout/i.test(r.d.error || ''), 'payout: gateway-known payout blocks resubmission -> 409', r.d);
+check(mockState.payoutCreates === createsPre, 'payout: pre-check runs BEFORE create-payout (no duplicate money movement)',
+  { before: createsPre, after: mockState.payoutCreates });
+const wBankRow = await one('SELECT payout_id, payout_status FROM withdrawals WHERE id=?', [wBank]);
+check(String(wBankRow.payout_id) === 'EPWD_' + wBank, 'payout: recovered payout_id stored from the pre-check', wBankRow);
+
+// g) bank payout carries the full documented field set (record-sourced)
+r = await j('POST', '/api/admin/rupayx/payout', { withdrawalId: wBank2 }, TOK);
+check(r.status === 200 && mockState.lastPayoutBody && mockState.lastPayoutBody.method === 'bank' &&
+  mockState.lastPayoutBody.ifsc_code === 'HDFC0001234' && mockState.lastPayoutBody.bank_name === 'HDFC Bank' &&
+  mockState.lastPayoutBody.account_number === '999988887777' && mockState.lastPayoutBody.amount === 450,
+  'docs: bank payload uses ifsc_code + bank_name + account_number from the record', mockState.lastPayoutBody);
+
+// h) gateway REJECTED — recorded on the row, withdrawal stays approved
+//    (no automatic refund, no fake success; admin decides through the
+//    existing approve/reject flow whose reject path refunds once)
+r = await j('POST', '/api/admin/rupayx/payout', { withdrawalId: wRej }, TOK);
+check(r.status === 200 && r.d.data.status === 'PENDING', 'payout: third submit for REJECTED-flow fixture', r.d.data);
+await setPayout('REJECTED');
+r = await j('POST', '/api/admin/rupayx/payout-verify', { withdrawalId: wRej }, TOK);
+check(r.status === 200 && r.d.data.gatewayStatus === 'REJECTED' && r.d.data.transitioned === false && r.d.data.withdrawalStatus === 'approved' && /REJECTED/i.test(r.d.data.note || ''),
+  'payout-verify: gateway REJECTED recorded, withdrawal NOT completed', r.d.data);
+await setPayout('none');
+
+// i) verify with nothing submitted -> 400; unknown payout id -> 404, no changes
+r = await j('POST', '/api/admin/rupayx/payout-verify', { withdrawalId: wNoP }, TOK);
+check(r.status === 400 && /nothing to verify/i.test(r.d.error || ''), 'payout-verify: no submitted payout -> 400', r.d);
+const wNoPAfter = await one('SELECT status, payout_id FROM withdrawals WHERE id=?', [wNoP]);
+check(String(wNoPAfter.status) === 'approved' && !wNoPAfter.payout_id, 'payout-verify: failed verification left the row untouched', wNoPAfter);
+
+// cleanup: fixture withdrawals never pollute other suites
+await db.query('DELETE FROM withdrawals WHERE id IN (?,?,?,?,?,?)', [wUpi, wBank, wBank2, wRej, wPend, wNoP]);
+const wLeft = await one('SELECT COUNT(*) c FROM withdrawals WHERE id IN (?,?,?,?,?,?)', [wUpi, wBank, wBank2, wRej, wPend, wNoP]);
+check(Number(wLeft.c) === 0, 'payout: fixture rows cleaned up', wLeft.c);
 // documented connectivity probe — Test Connection's real path
 r = await j('GET', '/api/admin/rupayx/connectivity', null, TOK);
 check(r.status === 200 && r.d.data && r.d.data.connected === true && r.d.data.tokenValid === true,
